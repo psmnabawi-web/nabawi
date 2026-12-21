@@ -762,7 +762,7 @@
   }
 
   function renderVisits() {
-    const mi = state.month, mode = state.mode, ytd = mi === "ytd", rng = state.range;
+    const mi = state.month, mode = state.mode, rng = state.range, ytd = !rng && mi === "ytd";
     const R = rng ? computeVisitsRange(rng.a, rng.b, mode) : ytd ? computeVisitsYTD() : computeVisits(mi, mode);
     const lastMi = ytd && R ? R.months[R.months.length - 1] : mi, lastN = R && ytd && R.partial ? lastDataDay(lastMi) : (R ? R.N : null);
     const span = rng ? fmtRange(rng.a, rng.b) : ytd ? `Jan–${MONTH_SHORT[lastMi]}` : MONTH_SHORT[mi];
