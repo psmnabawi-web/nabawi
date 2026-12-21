@@ -100,7 +100,10 @@
   function parseMonth(rows, idx) {
     let hr = rows.findIndex(r => isTok(r[0], "TGL"));
     if (hr < 0) return null;
-    const header = rows[hr];
+    // Format baru (mulai Des 2026): per toko "<TOKO> ODOO | PANJAR/TP | REVENUE | TARGET | %" dan total "TOTAL ODOO".
+    // Buang akhiran " ODOO" supaya terbaca sama seperti format lama "<TOKO> | TARGET | %". Angka yang dipakai = kolom ODOO,
+    // sama dengan dasar % pencapaian di sheet itu sendiri.
+    const header = rows[hr].map(h => (typeof h === "string" ? h.replace(/\s+ODOO\s*$/i, "") : h));
     const map = {}; // key -> {act:col, tgt:col}
     // Nama toko bisa berada di baris merge DI ATAS header (header hanya "AKTUAL | TARGET | %"): cari ke atas sampai 3 baris.
     const above = (c) => { for (let r = hr - 1; r >= Math.max(0, hr - 3); r--) { const v = rows[r] && rows[r][c]; if (v != null && String(v).trim() !== "") return v; } return null; };
