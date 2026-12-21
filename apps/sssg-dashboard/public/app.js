@@ -771,7 +771,7 @@
     const lfl = R && R.partial && !rng ? (ytd ? ` · ${MONTH_SHORT[lastMi]} like-for-like tgl 1–${lastN}` : ` · like-for-like tgl 1–${R.N}`) : "";
     if (!R || !R.total || !R.total.datang) {
       $("vHeroLabel").textContent = `Kunjungan ${mName}`; $("vHeroVal").textContent = "—"; $("vHeroSub").textContent = "Blok ABSEN KUNJUNGAN PER HARI tidak ditemukan untuk periode ini."; $("vHeroBadge").textContent = "—";
-      $("vTiles").innerHTML = ""; $("tblVisit").innerHTML = ""; $("vRankList").innerHTML = ""; $("vInsightQ").textContent = "Tidak ada data kunjungan."; $("vInsightChips").innerHTML = ""; $("tblVisitDelta").innerHTML = ""; $("vDeltaChips").innerHTML = ""; $("vDeltaSub").textContent = ""; ["visitMini", "visitBars", "visitTrend", "visitDelta"].forEach(kill); return;
+      $("vTiles").innerHTML = ""; $("tblVisit").innerHTML = ""; $("vRankList").innerHTML = ""; $("vInsightQ").textContent = "Tidak ada data kunjungan."; $("vInsightChips").innerHTML = ""; $("tblVisitDelta").innerHTML = ""; $("vDeltaChips").innerHTML = ""; $("vDeltaSub").textContent = ""; $("tblVisitMature").innerHTML = ""; $("vMatTiles").innerHTML = ""; $("vMatChips").innerHTML = ""; $("vMatSub").textContent = ""; $("vMatFoot").textContent = ""; ["visitMini", "visitBars", "visitTrend", "visitDelta", "visitMature"].forEach(kill); return;
     }
     const T = R.total, Cc = R.totalCmp, g = R.g || {};
     // hero
@@ -807,6 +807,7 @@
     $("vBarSub").textContent = rng ? "rentang tanggal" : ytd ? `YTD · ${span}` : R.partial ? `MTD · tgl 1–${R.N}` : "bulan penuh";
     drawVisitBars(R.rows.filter(r => r.cur));
     renderVisitDelta(R, mName, cmpName, lfl);
+    renderVisitMature(R, mName, cmpName, lfl);
     // peringkat & sorotan
     drawVisitRank(R);
     const ranked = R.rows.filter(r => r.cur && r.cur.datang >= 20 && r.cur.konversi != null).sort((a, b) => b.cur.konversi - a.cur.konversi);
@@ -846,22 +847,63 @@
     const dD = sum("datang", "cur") - sum("datang", "cmp"), dB = sum("belanja", "cur") - sum("belanja", "cmp");
     const cD = cnt("datang"), cB = cnt("belanja");
     $("vDeltaChips").innerHTML = [`<span class="chip">Kunjungan: <b class="${dCls(dD)}">${fmtD(dD)}</b> · ${cD.up} naik / ${cD.dn} turun</span>`, `<span class="chip">Closing: <b class="${dCls(dB)}">${fmtD(dB)}</b> · ${cB.up} naik / ${cB.dn} turun</span>`].join("");
+    $("tblVisitDelta").innerHTML = deltaTableHtml(rows, cmpName, "TOTAL (toko comparable)");
+    drawVisitDelta(rows);
+  }
+  function deltaTableHtml(rows, cmpName, totLabel) {
+    const sum = (k, w) => rows.reduce((x, r) => x + (r[w][k] || 0), 0);
     let h = `<tr><th>Toko</th><th>Datang</th><th>${cmpName}</th><th>Δ datang</th><th>Δ%</th><th>Closing</th><th>${cmpName}</th><th>Δ closing</th><th>Δ%</th><th>Konversi Δ</th></tr>`;
     const line = (lbl, a, b, gD, gB, gK, tot) => `<tr${tot ? ' class="total"' : ""}><td>${lbl}</td><td>${fmtN(a.datang)}</td><td>${fmtN(b.datang)}</td><td class="${dCls(a.datang - b.datang)}">${fmtD(a.datang - b.datang)}</td><td class="${dCls(gD)}">${fmtPct(gD)}</td><td>${fmtN(a.belanja)}</td><td>${fmtN(b.belanja)}</td><td class="${dCls(a.belanja - b.belanja)}">${fmtD(a.belanja - b.belanja)}</td><td class="${dCls(gB)}">${fmtPct(gB)}</td><td class="${gK == null ? "na" : gK > 0.005 ? "good" : gK < -0.005 ? "bad" : "warn"}">${fmtPts(gK)}</td></tr>`;
     for (const r of rows) h += line(r.label, r.cur, r.cmp, r.g.datang, r.g.belanja, r.g.konversi);
     const A = { datang: sum("datang", "cur"), belanja: sum("belanja", "cur") }, B = { datang: sum("datang", "cmp"), belanja: sum("belanja", "cmp") };
-    h += line("TOTAL (toko comparable)", A, B, pctChg(A.datang, B.datang), pctChg(A.belanja, B.belanja), A.datang > 0 && B.datang > 0 ? A.belanja / A.datang - B.belanja / B.datang : null, true);
-    $("tblVisitDelta").innerHTML = h;
-    drawVisitDelta(rows);
+    h += line(totLabel, A, B, pctChg(A.datang, B.datang), pctChg(A.belanja, B.belanja), A.datang > 0 && B.datang > 0 ? A.belanja / A.datang - B.belanja / B.datang : null, true);
+    return h;
   }
-  function drawVisitDelta(rows) {
-    kill("visitDelta"); const short = Object.fromEntries(C.STORES.map(s => [s.key, s.short]));
+  function drawVisitDelta(rows, id = "visitDelta", canvas = "chartVisitDelta") {
+    kill(id); const short = Object.fromEntries(C.STORES.map(s => [s.key, s.short]));
     const col = (base, v) => v == null ? "#C9CDD8" : v < 0 ? (base ? "#DC2626" : "#F3A3A3") : (base ? BRAND : TEAL);
     const pc = (v) => v == null ? null : +(v * 100).toFixed(1);
-    state.charts.visitDelta = new Chart($("chartVisitDelta"), { type: "bar", data: { labels: rows.map(r => short[r.key] || r.label), datasets: [
+    state.charts[id] = new Chart($(canvas), { type: "bar", data: { labels: rows.map(r => short[r.key] || r.label), datasets: [
       { label: "Kunjungan", data: rows.map(r => pc(r.g.datang)), backgroundColor: rows.map(r => col(true, r.g.datang)), borderRadius: 8, borderSkipped: false, barPercentage: .82, categoryPercentage: .62 },
       { label: "Closing", data: rows.map(r => pc(r.g.belanja)), backgroundColor: rows.map(r => col(false, r.g.belanja)), borderRadius: 8, borderSkipped: false, barPercentage: .82, categoryPercentage: .62 }] },
       options: { plugins: { legend: { display: false }, tooltip: { callbacks: { title: i => rows[i[0].dataIndex].label, label: c => { const r = rows[c.dataIndex], k = c.datasetIndex ? "belanja" : "datang"; return `${c.dataset.label}: ${fmtPct(r.g[k])} (${fmtN(r.cur[k])} vs ${fmtN(r.cmp[k])}, ${fmtD(r.cur[k] - r.cmp[k])})`; } } } }, scales: { x: gridX, y: { ...gridY, beginAtZero: true, ticks: { callback: v => v + "%", maxTicksLimit: 7 } } } } });
+  }
+  // toko mature: punya omset di SETIAP bulan tahun pembanding (buka penuh sepanjang tahun lalu) → perbandingan apple-to-apple
+  function matureInfo() {
+    const by = state.year - 1, bm = state.years[by] || [], loaded = bm.map((m, i) => m ? i : -1).filter(i => i >= 0), out = {};
+    for (const s of C.STORES) {
+      if (s.excludeFromSSSG) { out[s.key] = { ok: false, why: "dikecualikan dari SSSG" }; continue; }
+      if (!loaded.length) { out[s.key] = { ok: false, why: `data ${by} tidak terbaca` }; continue; }
+      const miss = loaded.filter(i => !bm[i].days.some(d => (d.act[s.key] || 0) > 0));
+      if (!miss.length) out[s.key] = { ok: true };
+      else if (miss.length === loaded.length) out[s.key] = { ok: false, why: `belum ada di ${by}` };
+      else { const f = loaded.find(i => !miss.includes(i)); out[s.key] = { ok: false, why: miss.every(i => i < f) ? `buka ${MONTH_SHORT[f]} ${by}` : `data ${by} bolong (${miss.map(i => MONTH_SHORT[i]).join(", ")})` }; }
+    }
+    return { by, months: loaded.length, st: out };
+  }
+  function renderVisitMature(R, mName, cmpName, lfl) {
+    const MI = matureInfo(), by = MI.by;
+    $("vMatTitle").textContent = `Toko mature · buka penuh sepanjang ${by}`;
+    const rows = R.rows.filter(r => r.cur && r.cmp && MI.st[r.key] && MI.st[r.key].ok).sort((a, b) => (b.g.datang ?? -9) - (a.g.datang ?? -9));
+    const out = R.rows.filter(r => r.cur && !r.excluded && !(MI.st[r.key] && MI.st[r.key].ok));
+    $("vMatSub").textContent = `${mName} vs ${cmpName}${lfl} · ${rows.length} toko yang punya omset di semua ${MI.months} bulan ${by} — tanpa efek outlet baru`;
+    $("vMatFoot").textContent = out.length ? `Tidak dihitung: ${out.map(r => `${r.label} (${MI.st[r.key] ? MI.st[r.key].why : "—"})`).join(" · ")}` : "Semua toko aktif sudah mature.";
+    if (!rows.length) { kill("visitMature"); $("vMatTiles").innerHTML = ""; $("vMatChips").innerHTML = ""; $("tblVisitMature").innerHTML = `<tr><td class="na">Belum ada toko mature dengan data pembanding (${cmpName}).</td></tr>`; return; }
+    const acc = (w) => { const t = { datang: 0, belanja: 0, gagal: 0, omset: 0, ro: 0, baru: 0, nDays: 0, hasRO: false }; for (const r of rows) for (const k of ["datang", "belanja", "gagal", "omset"]) t[k] += r[w][k] || 0; return vRow(t); };
+    const A = acc("cur"), B = acc("cmp");
+    const gD = pctChg(A.datang, B.datang), gB = pctChg(A.belanja, B.belanja), gK = A.konversi != null && B.konversi != null ? A.konversi - B.konversi : null, gS = pctChg(A.basket, B.basket), gO = pctChg(A.omset, B.omset);
+    const tiles = [
+      { i: "i-bars", l: "Kunjungan (datang)", v: fmtN(A.datang), p: pillG(gD), s: `${cmpName}: ${fmtN(B.datang)} · ${fmtD(A.datang - B.datang)}` },
+      { i: "i-check", l: "Closing (belanja)", v: fmtN(A.belanja), p: pillG(gB), s: `${cmpName}: ${fmtN(B.belanja)} · ${fmtD(A.belanja - B.belanja)}` },
+      { i: "i-target", l: "Konversi", v: fmtPct(A.konversi).replace("+", ""), p: pillPts(gK), s: `${cmpName}: ${fmtPct(B.konversi).replace("+", "")}` },
+      { i: "i-store", l: "Basket size", v: fmtRb(A.basket), p: pillG(gS), s: `${cmpName}: ${fmtRb(B.basket)}` },
+      { i: "i-trend", l: "Omset hari berkunjung", v: fmtRpS(A.omset), p: pillG(gO), s: `${cmpName}: ${fmtRpS(B.omset)}` },
+    ];
+    $("vMatTiles").innerHTML = tiles.map(t => `<div class="tile"><div class="t-label"><i class="teal"><svg><use href="#${t.i}"/></svg></i>${t.l}</div><div class="t-row"><div class="t-val">${t.v}</div>${t.p}</div><div class="t-sub">${t.s}</div></div>`).join("");
+    const up = (k) => rows.filter(r => r.g[k] != null && r.g[k] > 0).length, dn = (k) => rows.filter(r => r.g[k] != null && r.g[k] < 0).length;
+    $("vMatChips").innerHTML = [`<span class="chip">Kunjungan: ${up("datang")} naik / ${dn("datang")} turun</span>`, `<span class="chip">Closing: ${up("belanja")} naik / ${dn("belanja")} turun</span>`].join("");
+    $("tblVisitMature").innerHTML = deltaTableHtml(rows, cmpName, `TOTAL toko mature (${rows.length})`);
+    drawVisitDelta(rows, "visitMature", "chartVisitMature");
   }
   function drawVisitBars(rows) {
     kill("visitBars"); const short = Object.fromEntries(C.STORES.map(s => [s.key, s.short]));
