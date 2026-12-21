@@ -771,7 +771,7 @@
     const lfl = R && R.partial && !rng ? (ytd ? ` · ${MONTH_SHORT[lastMi]} like-for-like tgl 1–${lastN}` : ` · like-for-like tgl 1–${R.N}`) : "";
     if (!R || !R.total || !R.total.datang) {
       $("vHeroLabel").textContent = `Kunjungan ${mName}`; $("vHeroVal").textContent = "—"; $("vHeroSub").textContent = "Blok ABSEN KUNJUNGAN PER HARI tidak ditemukan untuk periode ini."; $("vHeroBadge").textContent = "—";
-      $("vTiles").innerHTML = ""; $("tblVisit").innerHTML = ""; $("vRankList").innerHTML = ""; $("vInsightQ").textContent = "Tidak ada data kunjungan."; $("vInsightChips").innerHTML = ""; ["visitMini", "visitBars", "visitTrend"].forEach(kill); return;
+      $("vTiles").innerHTML = ""; $("tblVisit").innerHTML = ""; $("vRankList").innerHTML = ""; $("vInsightQ").textContent = "Tidak ada data kunjungan."; $("vInsightChips").innerHTML = ""; $("tblVisitDelta").innerHTML = ""; $("vDeltaChips").innerHTML = ""; $("vDeltaSub").textContent = ""; ["visitMini", "visitBars", "visitTrend", "visitDelta"].forEach(kill); return;
     }
     const T = R.total, Cc = R.totalCmp, g = R.g || {};
     // hero
@@ -806,13 +806,14 @@
     // bar per toko
     $("vBarSub").textContent = rng ? "rentang tanggal" : ytd ? `YTD · ${span}` : R.partial ? `MTD · tgl 1–${R.N}` : "bulan penuh";
     drawVisitBars(R.rows.filter(r => r.cur));
+    renderVisitDelta(R, mName, cmpName, lfl);
     // peringkat & sorotan
     drawVisitRank(R);
     const ranked = R.rows.filter(r => r.cur && r.cur.datang >= 20 && r.cur.konversi != null).sort((a, b) => b.cur.konversi - a.cur.konversi);
     if (ranked.length) {
       const b = ranked[0], w = ranked[ranked.length - 1];
       $("vInsightQ").innerHTML = `${b.label} konversi tertinggi <span class="good">${fmtPct(b.cur.konversi).replace("+", "")}</span>, ${w.label} terendah <span class="bad">${fmtPct(w.cur.konversi).replace("+", "")}</span>.<small>${fmtN(T.datang)} datang · ${fmtN(T.gagal)} gagal (${fmtPct(T.gagalPct).replace("+", "")})</small>`;
-      const chips = []; if (Cc) chips.push(`Datang ${fmtPct(g.datang)} vs ${cmpName}`, `Konversi ${fmtPts(g.konversi)}`); chips.push(`Basket ${fmtRb(T.basket)}`); if (T.hasRO) chips.push(`RO ${fmtPct(T.roPct).replace("+", "")}`, `Baru ${fmtPct(T.baruPct).replace("+", "")}`);
+      const chips = []; if (Cc) chips.push(`Datang ${fmtPct(g.datang)} vs ${cmpName}`, `Closing ${fmtPct(g.belanja)}`, `Konversi ${fmtPts(g.konversi)}`); chips.push(`Basket ${fmtRb(T.basket)}`); if (T.hasRO) chips.push(`RO ${fmtPct(T.roPct).replace("+", "")}`, `Baru ${fmtPct(T.baruPct).replace("+", "")}`);
       $("vInsightChips").innerHTML = chips.map(c => `<span class="chip">${c}</span>`).join("");
     } else { $("vInsightQ").textContent = "Belum cukup data kunjungan."; $("vInsightChips").innerHTML = ""; }
     // tren
@@ -831,6 +832,36 @@
       { label: "Gagal", data: gag, backgroundColor: "#CFE3D7", hoverBackgroundColor: "#BFD9C9", borderRadius: 6, borderSkipped: false, barPercentage: .72, categoryPercentage: .9 },
       { label: "Sisa", data: rest, backgroundColor: GHOST, hoverBackgroundColor: GHOST, borderRadius: 6, borderSkipped: false, barPercentage: .72, categoryPercentage: .9 }] },
       options: { plugins: { legend: { display: false }, tooltip: { filter: i => i.datasetIndex < 2, callbacks: { title: i => ttl(i[0].label), label: c => `${c.dataset.label}: ${fmtN(c.raw)}`, afterBody: i => { const b = bel[i[0].dataIndex] || 0, gg = gag[i[0].dataIndex] || 0; return b + gg ? [`Datang ${fmtN(b + gg)} · konversi ${(b / (b + gg) * 100).toFixed(0)}%`] : []; } } } }, scales: { x: { display: false, stacked: true }, y: { display: false, stacked: true, beginAtZero: true } }, animation: { duration: 400 } } });
+  }
+  // naik/turun kunjungan (datang) & closing (belanja) per toko vs pembanding
+  const dCls = (v) => v == null ? "na" : v > 0.0005 ? "good" : v < -0.0005 ? "bad" : "warn";
+  const fmtD = (v) => v == null ? "—" : (v > 0 ? "+" : "") + fmtN(v);
+  function renderVisitDelta(R, mName, cmpName, lfl) {
+    const rows = R.rows.filter(r => r.cur && r.cmp && !r.excluded).sort((a, b) => (b.g.datang ?? -9) - (a.g.datang ?? -9));
+    const newOnes = R.rows.filter(r => r.cur && !r.cmp && !r.excluded);
+    $("vDeltaSub").textContent = `${mName} vs ${cmpName}${lfl} · hanya toko yang punya data di kedua periode${newOnes.length ? ` · tanpa pembanding: ${newOnes.map(r => r.label).join(", ")}` : ""}`;
+    if (!rows.length) { kill("visitDelta"); $("tblVisitDelta").innerHTML = `<tr><td class="na">Belum ada data pembanding (${cmpName}) untuk periode ini.</td></tr>`; $("vDeltaChips").innerHTML = ""; return; }
+    const cnt = (k) => ({ up: rows.filter(r => r.g[k] != null && r.g[k] > 0).length, dn: rows.filter(r => r.g[k] != null && r.g[k] < 0).length });
+    const sum = (k, w) => rows.reduce((x, r) => x + (r[w][k] || 0), 0);
+    const dD = sum("datang", "cur") - sum("datang", "cmp"), dB = sum("belanja", "cur") - sum("belanja", "cmp");
+    const cD = cnt("datang"), cB = cnt("belanja");
+    $("vDeltaChips").innerHTML = [`<span class="chip">Kunjungan: <b class="${dCls(dD)}">${fmtD(dD)}</b> · ${cD.up} naik / ${cD.dn} turun</span>`, `<span class="chip">Closing: <b class="${dCls(dB)}">${fmtD(dB)}</b> · ${cB.up} naik / ${cB.dn} turun</span>`].join("");
+    let h = `<tr><th>Toko</th><th>Datang</th><th>${cmpName}</th><th>Δ datang</th><th>Δ%</th><th>Closing</th><th>${cmpName}</th><th>Δ closing</th><th>Δ%</th><th>Konversi Δ</th></tr>`;
+    const line = (lbl, a, b, gD, gB, gK, tot) => `<tr${tot ? ' class="total"' : ""}><td>${lbl}</td><td>${fmtN(a.datang)}</td><td>${fmtN(b.datang)}</td><td class="${dCls(a.datang - b.datang)}">${fmtD(a.datang - b.datang)}</td><td class="${dCls(gD)}">${fmtPct(gD)}</td><td>${fmtN(a.belanja)}</td><td>${fmtN(b.belanja)}</td><td class="${dCls(a.belanja - b.belanja)}">${fmtD(a.belanja - b.belanja)}</td><td class="${dCls(gB)}">${fmtPct(gB)}</td><td class="${gK == null ? "na" : gK > 0.005 ? "good" : gK < -0.005 ? "bad" : "warn"}">${fmtPts(gK)}</td></tr>`;
+    for (const r of rows) h += line(r.label, r.cur, r.cmp, r.g.datang, r.g.belanja, r.g.konversi);
+    const A = { datang: sum("datang", "cur"), belanja: sum("belanja", "cur") }, B = { datang: sum("datang", "cmp"), belanja: sum("belanja", "cmp") };
+    h += line("TOTAL (toko comparable)", A, B, pctChg(A.datang, B.datang), pctChg(A.belanja, B.belanja), A.datang > 0 && B.datang > 0 ? A.belanja / A.datang - B.belanja / B.datang : null, true);
+    $("tblVisitDelta").innerHTML = h;
+    drawVisitDelta(rows);
+  }
+  function drawVisitDelta(rows) {
+    kill("visitDelta"); const short = Object.fromEntries(C.STORES.map(s => [s.key, s.short]));
+    const col = (base, v) => v == null ? "#C9CDD8" : v < 0 ? (base ? "#DC2626" : "#F3A3A3") : (base ? BRAND : TEAL);
+    const pc = (v) => v == null ? null : +(v * 100).toFixed(1);
+    state.charts.visitDelta = new Chart($("chartVisitDelta"), { type: "bar", data: { labels: rows.map(r => short[r.key] || r.label), datasets: [
+      { label: "Kunjungan", data: rows.map(r => pc(r.g.datang)), backgroundColor: rows.map(r => col(true, r.g.datang)), borderRadius: 8, borderSkipped: false, barPercentage: .82, categoryPercentage: .62 },
+      { label: "Closing", data: rows.map(r => pc(r.g.belanja)), backgroundColor: rows.map(r => col(false, r.g.belanja)), borderRadius: 8, borderSkipped: false, barPercentage: .82, categoryPercentage: .62 }] },
+      options: { plugins: { legend: { display: false }, tooltip: { callbacks: { title: i => rows[i[0].dataIndex].label, label: c => { const r = rows[c.dataIndex], k = c.datasetIndex ? "belanja" : "datang"; return `${c.dataset.label}: ${fmtPct(r.g[k])} (${fmtN(r.cur[k])} vs ${fmtN(r.cmp[k])}, ${fmtD(r.cur[k] - r.cmp[k])})`; } } } }, scales: { x: gridX, y: { ...gridY, beginAtZero: true, ticks: { callback: v => v + "%", maxTicksLimit: 7 } } } } });
   }
   function drawVisitBars(rows) {
     kill("visitBars"); const short = Object.fromEntries(C.STORES.map(s => [s.key, s.short]));
@@ -884,9 +915,9 @@
   function exportVisitCsv() {
     const R = state.lastVisit; if (!R) return;
     const name = R.range ? "rentang" : R.ytd ? "YTD" : MONTH_NAMES[R.mi];
-    const lines = [["Toko", "Datang", "Belanja", "Gagal", "Konversi %", "RO", "Baru", "Basket size (Rp)", "Datang pembanding", "Datang vs pembanding %", "Konversi vs pembanding (pts)"]];
-    for (const r of R.rows) { if (!r.cur) continue; const a = r.cur; lines.push([r.label, a.datang, a.belanja, a.gagal, a.konversi == null ? "" : (a.konversi * 100).toFixed(1), a.hasRO ? a.ro : "", a.hasRO ? a.baru : "", a.basket == null ? "" : Math.round(a.basket), r.cmp ? r.cmp.datang : "", r.g.datang == null ? "" : (r.g.datang * 100).toFixed(1), r.g.konversi == null ? "" : (r.g.konversi * 100).toFixed(1)]); }
-    const T = R.total; lines.push(["TOTAL", T.datang, T.belanja, T.gagal, (T.konversi * 100).toFixed(1), T.hasRO ? T.ro : "", T.hasRO ? T.baru : "", Math.round(T.basket), R.totalCmp ? R.totalCmp.datang : "", R.g.datang == null ? "" : (R.g.datang * 100).toFixed(1), R.g.konversi == null ? "" : (R.g.konversi * 100).toFixed(1)]);
+    const lines = [["Toko", "Datang", "Belanja", "Gagal", "Konversi %", "RO", "Baru", "Basket size (Rp)", "Datang pembanding", "Datang vs pembanding %", "Closing pembanding", "Closing vs pembanding %", "Konversi vs pembanding (pts)"]];
+    for (const r of R.rows) { if (!r.cur) continue; const a = r.cur; lines.push([r.label, a.datang, a.belanja, a.gagal, a.konversi == null ? "" : (a.konversi * 100).toFixed(1), a.hasRO ? a.ro : "", a.hasRO ? a.baru : "", a.basket == null ? "" : Math.round(a.basket), r.cmp ? r.cmp.datang : "", r.g.datang == null ? "" : (r.g.datang * 100).toFixed(1), r.cmp ? r.cmp.belanja : "", r.g.belanja == null ? "" : (r.g.belanja * 100).toFixed(1), r.g.konversi == null ? "" : (r.g.konversi * 100).toFixed(1)]); }
+    const T = R.total; lines.push(["TOTAL", T.datang, T.belanja, T.gagal, (T.konversi * 100).toFixed(1), T.hasRO ? T.ro : "", T.hasRO ? T.baru : "", Math.round(T.basket), R.totalCmp ? R.totalCmp.datang : "", R.g.datang == null ? "" : (R.g.datang * 100).toFixed(1), R.totalCmp ? R.totalCmp.belanja : "", R.g.belanja == null ? "" : (R.g.belanja * 100).toFixed(1), R.g.konversi == null ? "" : (R.g.konversi * 100).toFixed(1)]);
     const csv = lines.map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.download = `Kunjungan_${name}_${Y()}.csv`; a.click();
   }
