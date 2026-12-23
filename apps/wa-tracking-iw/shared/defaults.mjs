@@ -28,7 +28,7 @@ export const TOKO_AWAL = [
   { kode: "TJ", nama: "Tunas Jaya", pendek: "Tunas Jaya", area: "Area 2", warna: "#A3058E" },
   { kode: "AF", nama: "Al Fatih", pendek: "Al Fatih", area: "Area 1", warna: "#C13B63" },
   { kode: "BW", nama: "Butik Warna", pendek: "Butik Warna", area: "Area 2", warna: "#F0A718" },
-  { kode: "PSP", nama: "IW Pasir Putih", pendek: "Pasir Putih", area: "Area 1", warna: "#FEDA00" },
+  { kode: "PSP", nama: "IW Pasir Pengaraian", pendek: "Pasir Pengaraian", area: "Area 1", warna: "#FEDA00" },
   { kode: "UBA", nama: "IW Ujung Batu", pendek: "Ujung Batu", area: "Area 1", warna: "#ADB73C" },
   { kode: "PYK", nama: "IW Payakumbuh", pendek: "Payakumbuh", area: "Area 1", warna: "#007A1E" },
   { kode: "HR", nama: "IW Harapan Raya", pendek: "Harapan Raya", area: "Area 2", warna: "#0071BF" },

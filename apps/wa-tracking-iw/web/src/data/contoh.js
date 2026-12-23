@@ -277,7 +277,7 @@ export function buatContoh() {
   // Chat yang sedang menunggu balasan saat ini, supaya Beranda langsung menunjukkan yang perlu dikerjakan.
   const tunggu = [
     ["PLAJU", 74, "Kak, cat genteng merah 20 kg ada? Mau order 3 pail"], ["KTP", 41, "Harga cat minyak hitam yang 1 kg berapa ya"],
-    ["PSP", 23, "Bisa dikirim hari ini? Alamat saya di Pasir Putih"], ["AF", 12, "Kode warna NP 1012 ada kak?"],
+    ["PSP", 23, "Bisa dikirim hari ini? Alamat saya dekat pasar"], ["AF", 12, "Kode warna NP 1012 ada kak?"],
     ["HR", 7, "Untuk kamar mandi pakai cat apa yang cocok?"], ["ARIFIN", 3, "Siang kak, stok plamir tembok masih ada?"], ["BW", 2, "Kak mau tanya promo cat tembok"],
   ];
   tunggu.forEach(([kode, menit, teks], i) => {
