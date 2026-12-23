@@ -100,6 +100,22 @@ test("akun pembayaran belum dipilih pemilik: berhenti sebelum mengubah apa pun, 
   assert.deepEqual([g.ubah, g.layanan.size, await pembayaran(g.api, P)], [[], 0, ""]);
 });
 
+test("sudah disetujui, akun pembayaran dipilih belakangan: ditunggu, baru mesinnya dibuat", async () => {
+  const g = googleTiruan({ akun: "" });
+  const kabar = [];
+  let tunggu = 0;
+  const jeda = async () => {
+    assert.deepEqual([g.ubah, g.layanan.size], [[], 0], "selama menunggu tidak ada yang diubah");
+    if (++tunggu === 4) g.tagihan = AKUN;
+  };
+  const opsi = { api: g.api, proyek: P, atur, kode: kode(), skrip, catat: (t) => kabar.push(t), jeda };
+  await assert.rejects(siapkanMesin({ ...opsi, tungguMenit: 1 }), /belum dipilih, jadi belum ada yang dibuat/); // 1 menit = 3 kali cek
+  assert.equal(tunggu, 3);
+  assert.match(kabar[0], /paling lama 1 menit/);
+  await siapkanMesin({ ...opsi, tungguMenit: 1 });
+  assert.equal(g.mesin.name, NAMA);
+});
+
 test("lokasi yang penuh dilewati, dan akun layanan yang belum dikenal ditunggu", async () => {
   const g = googleTiruan({ penuh: ["us-central1-a", "us-central1-b"], tolakIam: 2 });
   await jalankan(g);

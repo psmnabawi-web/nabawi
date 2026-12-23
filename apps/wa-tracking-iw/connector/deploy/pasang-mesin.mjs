@@ -27,7 +27,7 @@ if (atur.setuju !== true) {
 }
 
 const kode = bungkus();
-const { batas } = await siapkanMesin({ api, proyek, atur, kode, skrip: baca("mesin.sh"), catat });
+const { batas } = await siapkanMesin({ api, proyek, atur, kode, skrip: baca("mesin.sh"), catat, tungguMenit: Number(process.env.TUNGGU_PEMBAYARAN) || 0 });
 if (batas) catat(`Google mengirim email bila biaya sebulan mendekati ${batas}`);
 
 /* ---------- tunggu penghubungnya melapor ke database ---------- */

@@ -21,6 +21,18 @@ export async function pembayaran(api, proyek) {
   return p.j.billingEnabled ? p.j.billingAccountName : "";
 }
 export const halamanPembayaran = (proyek) => `https://console.cloud.google.com/billing/linkedaccount?project=${proyek}`;
+/** Menunggu pemilik memilih akun pembayaran di halaman Google, paling lama `menit`. Selama menunggu hanya membaca. */
+export async function tungguPembayaran({ api, proyek, menit = 0, catat, jeda = jedaAsli }) {
+  let akun = await pembayaran(api, proyek);
+  if (akun) return akun;
+  if (menit > 0) catat(`Sudah disetujui. Menunggu pemilik memilih akun pembayaran di ${halamanPembayaran(proyek)}, paling lama ${menit} menit`);
+  for (let sisa = menit * 60; sisa > 0 && !akun; sisa -= 20) {
+    await jeda(20e3);
+    akun = await pembayaran(api, proyek).catch(() => ""); // gangguan sesaat tidak menghentikan penantian
+  }
+  if (!akun) throw new Henti(`Akun pembayaran project ini belum dipilih, jadi belum ada yang dibuat. Pemilik memilihnya di ${halamanPembayaran(proyek)}, lalu jalankan lagi.`);
+  return akun;
+}
 /** Email dari Google bila biaya project ini mendekati atau melewati batas bulanan. Hanya pemberitahuan, tidak mematikan apa pun. */
 async function ingatkanBiaya(api, proyek, akun, batas) {
   const mata = (await api("GET", `${BILLING}/${akun}`, undefined, { proyek })).j?.currencyCode;
@@ -72,7 +84,7 @@ export async function harga(api, { wilayah, cakramGb, mata = "IDR" }) {
 }
 
 /* ---------- mesin ---------- */
-export async function siapkanMesin({ api, proyek, atur, kode, skrip, catat, jeda = jedaAsli }) {
+export async function siapkanMesin({ api, proyek, atur, kode, skrip, catat, tungguMenit = 0, jeda = jedaAsli }) {
   const C = (metode, jalur, isi) => api(metode, jalur.startsWith("http") ? jalur : `${COMPUTE}/projects/${proyek}${jalur}`, isi, { proyek });
   async function selesaikan(r, label) {
     if (!r.ok) throw new Henti(`${label}: ${r.pesan}`);
@@ -100,8 +112,7 @@ export async function siapkanMesin({ api, proyek, atur, kode, skrip, catat, jeda
     return (await C("GET", jalur)).j;
   }
 
-  const akun = await pembayaran(api, proyek);
-  if (!akun) throw new Henti(`Akun pembayaran project ini belum dipilih. Pemilik memilihnya di ${halamanPembayaran(proyek)}, lalu jalankan lagi.`);
+  const akun = await tungguPembayaran({ api, proyek, menit: tungguMenit, catat, jeda });
   catat("Pembayaran project aktif");
   await nyalakanLayanan(api, proyek, LAYANAN);
   catat("Layanan mesin Google menyala");

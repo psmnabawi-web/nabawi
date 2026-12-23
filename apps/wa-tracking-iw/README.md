@@ -64,7 +64,10 @@ Satu program untuk semua toko. Setiap toko ditautkan satu kali dari menu **Whats
 
 ### Di Google Cloud (disarankan)
 
-Satu mesin `e2-micro` di project Firebase yang sama. Mesinnya berbayar, jadi baru dibuat setelah pemilik memilih akun pembayaran di [halaman Google](https://console.cloud.google.com/billing/linkedaccount?project=wa-tracking-iw), lalu `connector/deploy/mesin.json` diubah menjadi `"setuju": true` dan di-push. Sebelum itu workflow **Penghubung WA Tracking IW** hanya memeriksa syarat dan menampilkan harga resmi Google.
+Satu mesin `e2-micro` di project Firebase yang sama, dibuat oleh workflow **Penghubung WA Tracking IW**. Mesinnya berbayar, jadi ada dua syarat:
+
+1. `connector/deploy/mesin.json` berisi `"setuju": true`. Kalau `false`, workflow hanya memeriksa syarat dan menampilkan harga resmi Google.
+2. Pemilik memilih akun pembayaran di [halaman Google](https://console.cloud.google.com/billing/linkedaccount?project=wa-tracking-iw). Workflow menunggu paling lama 50 menit. Kalau lewat, jalankan ulang job `pasang`.
 
 - Tidak ada pintu masuk dari internet: jaringannya sendiri, tanpa aturan masuk dan tanpa kunci SSH.
 - Hak mesinnya hanya database, akun pengguna, dan catatan kerja di project ini.

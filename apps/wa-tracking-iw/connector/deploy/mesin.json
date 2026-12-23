@@ -1,5 +1,5 @@
 {
-  "setuju": false,
+  "setuju": true,
   "jenis": "e2-micro",
   "wilayah": "us-central1",
   "cakramGb": 10,

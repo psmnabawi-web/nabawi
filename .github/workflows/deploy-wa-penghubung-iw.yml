@@ -71,7 +71,7 @@ jobs:
   pasang:
     needs: [uji, mesin]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -83,4 +83,6 @@ jobs:
         env:
           FIREBASE_TOKEN: ${{ secrets.SSSG_FIREBASE_TOKEN }}
           ALAT: ${{ runner.temp }}/alat
+          # Menit. Bila pemilik baru memilih akun pembayaran sesudahnya, job ini cukup dijalankan ulang.
+          TUNGGU_PEMBAYARAN: "50"
         run: node connector/deploy/pasang-mesin.mjs
