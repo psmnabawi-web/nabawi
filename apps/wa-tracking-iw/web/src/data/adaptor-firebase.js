@@ -232,6 +232,46 @@ export async function adaptorFirebase() {
       console.error(e);
       kait.galat(`Data tidak bisa dibuka: ${pesanGalat(e)}`);
     });
+  /**
+   * Pantau satu dokumen yang wajib ada kabarnya sebelum halaman dibuka. fn menerima isinya, atau null bila dokumennya memang belum ada.
+   * "Belum ada" menurut salinan di perangkat ini bisa ketinggalan, jadi dipastikan dulu ke server. includeMetadataChanges wajib:
+   * tanpa itu Firestore tidak mengabari lagi saat server memastikan dokumennya tidak ada, dan halamannya menunggu selamanya.
+   */
+  function pantauDok(ref, fn, ket) {
+    let siap = false;
+    let isiLama = null;
+    let terakhir = null;
+    const pakai = () => {
+      clearTimeout(menyerah);
+      const isi = terakhir ? terakhir.data({ serverTimestamps: "estimate" }) || null : null;
+      const teks = JSON.stringify(isi);
+      if (siap && teks === isiLama) return;
+      siap = true;
+      isiLama = teks;
+      fn(isi);
+    };
+    // Internet lambat: lebih baik dibuka dengan salinan di perangkat ini daripada layar kosong.
+    const menyerah = setTimeout(() => !siap && terakhir && pakai(), 4000);
+    const stop = onSnapshot(
+      ref,
+      { includeMetadataChanges: true },
+      (d) => {
+        terakhir = d;
+        if (!siap && !d.exists() && d.metadata.fromCache && navigator.onLine !== false) return;
+        pakai();
+      },
+      (e) => {
+        if (sedangKeluar) return;
+        console.error(e);
+        kait.galat(`${ket} tidak bisa dibuka: ${pesanGalat(e)}`);
+        pakai();
+      },
+    );
+    return () => {
+      clearTimeout(menyerah);
+      stop();
+    };
+  }
   async function baca(kerja) {
     try {
       return await kerja();
@@ -381,31 +421,19 @@ export async function adaptorFirebase() {
         toko = x;
         kirim();
       });
-      const b = pantau(dok("wtSetelan", "app"), (d) => {
-        if (!d.exists() && d.metadata.fromCache && navigator.onLine !== false) return;
-        const { diubahAt, diubahOleh, ...isi } = d.data() || {};
+      const b = pantauDok(dok("wtSetelan", "app"), (x) => {
+        const { diubahAt, diubahOleh, ...isi } = x || {};
         void diubahAt;
         void diubahOleh;
         setelan = isi;
         setelanKini = { ...SETELAN_AWAL, ...isi };
         kirim();
-      });
+      }, "Pengaturan");
       const nomor = (id, simpan) =>
-        onSnapshot(
-          dok("wtInternal", id),
-          (d) => {
-            if (!d.exists() && d.metadata.fromCache && navigator.onLine !== false) return;
-            simpan(d.data({ serverTimestamps: "estimate" }) || {});
-            kirim();
-          },
-          (e) => {
-            if (sedangKeluar) return;
-            console.error(e);
-            kait.galat(`Daftar nomor internal tidak bisa dibuka: ${pesanGalat(e)}`);
-            simpan({});
-            kirim();
-          },
-        );
+        pantauDok(dok("wtInternal", id), (x) => {
+          simpan(x || {});
+          kirim();
+        }, "Daftar nomor internal");
       const c = nomor("manual", (x) => (manual = { isi: bercap(x.isi), customer: bercap(x.customer) }));
       const e = nomor("otomatis", (x) => (otomatis = x));
       return () => [a, b, c, e].forEach((f) => f());

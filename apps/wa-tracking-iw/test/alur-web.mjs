@@ -116,6 +116,14 @@ try {
   await foto(a, "02-beranda-kosong");
   lulus("Admin pertama dibuat lewat tautan, 10 toko dan 10 warna terisi, semua menu admin tampil");
 
+  // Penghubung belum pernah menyala dan belum ada nomor yang ditandai, jadi daftar nomor internal memang belum ada di database.
+  assert.equal((await bacaKoleksi("wtInternal")).length, 0);
+  for (let i = 0; i < 3; i++) {
+    await a.reload();
+    await a.waitForSelector(".atas", { timeout: 8000 });
+  }
+  lulus("Halaman dimuat ulang berkali-kali sebelum ada nomor internal: tetap terbuka, tidak berhenti di layar memuat");
+
   const a2 = await layar({ nama: "tautan-bekas" });
   await a2.goto(`${URL_APP}/#mulai-${KODE}`);
   for (const [k, v] of [["nama", "Orang Lain"], ["username", "orang.lain"], ["baru", "OrangLain123"], ["ulang", "OrangLain123"]]) await a2.fill(`[name="${k}"]`, v);
