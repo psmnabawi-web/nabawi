@@ -1,0 +1,80 @@
+name: Deploy WA Tracking IW
+
+# apps/wa-tracking-iw -> project Firebase SENDIRI untuk Inti Warna (login, database, aturan akses, hosting).
+# Tidak menyentuh project lain: scripts/pasang-firebase.mjs hanya memakai project bernama "WA Tracking Inti Warna"
+# dan menolak nama project lain. Diminta pemilik project (23/12/2026): langsung dibuat di Firebase.
+#
+# Log di repo publik bisa dibaca siapa saja, jadi tidak ada token, kode admin, atau data chat yang dicetak di sini.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/wa-tracking-iw", "claude/adoring-dijkstra-78ese7", "main"]
+    paths:
+      - "apps/wa-tracking-iw/web/**"
+      - "apps/wa-tracking-iw/shared/**"
+      - "apps/wa-tracking-iw/firebase/**"
+      - "apps/wa-tracking-iw/firebase.json"
+      - "apps/wa-tracking-iw/scripts/**"
+      - ".github/workflows/deploy-wa-tracking-iw.yml"
+
+concurrency:
+  group: deploy-wa-tracking-iw
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FIREBASE_TOOLS: "16.0.1"
+  FIREBASE_CLI_DISABLE_UPDATE_CHECK: "1"
+
+defaults:
+  run:
+    working-directory: apps/wa-tracking-iw
+
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Uji hitungan (sesi, respon, label, laporan)
+        run: node --test test/*.test.mjs
+      - name: Uji aturan akses di emulator
+        run: |
+          npm ci --prefix firebase --no-audit --no-fund
+          npx -y "firebase-tools@$FIREBASE_TOOLS" emulators:exec --only firestore --project demo-wa-iw "npm --prefix firebase test"
+
+  pasang:
+    needs: uji
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      alamat: ${{ steps.pasang.outputs.alamat }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Susun aplikasi dan versi data contoh
+        run: |
+          npm ci --prefix web --no-audit --no-fund
+          npm run build --prefix web
+          npm run build:contoh --prefix web
+      - name: Siapkan firebase-tools
+        run: npm install --prefix "$RUNNER_TEMP/alat" --no-audit --no-fund "firebase-tools@$FIREBASE_TOOLS"
+      - name: Pasang ke Firebase
+        id: pasang
+        env:
+          FIREBASE_TOKEN: ${{ secrets.SSSG_FIREBASE_TOKEN }}
+          ALAT: ${{ runner.temp }}/alat
+        run: node scripts/pasang-firebase.mjs
+      - name: Periksa yang terpasang
+        run: node scripts/cek-terpasang.mjs "${{ steps.pasang.outputs.alamat }}"

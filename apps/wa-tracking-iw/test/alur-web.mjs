@@ -1,0 +1,397 @@
+// Uji alur lengkap versi live di browser, memakai emulator login dan database di komputer ini.
+//   npm --prefix web run build
+//   npx firebase emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-web.mjs"
+// Butuh Playwright. Hasil tangkapan layar disimpan bila FOTO=<folder> diisi.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
+import { AUTH, akunAuth, bacaDok, bacaKoleksi, hapusDok, kosongkan, sajikan, tulisBanyak, tulisDok, PROYEK } from "./bantu/emulator.mjs";
+import { buatContoh } from "../web/src/data/contoh.js";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const PORT = Number(process.env.PORT_UJI || 4320);
+const URL_APP = `http://127.0.0.1:${PORT}`;
+const FOTO = process.env.FOTO || "";
+if (FOTO) mkdirSync(FOTO, { recursive: true });
+// Kata sandi uji dibuat acak setiap kali jalan dan hanya hidup di emulator.
+const acak = () => `Uji${Math.random().toString(36).slice(2, 10)}7a`;
+const KODE = `uji${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+
+let n = 0;
+const lulus = (t) => console.log(`${String(++n).padStart(2)}. ${t}`);
+const galat = [];
+
+await kosongkan();
+await tulisDok("wtAwal", "admin", { hash: createHash("sha256").update(KODE).digest("hex"), dipakai: false });
+const server = await sajikan(new URL("../web/dist", import.meta.url).pathname, PORT, {
+  tambahan: { "/konfigurasi.json": { apiKey: "uji", projectId: PROYEK, authDomain: "uji.localhost", emulator: { auth: AUTH, firestore: ["127.0.0.1", 8080] } } },
+});
+const browser = await chromium.launch();
+
+/* ---------- alat ---------- */
+async function layar({ lebar = 1366, tinggi = 900, nama = "" } = {}) {
+  const c = await browser.newContext({ viewport: { width: lebar, height: tinggi }, acceptDownloads: true });
+  const p = await c.newPage();
+  const abaikan = /net::ERR_INTERNET_DISCONNECTED|status of 400|Failed to load resource.*400/;
+  p.on("console", (m) => m.type() === "error" && !abaikan.test(m.text()) && !/cleardot/.test(m.location().url) && galat.push(`${nama}: ${m.text()}`));
+  p.on("pageerror", (e) => galat.push(`${nama}: PAGEERROR ${e.message}`));
+  p.setDefaultTimeout(15000);
+  return p;
+}
+const foto = async (p, nama) => FOTO && (await p.waitForTimeout(400), p.screenshot({ path: `${FOTO}/${nama}.png` }));
+const roti = async (p, teks) => p.locator("#akar-toast .toast", { hasText: teks }).first().waitFor();
+const menu = (p) => p.$$eval(".sisi .nav a", (a) => a.map((x) => x.dataset.menu));
+async function masuk(p, u, s) {
+  await p.goto(URL_APP);
+  await p.fill('[name="username"]', u);
+  await p.fill('[name="sandi"]', s);
+  await p.click(".btn-utama");
+}
+const buka = async (p, h) => { await p.evaluate((x) => (location.hash = x), h); await p.waitForFunction((x) => document.querySelector(`[data-menu="${x}"]`)?.getAttribute("aria-current") === "page" || location.hash === `#${x}`, h); await p.waitForTimeout(150); };
+const tutupSapa = async (p) => { const b = p.locator("#akar-modal .btn[data-tutup]").first(); await b.waitFor({ timeout: 4000 }).catch(() => {}); if (await b.count()) await b.click().catch(() => {}); };
+
+/* ---------- penghubung tiruan: hanya menjawab perintah akun ---------- */
+let tiruan = true;
+const jawab = [];
+(async () => {
+  while (tiruan) {
+    await tulisDok("wtPerangkat", "_penghubung", { at: Date.now(), versi: "uji" }).catch(() => {});
+    for (const x of await bacaKoleksi("wtPerintah").catch(() => [])) {
+      if (x.status !== "baru") continue;
+      jawab.push(x.jenis);
+      const { id, sandi, ...sisa } = x;
+      if (x.jenis === "sandi") {
+        await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROYEK}/accounts:update`, { method: "POST", headers: { authorization: "Bearer owner", "content-type": "application/json" }, body: JSON.stringify({ localId: x.sasaran, password: sandi }) });
+        const { id: _i, ...u } = await bacaDok("wtPengguna", x.sasaran);
+        await tulisDok("wtPengguna", x.sasaran, { ...u, gantiPassword: true });
+      }
+      if (x.jenis === "hapus-pengguna") {
+        await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROYEK}/accounts:delete`, { method: "POST", headers: { authorization: "Bearer owner", "content-type": "application/json" }, body: JSON.stringify({ localId: x.sasaran }) });
+        await hapusDok("wtPengguna", x.sasaran);
+      }
+      await tulisDok("wtPerintah", id, { ...sisa, status: "selesai", hasil: { ok: true, n: 0 } });
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+})();
+
+let kode = 0;
+try {
+  /* ---------- admin pertama ---------- */
+  const a = await layar({ nama: "admin" });
+  await a.goto(`${URL_APP}/#mulai-kodeyangsalah1234567`);
+  const sandiAdmin = acak();
+  const isiAwal = async () => {
+    await a.fill('[name="nama"]', "Pemilik Uji");
+    await a.fill('[name="username"]', "pemilik.uji");
+    await a.fill('[name="baru"]', sandiAdmin);
+    await a.fill('[name="ulang"]', sandiAdmin);
+    await a.click(".btn-utama");
+  };
+  await isiAwal();
+  await a.locator(".salah", { hasText: "sudah pernah dipakai atau tidak berlaku" }).waitFor();
+  assert.equal((await akunAuth()).length, 0, "akun percobaan yang gagal tidak boleh tertinggal");
+  lulus("Tautan admin dengan kode salah ditolak, tidak ada akun yang tertinggal");
+
+  // Percobaan yang terputus di tengah jalan: akun login sudah ada, profilnya belum.
+  await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=uji`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "pemilik.uji@wa.intiwarna.local", password: sandiAdmin }) });
+  await a.goto("about:blank");
+  await a.goto(`${URL_APP}/#mulai-${KODE}`);
+  await foto(a, "01-admin-pertama");
+  await isiAwal();
+  await a.waitForSelector(".atas");
+  await tutupSapa(a);
+  assert.equal(await a.$$eval(".pita i", (x) => x.length), 10);
+  assert.equal((await bacaKoleksi("wtToko")).length, 10);
+  assert.equal((await bacaDok("wtSetelan", "app")).slaMenit, 5);
+  const awal = await bacaDok("wtAwal", "admin");
+  assert.equal(awal.dipakai, true);
+  assert.deepEqual(await menu(a), ["beranda", "leads", "review", "dashboard", "whatsapp", "toko", "pengguna", "pengaturan", "audit"]);
+  await foto(a, "02-beranda-kosong");
+  lulus("Admin pertama dibuat lewat tautan, 10 toko dan 10 warna terisi, semua menu admin tampil");
+
+  const a2 = await layar({ nama: "tautan-bekas" });
+  await a2.goto(`${URL_APP}/#mulai-${KODE}`);
+  for (const [k, v] of [["nama", "Orang Lain"], ["username", "orang.lain"], ["baru", "OrangLain123"], ["ulang", "OrangLain123"]]) await a2.fill(`[name="${k}"]`, v);
+  await a2.click(".btn-utama");
+  await a2.locator(".salah", { hasText: "sudah pernah dipakai" }).waitFor();
+  assert.equal((await akunAuth()).length, 1);
+  await a2.context().close();
+  lulus("Tautan admin tidak bisa dipakai dua kali");
+
+  /* ---------- isi data chat contoh ke emulator ---------- */
+  const c = buatContoh();
+  const sesi = [...c.sesi.values()];
+  await tulisBanyak("wtSesi", sesi.map(({ id, ...s }) => [id, s]));
+  await tulisBanyak("wtChat", sesi.slice(-900).map((s) => [s.id, { toko: s.toko, kontak: s.kontak, pesan: c.chat.get(s.id) }]));
+  for (const [k, v] of Object.entries(c.perangkat)) await tulisDok("wtPerangkat", k, v);
+  await a.waitForFunction(() => /menunggu/.test(document.querySelector("#isi")?.textContent || "") && document.querySelectorAll("#isi [data-id]").length > 0);
+  await foto(a, "03-beranda-isi");
+  const kini = await a.evaluate(() => Date.now());
+  const batas7 = new Date(kini + 7 * 3600e3 - 6 * 864e5).toISOString().slice(0, 10);
+  lulus(`Chat yang masuk ke database langsung tampil di Beranda tanpa muat ulang (${sesi.length} sesi)`);
+
+  /* ---------- pengguna ---------- */
+  await buka(a, "pengguna");
+  const akun = {
+    mnj: { nama: "Manajemen Uji", username: "manajemen.uji", peran: "manager", toko: "semua" },
+    spv: { nama: "SPV Area Satu", username: "spv.satu", peran: "manager", toko: "Area 1" },
+    kep: { nama: "Kepala Arifin", username: "kepala.arifin", peran: "leader", toko: "ARIFIN" },
+    tim: { nama: "Tim Arifin", username: "tim.arifin", peran: "staff", toko: "ARIFIN" },
+  };
+  for (const x of Object.values(akun)) {
+    await a.click("[data-tambah]");
+    await a.fill('#akar-modal [name="nama"]', x.nama);
+    await a.fill('#akar-modal [name="username"]', x.username);
+    await a.locator(`#akar-modal [name="peran"][value="${x.peran}"]`).check({ force: true });
+    if (x.toko === "semua") await a.click("#akar-modal [data-semua]");
+    else if (x.toko.startsWith("Area")) await a.click(`#akar-modal [data-area="${x.toko}"]`);
+    else await a.locator(`#akar-modal [name="toko"][value="${x.toko}"]`).check({ force: true });
+    x.sandi = await a.inputValue('#akar-modal [name="sandi"]');
+    await a.click("#akar-modal .btn-utama");
+    await a.locator("#akar-modal h2", { hasText: "Akun siap dipakai" }).waitFor();
+    assert.match(await a.textContent("#akar-modal .pratinjau"), new RegExp(`Alamat: ${URL_APP.replace(/[/.]/g, "\\$&")}/`));
+    await a.click("#akar-modal .btn-utama[data-tutup]");
+  }
+  await a.locator("#p-isi tr", { hasText: "spv.satu" }).locator("text=Area 1 (4 toko)").waitFor();
+  assert.equal((await bacaKoleksi("wtPengguna")).length, 5);
+  await foto(a, "04-pengguna");
+  // Admin tetap masuk setelah membuat akun orang lain.
+  assert.equal(await a.locator("#k-akun").textContent(), "PU");
+  await a.click("[data-tambah]");
+  await a.fill('#akar-modal [name="nama"]', "Kembar");
+  await a.fill('#akar-modal [name="username"]', "tim.arifin");
+  await a.locator('#akar-modal [name="toko"][value="TJ"]').check({ force: true });
+  await a.click("#akar-modal .btn-utama");
+  await a.locator("#akar-modal .salah", { hasText: "sudah dipakai" }).waitFor();
+  await a.click("#akar-modal [data-tutup].btn");
+  lulus("Admin menambah 4 akun dengan cakupan berbeda, username kembar ditolak, admin tetap masuk");
+
+  /* ---------- tiap peran ---------- */
+  const lihat = {
+    mnj: { toko: 10, menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "audit"] },
+    spv: { toko: 4, kode: ["PSP", "PYK", "UBA", "AF"], menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "audit"] },
+    kep: { toko: 1, kode: ["ARIFIN"], menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "audit"] },
+    tim: { toko: 1, kode: ["ARIFIN"], menu: ["beranda", "leads", "review", "whatsapp"] },
+  };
+  const hal = {};
+  for (const [k, x] of Object.entries(akun)) {
+    const p = (hal[k] = await layar({ nama: k, ...(k === "tim" ? { lebar: 390, tinggi: 844 } : {}) }));
+    await masuk(p, x.username, "SalahSekali1");
+    await p.locator(".salah", { hasText: "Username atau kata sandi salah" }).waitFor();
+    await masuk(p, x.username.toUpperCase(), x.sandi);
+    await p.locator("h1", { hasText: "Buat kata sandi baru" }).waitFor();
+    if (k === "tim") await foto(p, "05-sandi-awal");
+    x.sandi = acak();
+    await p.fill('[name="baru"]', x.sandi);
+    await p.fill('[name="ulang"]', x.sandi);
+    await p.click(".btn-utama");
+    await p.waitForSelector(".atas");
+    await tutupSapa(p);
+    assert.equal(await p.$$eval(".pita i", (y) => y.length), lihat[k].toko, `${k}: jumlah warna`);
+    assert.deepEqual(await menu(p), lihat[k].menu, `${k}: menu`);
+    await buka(p, "leads");
+    await p.waitForSelector("#l-ringkas b");
+    const tampil = Number((await p.textContent("#l-ringkas b")).replace(/\./g, ""));
+    const harus = sesi.filter((s) => s.tanggal >= batas7 && (!lihat[k].kode || lihat[k].kode.includes(s.toko))).length;
+    assert.equal(tampil, harus, `${k}: jumlah chat 7 hari`);
+    assert.equal((await bacaKoleksi("wtPengguna")).find((u) => u.username === x.username).gantiPassword, false);
+    await foto(p, `06-leads-${k}`);
+  }
+  lulus("Manajemen, SPV area, Kepala Toko, dan Tim Toko: wajib ganti sandi awal, menu sesuai peran, jumlah chat persis toko miliknya");
+
+  // Halaman terlarang lewat alamat langsung kembali ke Beranda.
+  for (const h of ["pengguna", "pengaturan", "toko", "dashboard", "audit"]) {
+    await hal.tim.evaluate((x) => (location.hash = x), h);
+    await hal.tim.waitForTimeout(200);
+    assert.match(await hal.tim.title(), /^Beranda/, `tim membuka ${h}`);
+  }
+  lulus("Tim Toko tidak bisa membuka Dashboard, Toko, Pengguna, Pengaturan, atau Catatan Aktivitas lewat alamat langsung");
+
+  /* ---------- menandai hasil, review, abaikan ---------- */
+  const t = hal.tim;
+  await buka(t, "leads");
+  await t.locator('[data-status="tandai"]').click();
+  await t.waitForSelector("#l-tabel [data-buka]");
+  const target = await t.getAttribute("#l-tabel [data-buka]", "data-buka");
+  await t.click("#l-tabel [data-buka] .tautan-baris");
+  await t.waitForSelector("#r-hasil form");
+  await t.waitForSelector("#r-chat .gelembung");
+  assert.equal(await t.locator("#r-abaikan").isVisible(), false);
+  await t.locator('#r-hasil [name="hasil"][value="tidak"]').check({ force: true });
+  await t.click("#r-hasil .btn-utama");
+  await t.locator("#r-hasil .salah", { hasText: "Pilih alasan" }).waitFor();
+  await t.locator('#r-hasil [name="alasan"][value="harga"]').check({ force: true });
+  await t.click("#r-hasil .btn-utama");
+  await roti(t, "ditandai tidak closing");
+  let s = await bacaDok("wtSesi", target);
+  assert.deepEqual([s.hasil, s.alasan, s.nilai, s.ditandaiOleh], ["tidak", "harga", 0, "Tim Arifin"]);
+  await t.locator('#r-hasil [name="hasil"][value="closing"]').check({ force: true });
+  await t.fill('#r-hasil [name="nilai"]', "1500000");
+  assert.equal(await t.inputValue('#r-hasil [name="nilai"]'), "1.500.000");
+  await t.click("#r-hasil .btn-utama");
+  await roti(t, "ditandai closing");
+  s = await bacaDok("wtSesi", target);
+  assert.deepEqual([s.hasil, s.alasan, s.nilai], ["closing", "", 1500000]);
+  await foto(t, "07-tim-tandai-hp");
+  await t.locator("#akar-modal [data-tutup]").first().click();
+  lulus("Tim Toko menandai hasil dari HP: alasan wajib diisi, nilai transaksi tersimpan atas namanya");
+
+  const l = hal.kep;
+  await buka(l, "leads");
+  await l.fill('[name="cari"]', "");
+  await l.locator('[data-status=""]').click();
+  const barisReview = sesi.filter((x) => x.toko === "ARIFIN" && x.tanggal >= batas7 && x.nKeluar > 0 && x.lead && x.hasil !== "bukan" && !x.review && x.id !== target).sort((p, q) => q.mulai - p.mulai)[0];
+  await l.click(`#l-tabel [data-buka="${barisReview.id}"] .tautan-baris`);
+  await l.click("#r-review [data-mulai]");
+  for (const y of await l.$$('#r-review .nilai-review input[value="ya"]:not([disabled])')) {
+    await y.scrollIntoViewIfNeeded();
+    await y.click();
+    assert.equal(await y.isChecked(), true, "pilihan Ya di review");
+  }
+  await l.fill('#r-review [name="kru"]', "Budi");
+  await l.fill('#r-review [name="catatan"]', "Sudah rapi");
+  await l.click("#r-review .btn-utama");
+  await roti(l, "Review disimpan");
+  s = await bacaDok("wtSesi", barisReview.id);
+  assert.equal(s.review.oleh, "Kepala Arifin");
+  assert.ok(s.review.skor >= 80 && s.review.skor <= 100);
+  assert.equal(s.kru, "Budi");
+  await foto(l, "08-review");
+  await l.click("#r-abaikan button");
+  await l.click("[data-ya]");
+  await roti(l, "Nomor diabaikan");
+  assert.equal((await bacaDok("wtKontak", barisReview.kontak)).abaikan, true);
+  assert.ok((await bacaKoleksi("wtSesi")).filter((x) => x.kontak === barisReview.kontak).every((x) => x.abaikan));
+  await l.locator("#r-abaikan button", { hasText: "Hitung lagi" }).click();
+  await roti(l, "Nomor dihitung lagi");
+  assert.equal((await bacaDok("wtSesi", barisReview.id)).abaikan, false);
+  await l.locator("#akar-modal [data-tutup]").first().click();
+  lulus("Kepala Toko mereview chat, mengabaikan nomor, lalu membatalkannya");
+
+  // Perubahan Tim Toko langsung terlihat admin.
+  await buka(a, "leads");
+  await a.fill('[name="cari"]', (await bacaDok("wtSesi", target)).nama);
+  await a.locator(`#l-tabel [data-buka="${target}"]`, { hasText: "Closing" }).waitFor();
+  await a.fill('[name="cari"]', "");
+  lulus("Hasil yang ditandai Tim Toko langsung terlihat di layar admin");
+
+  /* ---------- dashboard dan Excel di bawah aturan keamanan browser yang sama dengan Hosting ---------- */
+  await buka(a, "dashboard");
+  await a.waitForSelector("#isi svg");
+  await foto(a, "09-dashboard");
+  for (const h of ["dashboard", "leads", "review", "pengguna", "audit"]) {
+    await buka(a, h);
+    await a.waitForTimeout(400);
+    const [d] = await Promise.all([a.waitForEvent("download", { timeout: 25000 }), a.click("#isi [data-excel], #isi [data-ekspor]")]);
+    assert.match(d.suggestedFilename(), /\.xlsx$/);
+  }
+  lulus("Dashboard terbuka, 5 file Excel terunduh di bawah aturan keamanan browser yang dipakai Hosting");
+
+  /* ---------- toko baru = warna baru ---------- */
+  await buka(a, "toko");
+  await a.click("[data-tambah]");
+  await a.fill('#akar-modal [name="kode"]', "mo1");
+  await a.fill('#akar-modal [name="nama"]', "IW Mini Outlet 1");
+  await a.fill('#akar-modal [name="area"]', "Area 1");
+  await a.locator('#akar-modal .warna-pilih input[type="color"]').evaluate((i) => { i.value = "#2f7f86"; i.dispatchEvent(new Event("change", { bubbles: true })); });
+  await a.click("#akar-modal .btn-utama");
+  await a.waitForFunction(() => document.querySelectorAll(".pita i").length === 11);
+  await hal.mnj.waitForFunction(() => document.querySelectorAll(".pita i").length === 11);
+  assert.equal(await hal.spv.$$eval(".pita i", (x) => x.length), 4);
+  await foto(a, "10-toko-11-warna");
+  await a.click('[data-hapus="MO1"]');
+  await a.click("[data-ya]");
+  await a.waitForFunction(() => document.querySelectorAll(".pita i").length === 10);
+  await a.click('[data-hapus="TJ"]');
+  await a.click("[data-ya]");
+  await roti(a, "sudah punya data chat");
+  lulus("Tambah toko = tambah warna di pita semua orang yang berhak, toko yang punya chat tidak bisa dihapus");
+
+  /* ---------- pengaturan ---------- */
+  await buka(a, "pengaturan");
+  await a.fill('[name="slaMenit"]', "7");
+  await a.click("text=Simpan target dan waktu");
+  await roti(a, "Pengaturan disimpan");
+  assert.equal((await bacaDok("wtSetelan", "app")).slaMenit, 7);
+  await a.fill('[name="slaMenit"]', "5");
+  await a.click("text=Simpan target dan waktu");
+  await a.waitForTimeout(500);
+  for (const k of ["kata", "alasan", "review", "laporan"]) { await a.click(`[data-tab="${k}"]`); await a.waitForSelector("#s-isi .kartu"); }
+  await a.fill('#p-token [name="token"]', "token-uji-emulator");
+  await a.click("#p-token button");
+  await roti(a, "Token disimpan");
+  assert.equal((await bacaDok("wtRahasia", "fonnte")).token, "token-uji-emulator");
+  await a.locator("#s-isi .pil", { hasText: "Sudah diisi" }).waitFor();
+  lulus("Pengaturan tersimpan, token Fonnte masuk ke tempat yang tidak bisa dibaca aplikasi");
+
+  /* ---------- reset sandi, nonaktif, hapus ---------- */
+  await buka(a, "pengguna");
+  const barisUser = (u) => a.locator("#p-isi tr", { hasText: u });
+  await barisUser("tim.arifin").locator("[data-reset]").click();
+  await a.click("[data-ya]");
+  await a.locator("#akar-modal h2", { hasText: "Akun siap dipakai" }).waitFor();
+  const sandiBaru = (await a.textContent("#akar-modal .pratinjau")).match(/Kata sandi awal: (\S+)/)[1];
+  await a.click("#akar-modal .btn-utama[data-tutup]");
+  await t.locator(".salah", { hasText: "direset admin" }).waitFor();
+  await masuk(t, "tim.arifin", sandiBaru);
+  await t.locator("h1", { hasText: "Buat kata sandi baru" }).waitFor();
+  lulus("Reset sandi: orangnya langsung keluar, masuk lagi dengan sandi awal baru, dan wajib menggantinya");
+
+  await barisUser("kepala.arifin").locator("[data-ubah]").click();
+  await a.uncheck('#akar-modal [name="aktif"]', { force: true });
+  await a.click("#akar-modal .btn-utama");
+  await l.locator(".salah", { hasText: "tidak aktif" }).waitFor();
+  await barisUser("tim.arifin").locator("[data-hapus]").click();
+  await a.click("[data-ya]");
+  await roti(a, "dihapus");
+  await t.waitForSelector('[name="username"]');
+  assert.equal((await bacaKoleksi("wtPengguna")).length, 4);
+  assert.equal((await akunAuth()).length, 4);
+  lulus("Akun yang dinonaktifkan atau dihapus langsung keluar dari aplikasi");
+
+  /* ---------- cakupan berubah saat sedang dibuka ---------- */
+  await barisUser("spv.satu").locator("[data-ubah]").click();
+  await a.click('#akar-modal [data-area="Area 2"]');
+  await a.click("#akar-modal .btn-utama");
+  await hal.spv.waitForFunction(() => document.querySelectorAll(".pita i").length === 6);
+  await hal.spv.waitForSelector(".atas");
+  lulus("Cakupan SPV diganti dari Area 1 ke Area 2: layarnya langsung mengikuti");
+
+  /* ---------- catatan aktivitas ---------- */
+  const audit = await bacaKoleksi("wtAudit");
+  const aksi = new Set(audit.map((x) => x.aksi));
+  for (const x of ["Buat admin pertama", "Masuk", "Tambah pengguna", "Tandai hasil", "Review chat", "Abaikan nomor", "Batal abaikan nomor", "Tambah toko", "Hapus toko", "Ubah pengaturan", "Ganti token Fonnte", "Reset kata sandi", "Ubah pengguna", "Hapus pengguna", "Ganti kata sandi"]) assert.ok(aksi.has(x), `audit: ${x}`);
+  assert.ok(audit.every((x) => !JSON.stringify(x).includes("token-uji") && !JSON.stringify(x).includes(sandiBaru)));
+  await buka(a, "audit");
+  await a.waitForSelector("#isi table tbody tr");
+  await foto(a, "11-audit");
+  lulus(`Catatan aktivitas lengkap (${audit.length} baris, ${aksi.size} jenis), tanpa kata sandi atau token`);
+
+  /* ---------- tanpa internet, lalu keluar ---------- */
+  await a.context().setOffline(true);
+  await a.locator("#k-luring").waitFor();
+  await a.context().setOffline(false);
+  await buka(a, "akun");
+  await a.click("[data-keluar]");
+  await a.waitForSelector('[name="username"]');
+  const sisa = await a.evaluate(async () => (await indexedDB.databases()).map((x) => x.name).filter((x) => /firestore/.test(x)));
+  assert.deepEqual(sisa, []);
+  await masuk(a, "pemilik.uji", sandiAdmin);
+  await a.waitForSelector(".atas");
+  lulus("Internet putus diberi tahu, keluar menghapus salinan chat di perangkat, masuk lagi berhasil");
+
+  assert.ok(jawab.includes("sandi") && jawab.includes("hapus-pengguna"));
+  assert.deepEqual(galat, [], "tidak boleh ada galat di browser");
+  console.log(`\nSemua ${n} alur lulus, tanpa galat di browser.`);
+} catch (e) {
+  console.error("\nGAGAL setelah langkah", n, "\n", e.stack || e);
+  if (galat.length) console.error("Galat browser:", galat.slice(0, 10));
+  for (const [i, c] of browser.contexts().entries()) for (const p of c.pages()) await p.screenshot({ path: `${FOTO || "/tmp"}/gagal-${i}.png` }).catch(() => {});
+  kode = 1;
+}
+tiruan = false;
+await browser.close();
+server.close();
+process.exit(kode);

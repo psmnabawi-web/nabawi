@@ -1,0 +1,272 @@
+// Adaptor data untuk versi coba: semua data karangan, tersimpan di memori browser, tidak dikirim ke mana pun.
+// Fungsinya sama persis dengan adaptor-firebase.js, jadi halaman tidak perlu tahu sedang memakai yang mana.
+import { buatContoh, sekarang } from "./contoh.js";
+import { hitungSesi, skorReview, hariIni } from "../../../shared/engine.mjs";
+import { LAPORAN_AWAL } from "../../../shared/defaults.mjs";
+
+const jeda = (ms) => new Promise((r) => setTimeout(r, ms));
+const salinan = (x) => structuredClone(x);
+
+export function adaptorContoh() {
+  let db = buatContoh();
+  let user = null;
+  const taut = {};
+  const saluran = new Map(); // nama -> Set(fn)
+  const tonton = (nama, fn) => {
+    if (!saluran.has(nama)) saluran.set(nama, new Set());
+    saluran.get(nama).add(fn);
+    queueMicrotask(fn);
+    return () => saluran.get(nama).delete(fn);
+  };
+  const siar = (nama) => saluran.get(nama)?.forEach((fn) => fn());
+
+  const catat = (aksi, toko, ringkas) => {
+    db.audit.unshift({ id: `a${Date.now()}${Math.random()}`, at: sekarang(), nama: user.nama, peran: user.peran, uid: user.uid, aksi, toko: toko || "", ringkas });
+    siar("audit");
+  };
+  const ubahSesi = (id, data) => {
+    const s = db.sesi.get(id);
+    if (!s) throw new Error("Sesi tidak ditemukan.");
+    Object.assign(s, data);
+    siar("sesi");
+    return s;
+  };
+  const saring = ({ toko, dari, sampai }) => {
+    const kode = new Set(toko);
+    return [...db.sesi.values()].filter((s) => kode.has(s.toko) && s.tanggal >= dari && s.tanggal <= sampai).map((s) => ({ ...s }));
+  };
+
+  // Chat baru masuk sesekali, supaya terlihat bahwa Beranda bergerak sendiri.
+  const PESAN = ["Kak, cat tembok warna abu muda ada?", "Kalau untuk pagar besi pakai cat apa ya?", "Bisa minta katalog warnanya kak", "Harga cat dasar yang pail berapa?", "Kak pesanan saya jadi dikirim jam berapa?"];
+  let ke = 0;
+  const denyut = setInterval(() => {
+    if (!user || ke >= PESAN.length) return;
+    const pilihan = db.toko.filter((t) => t.aktif && db.perangkat[t.kode]?.status === "tersambung");
+    const t = pilihan[(ke * 3 + 1) % pilihan.length];
+    if (!t) return;
+    const at = sekarang();
+    const nomor = `62800000900${ke}`;
+    const id = `${t.kode}_${nomor}_${at}`;
+    const pesan = [{ id: "n1", arah: "masuk", tipe: "teks", teks: PESAN[ke], at }];
+    db.chat.set(id, pesan);
+    db.sesi.set(id, { id, toko: t.kode, kontak: `${t.kode}_${nomor}`, nomor, nama: ["Yusuf", "Lestari", "Hamzah", "Gita", "Prasetyo"][ke], kontakBaru: true, hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", ditandaiAt: 0, review: null, ...hitungSesi(pesan, t, db.setelan) });
+    db.perangkat[t.kode].terakhirPesan = at;
+    ke++;
+    siar("sesi");
+    siar("perangkat");
+  }, 45e3);
+
+  const api = {
+    mode: "contoh",
+    sekarang,
+    mulai({ masuk }) {
+      user = db.pengguna.find((u) => u.uid === "u-admin");
+      queueMicrotask(() => masuk({ ...user }));
+    },
+    peranContoh: () => db.pengguna.filter((u) => ["u-admin", "u-mgr", "u-spv1", "u-l-ARIFIN", "u-l-PLAJU", "u-s-ARIFIN"].includes(u.uid)).map((u) => ({ ...u })),
+    gantiPeranContoh(uid, masuk) {
+      user = db.pengguna.find((u) => u.uid === uid);
+      masuk({ ...user });
+    },
+    ulangContoh(masuk) {
+      db = buatContoh();
+      ke = 0;
+      user = db.pengguna.find((u) => u.uid === user.uid) || db.pengguna[0];
+      ["dasar", "sesi", "perangkat", "pengguna", "audit", "laporan"].forEach(siar);
+      masuk({ ...user });
+    },
+    tutup: () => clearInterval(denyut),
+    async masuk() {},
+    async keluar() {},
+    async gantiSandi() {
+      await jeda(300);
+      catat("Ganti kata sandi", "", "Kata sandi sendiri");
+    },
+
+    tontonDasar: (fn) => tonton("dasar", () => fn({ toko: salinan(db.toko), setelan: salinan(db.setelan) })),
+    tontonSesi: (q, fn) => tonton("sesi", () => fn(saring(q))),
+    async ambilSesi(q) {
+      await jeda(120);
+      return saring(q);
+    },
+    async riwayatKontak(s) {
+      return [...db.sesi.values()].filter((x) => x.kontak === s.kontak && x.id !== s.id).sort((a, b) => b.mulai - a.mulai).slice(0, 10).map((x) => ({ ...x }));
+    },
+    async ambilChat(s) {
+      await jeda(120);
+      return salinan(db.chat.get(s.id) || []);
+    },
+    async simpanHasil(s, d) {
+      await jeda(200);
+      const baru = ubahSesi(s.id, { ...d, ditandaiOleh: d.hasil ? user.nama : "", ditandaiUid: user.uid, ditandaiAt: d.hasil ? sekarang() : 0 });
+      catat("Tandai hasil", s.toko, `${s.nama || "Tanpa nama"}: ${d.ringkas}`);
+      return { ...baru };
+    },
+    async simpanReview(s, d) {
+      await jeda(200);
+      const review = { item: d.item, skor: skorReview(d.item, db.setelan), catatan: d.catatan, oleh: user.nama, uid: user.uid, at: sekarang() };
+      const baru = ubahSesi(s.id, { review, kru: d.kru });
+      catat("Review chat", s.toko, `${s.nama || "Tanpa nama"}: skor ${review.skor}`);
+      return { ...baru };
+    },
+    async abaikanNomor(s, ya) {
+      await jeda(150);
+      for (const x of db.sesi.values()) if (x.kontak === s.kontak) x.abaikan = ya;
+      siar("sesi");
+      catat(ya ? "Abaikan nomor" : "Batal abaikan nomor", s.toko, `${s.nama || "Tanpa nama"} (…${s.nomor.slice(-4)})`);
+      return { ...db.sesi.get(s.id) };
+    },
+
+    tontonPerangkat: (kode, fn) =>
+      tonton("perangkat", () => fn({ perangkat: Object.fromEntries(kode.filter((k) => db.perangkat[k]).map((k) => [k, { ...db.perangkat[k] }])), penghubung: { at: sekarang(), versi: "contoh", mulai: sekarang() - 9 * 24 * 3600e3 } })),
+    tontonTaut: (kode, fn) => tonton(`taut-${kode}`, () => fn(taut[kode] ? { ...taut[kode] } : null)),
+    async perintah(jenis, d = {}) {
+      const { toko } = d;
+      const p = toko && (db.perangkat[toko] ||= { status: "belum" });
+      const setel = (x) => {
+        Object.assign(p, x);
+        siar("perangkat");
+      };
+      if (jenis === "taut-qr" || jenis === "taut-kode") {
+        catat("Tautkan WhatsApp", toko, jenis === "taut-qr" ? "Lewat QR" : "Lewat kode");
+        setel({ status: "menyambung", galat: "" });
+        await jeda(700);
+        taut[toko] = jenis === "taut-qr" ? { qr: `DATA CONTOH WA Tracking Inti Warna, bukan QR asli (${toko})`, at: sekarang() } : { kode: "CNTH-1234", at: sekarang() };
+        setel({ status: jenis === "taut-qr" ? "tunggu-qr" : "tunggu-kode" });
+        siar(`taut-${toko}`);
+        setTimeout(() => {
+          if (!taut[toko]) return;
+          delete taut[toko];
+          siar(`taut-${toko}`);
+          const t = db.toko.find((x) => x.kode === toko);
+          setel({ status: "tersambung", nomor: `62800111${1000 + (t?.urut || 0)}`, nama: t?.nama, sejak: sekarang(), galat: "" });
+        }, 9000);
+        return { ok: true };
+      }
+      if (jenis === "batal-taut") {
+        delete taut[toko];
+        siar(`taut-${toko}`);
+        setel({ status: "belum", galat: "" });
+        return { ok: true };
+      }
+      if (jenis === "sambung") {
+        setel({ status: "menyambung", galat: "" });
+        await jeda(1400);
+        setel({ status: "tersambung", sejak: sekarang(), galat: "" });
+        catat("Sambung ulang WhatsApp", toko, "Berhasil");
+        return { ok: true };
+      }
+      if (jenis === "putus") {
+        await jeda(600);
+        setel({ status: "belum", nomor: "", galat: "" });
+        catat("Putuskan WhatsApp", toko, "Perangkat dilepas");
+        return { ok: true };
+      }
+      if (jenis === "hitung-ulang") {
+        await jeda(900);
+        let n = 0;
+        for (const s of db.sesi.values()) {
+          const t = db.toko.find((x) => x.kode === s.toko);
+          Object.assign(s, hitungSesi(db.chat.get(s.id), t, db.setelan));
+          n++;
+        }
+        siar("sesi");
+        catat("Hitung ulang", "", `${n} sesi`);
+        return { ok: true, n };
+      }
+      return { ok: true };
+    },
+
+    async simpanSetelan(setelan, ringkas) {
+      await jeda(200);
+      db.setelan = salinan(setelan);
+      siar("dasar");
+      catat("Ubah pengaturan", "", ringkas);
+    },
+    async simpanToko(t, baru) {
+      await jeda(200);
+      const i = db.toko.findIndex((x) => x.kode === t.kode);
+      if (baru && i >= 0) throw new Error(`Kode ${t.kode} sudah dipakai.`);
+      if (i >= 0) db.toko[i] = salinan(t);
+      else {
+        db.toko.push(salinan(t));
+        db.perangkat[t.kode] = { status: "belum" };
+      }
+      siar("dasar");
+      siar("perangkat");
+      catat(baru ? "Tambah toko" : "Ubah toko", t.kode, t.nama);
+    },
+    async hapusToko(t) {
+      if ([...db.sesi.values()].some((s) => s.toko === t.kode)) throw new Error("Toko ini sudah punya data chat. Nonaktifkan saja supaya riwayatnya tetap ada.");
+      db.toko = db.toko.filter((x) => x.kode !== t.kode);
+      delete db.perangkat[t.kode];
+      siar("dasar");
+      siar("perangkat");
+      catat("Hapus toko", t.kode, t.nama);
+    },
+
+    tontonPengguna: (fn) => tonton("pengguna", () => fn(salinan(db.pengguna))),
+    async tambahPengguna(d) {
+      await jeda(250);
+      if (db.pengguna.some((u) => u.username === d.username)) throw new Error(`Username ${d.username} sudah dipakai.`);
+      const { sandi, ...isi } = d;
+      void sandi;
+      db.pengguna.push({ ...isi, uid: `u-${Date.now()}-${db.pengguna.length}`, aktif: true, gantiPassword: true, masukTerakhir: 0 });
+      siar("pengguna");
+      catat("Tambah pengguna", "", `${d.nama} (${d.username})`);
+    },
+    async ubahPengguna(uid, d, ringkas) {
+      await jeda(200);
+      Object.assign(db.pengguna.find((u) => u.uid === uid), d);
+      siar("pengguna");
+      catat("Ubah pengguna", "", ringkas);
+    },
+    async hapusPengguna(u) {
+      await jeda(300);
+      db.pengguna = db.pengguna.filter((x) => x.uid !== u.uid);
+      siar("pengguna");
+      catat("Hapus pengguna", "", `${u.nama} (${u.username})`);
+    },
+    async resetSandi(u) {
+      await jeda(400);
+      Object.assign(db.pengguna.find((x) => x.uid === u.uid), { gantiPassword: true });
+      siar("pengguna");
+      catat("Reset kata sandi", "", `${u.nama} (${u.username})`);
+    },
+
+    async ambilAudit({ toko, dari, sampai }) {
+      await jeda(120);
+      const semua = user.toko === "ALL" && !toko;
+      const kode = new Set(toko || (user.toko === "ALL" ? [] : user.toko));
+      return db.audit.filter((a) => (semua || kode.has(a.toko)) && hariIni(a.at) >= dari && hariIni(a.at) <= sampai).map((a) => ({ ...a }));
+    },
+    async catat(aksi, toko, ringkas) {
+      catat(aksi, toko, ringkas);
+    },
+
+    tontonLaporan: (fn) => tonton("laporan", () => fn({ ...salinan(LAPORAN_AWAL), ...salinan(db.laporan), grup: salinan(db.grup) })),
+    async simpanLaporan(cfg) {
+      await jeda(200);
+      Object.assign(db.laporan, salinan(cfg));
+      siar("laporan");
+      catat("Ubah laporan grup", "", cfg.aktif ? "Laporan otomatis menyala" : "Laporan otomatis mati");
+    },
+    async simpanToken() {
+      await jeda(200);
+      db.laporan.tokenAda = true;
+      siar("laporan");
+      catat("Ganti token Fonnte", "", "Token baru disimpan");
+    },
+    async ambilGrup() {
+      await jeda(700);
+      siar("laporan");
+      return db.grup.length;
+    },
+    async tesLaporan({ grup, nama }) {
+      await jeda(900);
+      db.laporan.log.unshift({ at: sekarang(), ok: true, teks: `Tes kirim ke ${nama || grup} (contoh, tidak benar-benar dikirim)` });
+      siar("laporan");
+    },
+  };
+  return api;
+}

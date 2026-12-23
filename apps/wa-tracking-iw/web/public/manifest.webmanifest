@@ -1,0 +1,15 @@
+{
+  "name": "WA Tracking Inti Warna",
+  "short_name": "WA Tracking IW",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FFFEFC",
+  "theme_color": "#04204C",
+  "icons": [
+    { "src": "./brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./brand/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./brand/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

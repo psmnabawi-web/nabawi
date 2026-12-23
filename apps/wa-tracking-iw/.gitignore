@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-contoh/
+*.log
+*.tgz
+.firebase/
+firebase.ci.json
+
+# Milik tiap pemasangan. Tidak pernah masuk repo.
+konfigurasi.json
+config.json
+.env*
+serviceAccount*.json
+connector/data/
+connector/auth/

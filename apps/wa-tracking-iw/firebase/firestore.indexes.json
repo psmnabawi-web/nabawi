@@ -1,0 +1,14 @@
+{
+  "indexes": [
+    { "collectionGroup": "wtSesi", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "toko", "order": "ASCENDING" }, { "fieldPath": "tanggal", "order": "ASCENDING" }] },
+    { "collectionGroup": "wtSesi", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "toko", "order": "ASCENDING" }, { "fieldPath": "kontak", "order": "ASCENDING" }, { "fieldPath": "mulai", "order": "DESCENDING" }] },
+    { "collectionGroup": "wtAudit", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "toko", "order": "ASCENDING" }, { "fieldPath": "at", "order": "DESCENDING" }] }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "wtChat", "fieldPath": "pesan", "indexes": [] },
+    { "collectionGroup": "wtSesi", "fieldPath": "teksAkhir", "indexes": [] },
+    { "collectionGroup": "wtSesi", "fieldPath": "catatan", "indexes": [] },
+    { "collectionGroup": "wtSesi", "fieldPath": "review", "indexes": [] },
+    { "collectionGroup": "wtSesi", "fieldPath": "alasanSuhu", "indexes": [] }
+  ]
+}
