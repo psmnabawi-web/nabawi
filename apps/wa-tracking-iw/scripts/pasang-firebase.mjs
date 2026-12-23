@@ -35,9 +35,15 @@ const { CLOUD_PLATFORM } = butuh("firebase-tools/lib/scopes");
 const bearer = async () => (await getAccessToken(TOKEN, [CLOUD_PLATFORM])).access_token;
 
 async function api(metode, url, isi) {
-  const r = await fetch(url, { method: metode, headers: { authorization: `Bearer ${await bearer()}`, "content-type": "application/json" }, body: isi ? JSON.stringify(isi) : undefined });
-  const j = await r.json().catch(() => ({}));
-  return { ok: r.ok, status: r.status, j, pesan: j?.error?.message || `HTTP ${r.status}` };
+  for (let ke = 1; ; ke++) {
+    const r = await fetch(url, { method: metode, headers: { authorization: `Bearer ${await bearer()}`, "content-type": "application/json" }, body: isi ? JSON.stringify(isi) : undefined });
+    if (r.status >= 500 && metode !== "POST" && ke < 4) {
+      await jeda(ke * 5000); // gangguan sesaat di sisi Google. POST tidak diulang supaya tidak membuat sesuatu dua kali
+      continue;
+    }
+    const j = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, j, pesan: j?.error?.message || `HTTP ${r.status}` };
+  }
 }
 async function tunggu(dasar, op, label) {
   for (let i = 0; i < 80 && op && !op.done; i++) {
@@ -63,6 +69,19 @@ function fb(argumen, { json = false } = {}) {
         /* keluaran bukan JSON */
       }
     throw Object.assign(new Henti(`firebase ${argumen[0]}: ${String(pesan).split("\n")[0]}`), { asli: String(pesan) });
+  }
+}
+
+/** Memasang boleh diulang tanpa akibat, dan Google kadang menjawab 503 sesaat. Jadi dicoba sampai 4 kali. */
+async function pasang(bagian, argumen = [], pilihan = {}) {
+  for (let ke = 1; ; ke++) {
+    try {
+      return fb(["deploy", "--only", bagian, ...argumen, "--project", P], pilihan);
+    } catch (e) {
+      if (ke === 4) throw e;
+      catat(`Memasang ${bagian} belum berhasil, dicoba lagi dalam ${ke * 20} detik (percobaan ${ke + 1} dari 4)`);
+      await jeda(ke * 20000);
+    }
   }
 }
 
@@ -118,7 +137,7 @@ if (!cfg.apiKey || cfg.projectId !== P) throw new Henti("Konfigurasi web tidak t
 catat("Aplikasi web terdaftar");
 
 /* ---------- 4. login username dan kata sandi ---------- */
-fb(["deploy", "--only", "auth", "--project", P], { json: true });
+await pasang("auth", [], { json: true });
 catat("Login dengan kata sandi menyala");
 
 /* ---------- 5. database ---------- */
@@ -137,7 +156,7 @@ catat("Login dengan kata sandi menyala");
     catat(`Database dibuat di ${LOKASI}`);
   } else throw new Henti(`Database tidak bisa diperiksa: ${db.pesan}`);
 }
-fb(["deploy", "--only", "firestore", "--project", P]);
+await pasang("firestore");
 catat("Aturan akses dan indeks database terpasang");
 
 /* ---------- 6. tautan admin pertama ---------- */
@@ -171,7 +190,7 @@ if (!SITUS) {
 }
 const atur = JSON.parse(readFileSync(join(AKAR, "firebase.json"), "utf8"));
 writeFileSync(join(AKAR, "firebase.ci.json"), JSON.stringify({ hosting: { site: SITUS, ...atur.hosting } }));
-fb(["deploy", "--only", "hosting", "--config", "firebase.ci.json", "--project", P]);
+await pasang("hosting", ["--config", "firebase.ci.json"]);
 rmSync(join(AKAR, "firebase.ci.json"), { force: true });
 
 const alamat = `https://${SITUS}.web.app`;
