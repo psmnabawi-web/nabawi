@@ -141,7 +141,8 @@ try {
   await tulisDok("wtInternal", "grup", { daftar: c.grupInternal.map(({ nomor, ...g }) => ({ ...g, anggota: nomor.length })) });
   const sesi = kenaliSemua([...c.sesi.values()], c.internal, SETELAN_AWAL);
   await tulisBanyak("wtSesi", [...c.sesi.values()].map(({ id, ...s }) => [id, s]));
-  await tulisBanyak("wtChat", sesi.slice(-900).map((s) => [s.id, { toko: s.toko, kontak: s.kontak, pesan: c.chat.get(s.id) }]));
+  // Isi chat hanya untuk sekitar seminggu terakhir di semua toko, supaya ujinya cepat.
+  await tulisBanyak("wtChat", [...sesi].sort((x, y) => x.mulai - y.mulai).slice(-900).map((s) => [s.id, { toko: s.toko, kontak: s.kontak, pesan: c.chat.get(s.id) }]));
   for (const [k, v] of Object.entries(c.perangkat)) await tulisDok("wtPerangkat", k, v);
   await a.waitForFunction(() => /menunggu/.test(document.querySelector("#isi")?.textContent || "") && document.querySelectorAll("#isi [data-id]").length > 0);
   await foto(a, "03-beranda-isi");
@@ -310,7 +311,7 @@ try {
   await l.locator("#l-tabel tr", { hasText: "Rio Sales Cat" }).locator('[data-kenali="internal"]').click();
   assert.match(await l.getAttribute('#akar-modal [data-bagian="supplier"]', "class"), /btn-utama/, "tebakan bagian diberi warna");
   await l.click('#akar-modal [data-bagian="supplier"]');
-  await l.locator("#l-tabel, #isi", { hasText: "sudah jelas" }).first().waitFor();
+  await l.locator("#l-tabel tr", { hasText: "Rio Sales Cat" }).waitFor({ state: "detached" });
   assert.equal(await jumlah(l, "cek"), semula.cek - 1);
   await buka(a, "nomor");
   await a.locator("#n-isi tr", { hasText: "Rio Sales Cat" }).locator("text=Kepala Arifin").waitFor();

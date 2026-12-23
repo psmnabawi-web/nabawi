@@ -25,6 +25,7 @@ const ANGKA = [
   ]],
   ["Cara menghitung", [
     ["batasBanyakToko", "Nomor yang chat ke banyak toko", "Chat ke toko sebanyak ini dalam 30 hari masuk Perlu dicek, biasanya sales atau supplier", "toko", 2, 30, true],
+    ["batasSering", "Nomor yang terlalu sering chat", "Chat sebanyak ini dalam 30 hari masuk Perlu dicek, biasanya kru, SCM, atau supplier", "kali", 5, 60, true],
     ["jedaSesiJam", "Jeda percakapan baru", "Customer yang chat lagi setelah jeda ini dihitung leads baru", "jam", 1, 72],
     ["autoReplyDetik", "Balasan otomatis WhatsApp Business", "Balasan secepat ini dianggap otomatis, tidak dihitung sebagai respon", "detik", 0, 60],
     ["autoReplyMinKarakter", "Panjang balasan otomatis", "Balasan otomatis paling sedikit sepanjang ini", "huruf", 0, 200],
@@ -129,7 +130,7 @@ export const pengaturan = {
     }
 
     /* ---------- kata kunci ---------- */
-    const pecah = (teks) => [...new Set(teks.split(/[,\n]/).map((x) => x.trim().toLowerCase().replace(/\s+/g, " ")).filter((x) => normalTeks(x)))].map((x) => x.slice(0, 40)).slice(0, 200);
+    const pecah = (teks) => [...new Set(teks.split(/[,\n]/).map((x) => x.trim().toLowerCase().replace(/\s+/g, " ")).filter((x) => normalTeks(x)))].map((x) => x.slice(0, 60)).slice(0, 500);
     function kata() {
       const S = st.setelan;
       const kelompok = (k) => `<div class="kolom-2">${DAFTAR_KATA.filter((d) => d.kelompok === k).map((d) => `<label class="isian"><span>${esc(d.nama)}</span><small>${esc(d.ket)}</small><textarea class="inp" name="${d.kunci}" rows="4" spellcheck="false">${esc((S[d.kunci] || []).join(", "))}</textarea></label>`).join("")}</div>`;
@@ -151,7 +152,7 @@ export const pengaturan = {
         const s = { nomor: "uji", nama, namaWa: "", hasil: "", ...hitungSesi([p], null, S2) };
         const k = kenaliSesi(s, {}, S2);
         const lead = leadSah({ ...s, jenis: k.jenis });
-        const siapa = `<p>${k.jenis === "internal" ? `${pil(`Internal: ${BAGIAN[k.bagian]}`)} Tidak dihitung leads.` : k.jenis === "cek" ? `${pil("Perlu dicek", "awas")} Belum dihitung leads sampai dipastikan.` : lead ? `${pil("Leads", "baik")} Customer yang bertanya.` : `${pil("Customer")} ${teks ? "Baru menyapa, belum dihitung leads." : "Dihitung leads bila bertanya."}`} ${k.jenis === "customer" && !k.sebab.startsWith("Nama") ? "" : `${esc(k.sebab)}.`}</p>`;
+        const siapa = `<p>${k.jenis === "internal" ? `${pil(`Internal: ${BAGIAN[k.bagian]}`)} Tidak dihitung leads.` : k.jenis === "cek" ? `${pil("Perlu dicek", "awas")} Belum dihitung leads sampai dipastikan.` : lead ? `${pil("Leads", "baik")} Customer yang bertanya.` : `${pil("Customer")} ${teks ? "Belum bertanya, jadi belum dihitung leads." : "Dihitung leads bila bertanya."}`} ${k.jenis === "customer" && !k.sebab.startsWith("Nama") ? "" : `${esc(k.sebab)}.`}</p>`;
         if (!teks || k.jenis === "internal") return void (out.innerHTML = siapa);
         const h = suhuPesan(p, S2);
         const r = hitungSesi([p], null, S2);

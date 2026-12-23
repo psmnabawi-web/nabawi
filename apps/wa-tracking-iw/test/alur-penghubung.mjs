@@ -32,7 +32,7 @@ const galat = [];
 /* ---------- WhatsApp dan Fonnte tiruan ---------- */
 const NO = {
   arifin: "628110000001", tj: "628110000002",
-  dewi: "6281234500001", rani: "6281234500002", sari: "6281234500003", tukang: "6281234500004", sapa: "6281234500005", jalan: "6281234500006", lama: "6281234500007", baru: "6281234500008", andi: "6281234500010",
+  dewi: "6281234500001", rani: "6281234500002", sari: "6281234500003", tukang: "6281234500004", sapa: "6281234500005", jalan: "6281234500006", lama: "6281234500007", baru: "6281234500008", andi: "6281234500010", rutin: "6281234500011",
 };
 const LID_BARU = "123456789012345@lid";
 const hp = {
@@ -349,6 +349,24 @@ try {
   assert.deepEqual([lamaDok.teksAkhir, lamaDok.hasil], ["", "closing"]);
   lulus("Penghubung dinyalakan ulang: toko menyambung sendiri tanpa scan ulang, pesan selama mati masuk, tidak ada yang dobel, chat lewat 90 hari dihapus isinya");
 
+  /* ---------- nomor yang chat hampir setiap hari ---------- */
+  // Isinya persis seperti customer dan nomornya tidak disimpan di HP toko. Yang membedakan hanya seringnya.
+  const rutin = (n) => Array.from({ length: n }, (_, i) => waPesan(NO.rutin, "cat kayu coklat 1 kg ada berapa?", kemarin - i * HARI, { nama: "Dona" }));
+  hp.TJ.riwayat(rutin(11));
+  await sampai(async () => (await bacaDok("wtInternal", "otomatis"))?.sering?.[NO.rutin] === 11, "jumlah chat 30 hari tercatat");
+  await buka(a, "leads");
+  await a.locator('[name="jenis"][value="cek"]').check({ force: true });
+  await a.fill('[name="cari"]', "Dona");
+  await a.locator("#l-tabel", { hasText: "Chat 11 kali dalam 30 hari" }).waitFor();
+  await foto(a, "h10-sering-chat");
+  await a.locator('#l-tabel [data-kenali="internal"]').first().click();
+  await a.click('#akar-modal [data-bagian="kru"]');
+  await roti(a, "Dona masuk Internal (Kru toko)");
+  await a.locator('[name="jenis"][value="internal"]').check({ force: true });
+  await a.locator("#l-tabel", { hasText: "Ditandai internal oleh Pemilik Uji" }).waitFor();
+  await a.fill('[name="cari"]', "");
+  lulus("Nomor yang bertanya 11 kali dalam 30 hari masuk Perlu dicek walaupun isinya seperti customer, lalu cukup sekali ditandai internal");
+
   /* ---------- dikeluarkan dan diputuskan ---------- */
   await buka(a, "whatsapp");
   hp.TJ.putus(401);
@@ -357,7 +375,7 @@ try {
   await a.click("[data-ya]");
   await kartu("IW Arifin Ahmad").locator("text=Nomor WhatsApp toko ini belum ditautkan").waitFor();
   assert.equal(hp.ARIFIN.keluar, 1);
-  await foto(a, "h10-putus");
+  await foto(a, "h11-putus");
   const sisa = readdirSync(folder);
   assert.equal(sisa.some((f) => /^(sesi|kontak)-(ARIFIN|TJ)/.test(f) && f.startsWith("sesi")), false, sisa.join());
   lulus("Tautan yang dilepas dari HP terlihat di aplikasi, dan Putuskan melepas WhatsApp toko dari HP dan dari mesin");

@@ -84,7 +84,10 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     kru: (kode) => kruToko.get(kode) || [],
     nama: (kode, nomor) => buku(kode)?.nama(nomor) || { nama: "", namaWa: "" },
     pernahChat: (kode, nomor) => !!buku(kode)?.pernahChat(nomor),
-    saatNomor: (nomor, jumlah) => internal.aturBanyak(nomor, jumlah),
+    saatNomor: (nomor, jumlahToko, jumlahChat) => {
+      internal.aturBanyak(nomor, jumlahToko);
+      internal.aturSering(nomor, jumlahChat);
+    },
   });
   const laporan = new Laporan({
     db, catat,
@@ -346,7 +349,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     if (alur.gagal.length >= sebelum) tahan = Date.now() + 5 * MENIT;
   });
   let harian = "";
-  /** Sekali sehari jam 3 pagi, dan sekali sesaat setelah menyala: hapus isi chat lama, dokumen perintah lama, dan periksa lagi nomor yang chat ke banyak toko. */
+  /** Sekali sehari jam 3 pagi, dan sekali sesaat setelah menyala: hapus isi chat lama, dokumen perintah lama, dan hitung lagi nomor yang chat ke banyak toko atau sering chat. */
   async function rapikanHarian() {
     const { tanggal, jam } = wib(Date.now());
     if (harian === tanggal || (harian && jam < 3)) return;
@@ -354,7 +357,14 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     const chat = await gudang.hapusChatLama(Date.now() - (setelan.retensiHari || 90) * HARI);
     const lama = await perintah.bersihkan();
     const batas = Date.now() - 30 * HARI;
-    for (const n of Object.keys(internal.multi)) internal.aturBanyak(n, new Set((await gudang.kontakNomor(n)).filter((x) => x.terakhir >= batas).map((x) => x.toko)).size);
+    for (const n of new Set([...Object.keys(internal.multi), ...Object.keys(internal.sering)])) {
+      const catatan = (await gudang.kontakNomor(n)).filter((x) => x.terakhir >= batas);
+      internal.aturBanyak(n, new Set(catatan.map((x) => x.toko)).size);
+      if (!internal.sering[n]) continue;
+      const jumlah = [];
+      for (const x of catatan) jumlah.push((x.sesi || 0) < MIN_SERING ? 0 : await alur.jumlahChat(x.toko, n, batas));
+      internal.aturSering(n, Math.max(0, ...jumlah), { tepat: true });
+    }
     catat.info({ chat, perintah: lama }, "data lama dirapikan");
   }
   berkala(w.menit, "merapikan data lama", async () => {

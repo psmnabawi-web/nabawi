@@ -128,7 +128,7 @@ export const dashboard = {
         <section class="kartu"><header class="kartu-kepala"><div><h2>Temuan utama</h2><p>Dibaca dari data periode ini</p></div></header>
           <ol class="tugas">${temuan(r, jam, alasan).map((x, i) => `<li>${ikon(x.ikon, 22)}<div><b>${x.judul}</b><small>${esc(x.ket)}</small></div>${x.aksi ? `<button class="btn btn-garis btn-kecil" data-buka-leads="${i}">${esc(x.aksi[0])}</button>` : ""}</li>`).join("")}</ol></section>
         <div class="kolom-2 rata">
-          ${bingkai({ id: "siapa", judul: "Siapa yang chat", ket: `Dari ${angka(r.semua)} chat, yang dihitung leads hanya customer yang bertanya`, isi: batangUrut([["Leads (customer bertanya)", r.leads], ["Customer baru menyapa", r.sapa], ["Follow up dari toko", r.followUp], ["Bukan calon pembeli", r.bukan], ["Perlu dicek", r.cek], ["Internal", r.internal]].map(([nama, n]) => ({ nama, n, kanan: `(${persen(n / r.semua)})` }))) })}
+          ${bingkai({ id: "siapa", judul: "Siapa yang chat", ket: `Dari ${angka(r.semua)} chat, yang dihitung leads hanya customer yang bertanya`, isi: batangUrut([["Leads (customer bertanya)", r.leads], ["Customer belum bertanya", r.sapa], ["Follow up dari toko", r.followUp], ["Bukan calon pembeli", r.bukan], ["Perlu dicek", r.cek], ["Internal", r.internal]].map(([nama, n]) => ({ nama, n, kanan: `(${persen(n / r.semua)})` }))) })}
           ${bingkai({ id: "internal", judul: "Chat internal", ket: r.internal ? `${angka(r.internal)} chat, tidak dihitung leads, respon, dan konversi` : "Kru, SCM, gudang, toko IW lain, dan supplier", isi: batangUrut(rekapInternal(sesi).map((b) => ({ nama: BAGIAN[b.bagian], n: b.n, kanan: `(${persen(b.n / r.internal)})` })), { kosong: "Belum ada chat internal di periode ini." }) })}</div>
         ${harian.length ? `<div class="kolom-2 rata">
           ${bingkai({ id: "harian", judul: "Leads per hari", ket: `Rata-rata ${angka(r.leads / nHari)} leads per hari`, tabel: { kepala: ["Tanggal", "Leads", "Nomor baru", "Closing"], baris: harian.map((h) => [`${namaHari(h.tanggal)}, ${tglPendek(h.tanggal)}`, angka(h.leads), angka(h.kontakBaru), angka(h.closing)]) } })}
@@ -152,15 +152,15 @@ export const dashboard = {
             <dl class="fakta"><div><dt>Follow up</dt><dd>${angka(r.followUp)}</dd></div><div><dt>Rata-rata per toko per hari</dt><dd>${(r.followUp / toko.length / nHari).toLocaleString("id-ID", { maximumFractionDigits: 1 })}</dd></div><div><dt>Dibalas customer</dt><dd>${angka(r.followUpDibalas)} (${persen(r.followUp ? r.followUpDibalas / r.followUp : null)})</dd></div><div><dt>Closing</dt><dd>${angka(r.followUpClosing)}</dd></div></dl>
             <p class="kecil redup-teks" style="margin-top:12px">Standar Modul M1: minimal 15 follow up WhatsApp per sales per hari.</p></section></div>
         <section class="kartu"><details class="definisi"><summary>Arti setiap angka</summary><dl>
-          <dt>Leads</dt><dd>Customer yang chat lebih dulu dan bertanya. Chat internal, yang baru menyapa, dan yang ditandai Bukan calon pembeli tidak dihitung.</dd>
+          <dt>Leads</dt><dd>Customer yang chat lebih dulu dan bertanya. Chat internal, yang belum bertanya, dan yang ditandai Bukan calon pembeli tidak dihitung.</dd>
           <dt>Internal</dt><dd>Nomor WhatsApp toko IW, anggota grup WhatsApp internal, nama kontak seperti "SCM" atau "IW", dan nomor yang ditandai di menu Nomor Internal.</dd>
           <dt>Perlu dicek</dt><dd>Ada tanda bukan customer, tetapi belum pasti. Tidak dihitung leads sampai Kepala Toko memilih Customer atau Internal.</dd>
-          <dt>Baru menyapa</dt><dd>Customer yang baru menulis "Halo" atau salam. Tetap harus dibalas, dihitung leads begitu bertanya.</dd>
+          <dt>Belum bertanya</dt><dd>Customer yang baru menulis "Halo", atau hanya memberi kabar seperti "saya sudah di parkiran". Tetap harus dibalas, dihitung leads begitu bertanya.</dd>
           <dt>Percakapan baru</dt><dd>Customer yang sama dihitung lagi bila chatnya berjeda lebih dari ${S.jedaSesiJam} jam.</dd>
           <dt>Respon pertama</dt><dd>Dari chat pertama customer sampai balasan pertama kru, hanya di jam buka. Angkanya median, jadi satu chat yang sangat lama tidak merusak hasil.</dd>
           <dt>Dalam ${S.slaMenit} menit</dt><dd>Chat customer yang dibalas dalam ${S.slaMenit} menit dibagi semua chat customer yang dibalas.</dd>
           <dt>Tidak dibalas</dt><dd>Chat customer yang belum pernah dibalas kru. Balasan otomatis WhatsApp Business tidak dihitung sebagai balasan.</dd>
-          <dt>Hot, Warm, Cold</dt><dd>Hot sudah bicara pesan, bayar, atau kirim. Warm bertanya harga, stok, atau warna. Cold selain itu.</dd>
+          <dt>Hot, Warm, Cold</dt><dd>Hot sudah bicara pesan, bayar, atau kirim. Warm bertanya harga, stok, warna, atau pesanannya. Cold bertanya hal lain.</dd>
           <dt>Konversi</dt><dd>Closing dibagi leads.</dd></dl></details></section>`;
 
       const catatan = temuan(r, jam, alasan);

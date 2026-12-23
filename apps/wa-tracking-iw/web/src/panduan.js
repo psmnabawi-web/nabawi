@@ -27,7 +27,7 @@ const PANDUAN = {
   ]],
   dashboard: ["Dashboard", "Membandingkan target dan aktual, lalu mencari sebabnya.", [
     "Baca Temuan utama dulu. Tombol di kanannya langsung membuka chat yang dimaksud.",
-    "Siapa yang chat menunjukkan berapa yang benar-benar leads, berapa yang baru menyapa, dan berapa yang internal.",
+    "Siapa yang chat menunjukkan berapa yang benar-benar leads, berapa yang belum bertanya, dan berapa yang internal.",
     "Jam ramai menunjukkan kapan harus ada orang yang siap memegang HP toko.",
     "Tabel Per toko diurutkan dari respon paling sesuai target. Toko paling bawah dibantu lebih dulu.",
     "Unduh Excel berisi rumus yang merujuk ke Data Sesi, jadi setiap angka bisa ditelusuri.",

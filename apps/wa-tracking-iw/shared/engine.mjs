@@ -5,11 +5,12 @@
 //   Sesi baru        jeda antar chat lebih dari 12 jam
 //   Jenis            customer, internal (kru, toko IW lain, SCM, gudang, supplier), atau perlu dicek. Lihat kenaliSesi.
 //   Chat customer    sesi yang dimulai customer, tidak termasuk "Bukan calon pembeli"
-//   Leads            chat customer yang benar-benar bertanya. Yang baru menyapa ("Halo kak") belum dihitung.
+//   Leads            chat customer yang bertanya, atau menyebut barang, harga, pesanan, atau toko. Yang baru menyapa ("Halo kak")
+//                    dan yang hanya memberi kabar ("saya sudah di parkiran") belum dihitung. Lihat `tanya` di hitungSesi.
 //   Respon pertama   chat pertama customer sampai balasan pertama kru. Hanya waktu di jam buka yang dihitung.
 //                    Balasan otomatis WhatsApp Business dilewati. Dibaca sebagai median.
 //   Dalam target     chat customer yang dibalas dalam 5 menit / semua chat customer yang dibalas. Yang tidak dibalas dihitung terpisah.
-//                    Yang baru menyapa ikut di sini, karena customer yang menyapa pun harus dibalas.
+//                    Yang belum bertanya ikut di sini, karena customer yang menyapa pun harus dibalas.
 //   Balasan otomatis paling lama 10 detik setelah chat masuk dan paling sedikit 25 karakter
 //   Prospek          leads Warm dan Hot
 //   Konversi         Closing / Leads
@@ -135,9 +136,12 @@ const TERIMA_KASIH = ["terima kasih", "terimakasih", "makasih", "makasi", "mksh"
 const SAPAAN = ["kak", "kakak", "pak", "bu", "bang", "bg", "mas", "mbak", "mba", "min", "kk", "ka", "om", "gan", "bos", "bapak", "ibu", "ya", "yaa", "deh", "dulu", "banyak", "dong"];
 const BATAL = [
   "tidak jadi", "ga jadi", "gak jadi", "nggak jadi", "ngga jadi", "enggak jadi", "batal", "belum jadi", "belum mau", "tidak mau", "ga mau", "gak mau", "nggak mau",
-  "belum beli", "tidak beli", "jangan dulu", "nanti dulu", "belum dulu", "ga dulu", "gak dulu", "nggak dulu",
+  "dak jadi", "ndak jadi", "indak jadi", "belum beli", "tidak beli", "jangan dulu", "nanti dulu", "belum dulu", "ga dulu", "gak dulu", "nggak dulu",
 ];
+/** Teks tanpa frasa batal. Tanda tanyanya dipertahankan. */
+const tanpaBatal = (teks) => `${BATAL.reduce((t, b) => t.replaceAll(` ${b} `, " "), ` ${normalTeks(teks)} `).trim()}${/\?/.test(teks) ? "?" : ""}`;
 const TANYA_HARGA = ["harga*", "hrg", "berapa*", "brp", "brapa"];
+const TANYA_ADA = /\bad[ao]\s*(?:kak|ka|pak|bu|bang|bg|da|uda|uni|min|gan|ya|kah)?\s*\?/i; // "sealant ada?", "yang 5 kg ado da?"
 const JUMLAH = /(?:^| )(\d+ ?(?:pail|pil|galon|gln|kaleng|klg|dus|dos|lusin|pcs|buah|bh|biji|sak|zak|roll|rol|botol|btl|set|ember|drum|pak|pack))(?= |$)/;
 
 // Huruf berulang dirapatkan supaya "halooo" sama dengan "halo" dan "makasiih" sama dengan "makasih".
@@ -179,8 +183,9 @@ export function hanyaSapaan(pesan, setelan) {
 
 /** Label satu pesan customer: { suhu, sebab }. sudahDiajak = kru sudah pernah mengajak beli di sesi ini. */
 export function suhuPesan(pesan, setelan, sudahDiajak = false) {
-  const teks = pesan.teks || "";
-  if (!adaKata(teks, BATAL)) {
+  let teks = pesan.teks || "";
+  if (adaKata(teks, BATAL)) teks = tanpaBatal(teks); // "belum beli, tanya dulu" bukan Warm, "ga jadi, harganya mahal" tetap Warm
+  else {
     const kata = kataKena(teks, setelan.kataHot);
     if (kata) return { suhu: "hot", sebab: kata };
     const jumlah = JUMLAH.exec(normalTeks(teks));
@@ -192,8 +197,45 @@ export function suhuPesan(pesan, setelan, sudahDiajak = false) {
   }
   const kata = kataKena(teks, setelan.kataWarm);
   if (kata) return { suhu: "warm", sebab: kata };
+  if (TANYA_ADA.test(teks)) return { suhu: "warm", sebab: "ada?" };
   if (pesan.tipe === "foto" || pesan.tipe === "dokumen" || pesan.tipe === "katalog") return { suhu: "warm", sebab: `kirim ${pesan.tipe}` };
   return { suhu: "cold", sebab: "" };
+}
+
+const KATA_TANYA = [
+  "apa", "apakah", "apanya", "kapan", "dimana", "mana", "kemana", "siapa", "kenapa", "knp", "mengapa", "gimana", "gmn", "bagaimana", "bgmn", "kok", "adakah", "bisakah", "bolehkah",
+  "bisa ga", "bisa gak", "bisa ngga", "bisa nggak", "bisa tidak", "boleh ga", "boleh gak", "boleh nggak", "boleh tidak", "ga ya", "gak ya", "ngga ya", "nggak ya", "ada ngga",
+  "apo", "mano", "dimano", "kemano", "siapo", "bilo", "ngapo", // logat Minang, Melayu, dan Palembang
+];
+// Pertanyaan yang ditutup "ga" atau "belum": "bisa kredit ga kak", "barangnya sudah jalan belum". Jawaban singkat seperti "belum kak" tidak termasuk.
+const AKHIR_TANYA = /(?:^| )(?:\S+ \S+|buka|bisa|boleh|biso|jual|dapat|libur|terima) (?:ga|gak|gk|ngga|nggak|enggak|engga|tidak|tdk|dak|ndak|belum|blm)(?: (?:ya|sih|kak|ka|pak|bu|bang|bg|mas|mbak|min|da|uda|uni|yuk|mang))*$/;
+/** Pesan ini bertanya: ada tanda tanya, kata tanya, atau ditutup "ga" dan sejenisnya. */
+const bertanya = (teks) => /\?/.test(teks || "") || adaKata(teks, KATA_TANYA) || AKHIR_TANYA.test(normalTeks(teks));
+
+const KATA_CUSTOMER = /^(customer|costumer|kustomer|cust|pelanggan|konsumen)(nya)?$/;
+const DIRI = new Set(["saya", "aku", "sy", "kami", "jadi", "sebagai", "khusus", "layanan", "pelayanan"]);
+const SESUDAH_DIRI = new Set(["saya", "aku", "sy", "kami", "lama", "baru", "setia", "tetap", "service", "servis", "care"]);
+const PEMBUKA_NAMA = new Set(["saya", "aku", "sy", "ini", "kami", "kita"]);
+const BUKAN_NAMA = new Set(["mau", "pakai", "pake", "beli", "cari", "butuh", "ambil", "pesan", "order", "lihat", "liat", "dapat", "dapet", "tahu", "tau", "baru", "sudah", "udah", "yang", "yg", "kan", "juga", "bukan", "barang", "warna", "harga", "produk", "merk", "merek"]);
+/**
+ * Tanda di pesan masuk bahwa yang menulis bukan pembeli, atau "" bila tidak ada:
+ * - kata di daftar kataInternal, misalnya "setoran";
+ * - menyebut customer sebagai orang lain: "ada customer nanya", "cust minta warna". Yang menulis hampir selalu kru atau toko lain.
+ *   "Saya pelanggan lama", "customer saya minta", "promo pelanggan baru", dan "customer service" tidak termasuk;
+ * - memperkenalkan diri dari supplier, kurir, atau gudang: "saya Rudi dari Avian". "Ini cat dari Avian" tidak termasuk.
+ */
+export function bukanPembeli(teks, setelan) {
+  const kata = kataKena(teks, setelan.kataInternal);
+  if (kata) return kata;
+  const k = normalTeks(teks).split(" ");
+  for (let i = 0; i < k.length; i++) {
+    if (KATA_CUSTOMER.test(k[i]) && !DIRI.has(k[i - 1]) && !SESUDAH_DIRI.has(k[i + 1])) return [k[i], k[i + 1]].filter(Boolean).join(" ");
+    if (k[i] !== "dari") continue;
+    const kenalan = PEMBUKA_NAMA.has(k[i - 1]) || (PEMBUKA_NAMA.has(k[i - 2]) && !BUKAN_NAMA.has(k[i - 1]) && !adaKata(k[i - 1], setelan.kataWarm));
+    const asal = kenalan && kataKena(k.slice(i + 1, i + 3).join(" "), setelan.kataNamaRagu);
+    if (asal) return `dari ${asal}`;
+  }
+  return "";
 }
 
 /** Nama kru di akhir pesan, misalnya "Siap Pak -Dewi", "~ Fajar", atau "(Yoga)". Hanya nama yang ada di daftar. */
@@ -254,20 +296,23 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
   let kruBertanya = false;
   let salam = null;
   let kruAuto = "";
-  let tanya = false; // customer sudah menulis lebih dari sapaan
-  let kataDalam = ""; // kata yang biasanya bukan dari customer, misalnya "surat jalan"
+  let bicara = false; // customer sudah menulis lebih dari sapaan
+  let tanya = false; // customer sudah bertanya, atau menyebut barang, harga, pesanan, atau toko
+  let kataDalam = ""; // kata yang biasanya bukan dari customer, misalnya "setoran"
 
   for (const p of pesan) {
     const ket = { otomatis: false, detik: null };
-    if (!kataDalam && !(p.arah === "keluar" && balasanOtomatis(p, belumSejak, setelan))) kataDalam = kataKena(p.teks, setelan.kataInternal);
     if (p.arah === "masuk") {
       nMasuk++;
-      if (!tanya) tanya = !hanyaSapaan(p, setelan);
+      if (!kataDalam) kataDalam = bukanPembeli(p.teks, setelan);
+      const isi = !hanyaSapaan(p, setelan);
+      if (isi) bicara = true;
       if (belumSejak === null) belumSejak = p.at;
       // "Ok" atau "iya" yang menjawab pertanyaan atau ajakan kru tetap dihitung menunggu, karena kru harus melanjutkan.
       const penutup = pesanPenutup(p, setelan) && (!kruBertanya || p.tipe === "stiker" || adaKata(p.teks, TERIMA_KASIH));
       if (menungguSejak === null && !penutup) menungguSejak = p.at;
       const l = suhuPesan(p, setelan, ajak);
+      if (l.suhu !== "cold" || (isi && bertanya(p.teks))) tanya = true;
       if (PANAS[l.suhu] > PANAS[suhu]) suhu = l.suhu;
       if (l.sebab && !alasanSuhu.includes(l.sebab) && alasanSuhu.length < 6) alasanSuhu.push(l.sebab);
       const c = kataKena(p.teks, setelan.kataClosing);
@@ -291,6 +336,9 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
         if (salam === null) salam = adaKata(p.teks, setelan.kataSalam);
         const diajak = adaKata(p.teks, setelan.kataAjakan);
         if (diajak) ajak = true;
+        // Pesan suara tidak bisa dibaca aplikasi: jawaban kru soal barang atau harga membuktikan customer tadi bertanya.
+        if (bicara && (diajak || adaKata(p.teks, setelan.kataWarm))) tanya = true;
+        if (!kataDalam) kataDalam = kataKena(p.teks, setelan.kataInternalKru);
         kruBertanya = diajak || /\?/.test(p.teks || "");
         const c = kataKena(p.teks, setelan.kataClosingKru);
         if (c) indikasiKet = `kru: ${c}`;
@@ -355,17 +403,25 @@ function kataIw(daftar) {
 const TEBAK_BAGIAN = [
   ["scm", ["scm", "supply chain", "purchasing", "logistik"]],
   ["gudang", ["gudang", "warehouse"]],
-  ["ekspedisi", ["ekspedisi", "expedisi", "expedition", "cargo", "kurir", "driver", "supir", "sopir"]],
+  ["ekspedisi", ["ekspedisi", "expedisi", "expedition", "cargo", "kurir", "driver", "supir", "sopir", "jne", "jnt", "sicepat", "anteraja", "lalamove", "gojek", "grab", "maxim"]],
   ["supplier", ["sales", "supplier", "distributor", "principal", "nippon", "dulux", "avian", "jotun", "mowilex", "propan", "indaco", "danapaint"]],
   ["pusat", ["hrd", "hcga", "finance", "accounting", "kantor pusat", "head office", "spv", "supervisor"]],
-  ["kru", ["kru", "crew", "kepala toko", "kasir", "admin", "tim"]],
+  ["kru", ["kru", "crew", "kepala toko", "kasir", "admin", "tim", "staff", "staf", "karyawan"]],
+];
+/** Tebakan dari kata yang ditemukan di isi chat, hanya untuk kata yang jelas bagiannya. */
+const TEBAK_ISI = [
+  ["ekspedisi", ["driver", "kurir", "supir", "sopir", "gojek", "grab", "maxim", "lalamove", "ekspedisi", "paket*", "titik*", "lokasi*", "koli", "jemput paket", "ambil paket", "antar paket"]],
+  ["supplier", ["sales", "menawarkan", "penawaran*", "tukar faktur", "titip faktur", "jatuh tempo", "penagihan", "distributor", "konsinyasi", "kunjungan*"]],
+  ["kru", ["absen*", "lembur*", "shift*", "cuti*", "gaji*", "kasbon*", "kas bon", "seragam*", "libur", "off", "izin*", "ijin*", "surat izin", "surat dokter", "kunci*", "briefing"]],
+  ["scm", ["scm", "permintaan*", "penerimaan*", "po toko", "po untuk toko", "stok minimum", "slow moving", "fast moving", "dead stock", "deadstock", "forecast"]],
 ];
 /** Tebakan bagian dari nama kontak atau nama grup. Hanya untuk mengisi pilihan awal, orang tetap bisa menggantinya. */
 export const tebakBagian = (teks) => (TEBAK_BAGIAN.find(([, kata]) => adaKata(teks, kata)) || [""])[0];
+const tebakIsi = (kata) => (TEBAK_ISI.find(([, daftar]) => adaKata(kata, daftar)) || [""])[0];
 
 /**
  * Siapa yang chat di sebuah sesi: { jenis: "customer" | "cek" | "internal", bagian, sebab, manual }.
- * `daftar` = isi wtInternal: { isi, customer, tokoIw, grup, multi }, kuncinya nomor. `namaToko` { kode: nama } hanya untuk keterangan.
+ * `daftar` = isi wtInternal: { isi, customer, tokoIw, grup, multi, sering }, kuncinya nomor. `namaToko` { kode: nama } hanya untuk keterangan.
  * Urutannya dari yang paling pasti: ditandai orang, nomor WhatsApp toko IW, anggota grup internal, nama kontak.
  * Tanda yang masih bisa salah tidak langsung dibuang ke internal, tetapi masuk "Perlu dicek" supaya customer tidak hilang.
  */
@@ -377,7 +433,7 @@ export function kenaliSesi(s, daftar, setelan) {
   const namaWa = s.namaWa || "";
   const tebakan = () => tebakBagian(`${nama} ${namaWa}`);
   const internal = (bagian, sebab, manual = false) => ({ jenis: "internal", bagian: bagian || "lain", sebab, manual });
-  const cek = (sebab) => ({ jenis: "cek", bagian: tebakan(), sebab, manual: false });
+  const cek = (sebab, kata = "") => ({ jenis: "cek", bagian: tebakan() || (kata && tebakIsi(kata)), sebab, manual: false });
 
   const tanda = d.isi?.[n];
   if (tanda) return internal(tanda.bagian, `Ditandai internal oleh ${tanda.oleh || "admin"}`, true);
@@ -400,9 +456,11 @@ export function kenaliSesi(s, daftar, setelan) {
   if (!s.hasil) {
     if (ragu) return cek(ragu);
     if (!(customer && disimpan)) {
-      if (s.kataDalam) return cek(`Isi chat memuat "${s.kataDalam}"`);
+      if (s.kataDalam) return cek(`Isi chat memuat "${s.kataDalam}"`, s.kataDalam);
       const banyak = d.multi?.[n] || 0;
       if (banyak >= (setelan.batasBanyakToko ?? 3)) return cek(`Chat ke ${banyak} toko IW dalam 30 hari`);
+      const sering = d.sering?.[n] || 0;
+      if (sering >= (setelan.batasSering ?? 10)) return cek(`Chat ${sering} kali dalam 30 hari`);
     }
   }
   return { jenis: "customer", bagian: "", sebab: customer ? `Nama kontak memuat "${customer}"` : s.hasil ? "Hasilnya sudah ditandai" : "Tidak ada tanda internal", manual: false };
@@ -420,9 +478,9 @@ export const suhuSesi = (s) => s.suhuManual || s.suhu || "cold";
 export const jenisSesi = (s) => s.jenis || "customer";
 /** Chat yang dimulai customer. Dasar hitungan pelayanan: respon, dalam target, tidak dibalas. */
 export const chatCustomer = (s) => jenisSesi(s) === "customer" && !!s.awalMasuk && s.hasil !== "bukan";
-/** Leads: chat customer yang bertanya. Yang baru menyapa belum dihitung, kecuali kru sudah menandai hasilnya. */
+/** Leads: chat customer yang bertanya. Yang belum bertanya tidak dihitung, kecuali kru sudah menandai hasilnya. */
 export const leadSah = (s) => chatCustomer(s) && (!!s.tanya || s.hasil === "closing" || s.hasil === "tidak");
-export const baruMenyapa = (s) => chatCustomer(s) && !leadSah(s);
+export const belumBertanya = (s) => chatCustomer(s) && !leadSah(s);
 export const kruSesi = (s) => String(s.kru || s.kruAuto || "").trim();
 const adaRespon = (s) => s.respon !== null && s.respon !== undefined;
 const batasDetik = (setelan) => (setelan.slaMenit || 5) * 60;
@@ -481,7 +539,7 @@ const bagi = (a, b) => (b ? a / b : null);
 
 /**
  * Semua angka untuk sekumpulan sesi. Setiap chat masuk tepat satu kelompok:
- *   semua = internal + cek + bukan + followUp + chat, dan chat = leads + sapa
+ *   semua = internal + cek + bukan + followUp + chat, dan chat = leads + sapa (belum bertanya)
  */
 export function rekap(sesi, setelan, now = Date.now()) {
   const r = {
@@ -523,7 +581,7 @@ export function rekap(sesi, setelan, now = Date.now()) {
       }
       continue;
     }
-    // Pelayanan dihitung dari semua chat customer, termasuk yang baru menyapa.
+    // Pelayanan dihitung dari semua chat customer, termasuk yang belum bertanya.
     r.chat++;
     if (s.salam === true || s.salam === false) {
       r.salamDasar++;

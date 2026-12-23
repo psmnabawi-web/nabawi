@@ -1,7 +1,7 @@
 // Panel rincian satu sesi: siapa yang chat, isi chat, tandai hasil, review chat, dan riwayat nomor itu.
 import { $, $$, angka, dialog, durasi, esc, ikon, inisial, jamTitik, kapanKalimat, kelasToko, pil, rupiah, salin, sibuk, tanya, tgl, tglPendek, toast } from "./ui.js";
 import { boleh, cariToko, dengar, kenali, sekarang, st } from "./state.js";
-import { TANDA, baruMenyapa, dalamSla, hitungSesi, kruSesi, menungguBalasan, namaAlasan, namaWaktu, nomorTersembunyi, skorReview, suhuSesi, tampilNomor, tandaSesi, wib } from "../../shared/engine.mjs";
+import { TANDA, belumBertanya, dalamSla, hitungSesi, kruSesi, menungguBalasan, namaAlasan, namaWaktu, nomorTersembunyi, skorReview, suhuSesi, tampilNomor, tandaSesi, wib } from "../../shared/engine.mjs";
 import { BAGIAN, HASIL, SUHU } from "../../shared/defaults.mjs";
 import { klikKenali, pilihBagian, tandaiNomor, tombolKenali } from "./tandai.js";
 
@@ -17,7 +17,7 @@ export function hasilHtml(s) {
   if (s.hasil === "closing") return pil("Closing", "baik");
   if (s.hasil === "tidak") return pil("Tidak closing");
   if (s.hasil === "bukan") return pil("Bukan calon pembeli");
-  if (baruMenyapa(s)) return pil("Baru menyapa");
+  if (belumBertanya(s)) return pil("Belum bertanya");
   return s.indikasi && s.awalMasuk ? pil("Sepertinya closing", "awas") : pil("Belum ditandai", "awas");
 }
 /** Respon pertama yang mudah dibaca, dengan status target. */
@@ -111,7 +111,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
       <div><dt>Hasil</dt><dd>${hasilHtml(s)}</dd></div></dl>
       ${!s.dalamJam && s.awalMasuk ? `<p class="kecil redup-teks">Chat masuk di luar jam buka. Waktu respon baru dihitung sejak toko buka.</p>` : ""}
       ${s.alasanSuhu?.length || s.indikasiKet ? `<p class="kecil redup-teks">${s.alasanSuhu?.length ? `Label ${SUHU[s.suhu]} karena: ${esc(s.alasanSuhu.join(", "))}. ` : ""}${s.indikasiKet ? `Tanda closing dari ${esc(s.indikasiKet)}.` : ""}</p>` : ""}
-      ${baruMenyapa(s) ? `<p class="kecil redup-teks">Baru menyapa, belum ada yang ditanyakan. Dihitung leads begitu customer ini bertanya.</p>` : ""}
+      ${belumBertanya(s) ? `<p class="kecil redup-teks">Belum terbaca bertanya, jadi belum dihitung leads. Pesan suara tidak bisa dibaca aplikasi. Kalau ini memang calon pembeli, tandai hasilnya di bawah.</p>` : ""}
       ${tanda ? `<div class="deret">${tanda}</div>` : ""}
       ${menungguBalasan(s, sekarang()) ? `<div class="peringatan">${ikon("balas", 20)}<p><b>${s.jenis === "cek" ? "Chat ini" : "Customer"} menunggu balasan sejak ${kapanKalimat(s.menungguSejak, sekarang())}.</b> Balas lewat HP toko, aplikasi ini hanya membaca chat.</p></div>` : ""}`;
   }

@@ -54,9 +54,9 @@ const NASKAH = [
   { hasil: "closing", isi: [["P", "Sore kak, tokonya sebelah mana ya?"], ["T", "Kami di pinggir jalan besar Kak, saya kirim lokasinya"], ["T", "", 1, "lokasi"], ["P", "Oh dekat, saya meluncur ke sana", 5], ["T", "Siap Kak, hati-hati di jalan", 2]] },
   { hasil: "closing", isi: [["P", "Pagi pak, saya borongan ruko 4 lantai. Mau order cat dasar dan cat tembok"], ["T", "Selamat pagi Pak, dengan Inti Warna. Siap, boleh kirim luas bidangnya? Saya hitungkan kebutuhan per lantai"], ["P", "Total 850 meter, eksterior 300", 6], ["T", "Baik Pak, saya buatkan penawaran untuk interior dan eksterior. Sebentar ya", 4], ["T", "", 18, "dokumen"], ["P", "Oke, invoice dikirim ke email ya. Saya bayar DP hari ini", 25], ["T", "Siap Pak, terima kasih. Murah rezeki", 3]] },
 ];
-// Hanya menyapa, tidak pernah bertanya. Dibalas toko, tetapi tidak dihitung leads.
-const HANYA_SAPA = ["Halo kak", "Assalamualaikum", "P", "Selamat siang admin", "Permisi kak"];
-const BALAS_SAPA = ["Halo Kak, ada yang bisa kami bantu?", "Silakan Kak, sedang cari cat untuk apa?", "Siap Kak, mau tanya cat apa?"];
+// Hanya menyapa atau memberi kabar, tidak pernah bertanya. Dibalas toko, tetapi tidak dihitung leads.
+const HANYA_SAPA = ["Halo kak", "Assalamualaikum", "P", "Selamat siang admin", "Permisi kak", "Saya sudah di parkiran kak"];
+const BALAS_SAPA = ["Halo Kak, ada yang bisa kami bantu?", "Silakan Kak, sedang cari cat untuk apa?", "Siap Kak, ada yang bisa dibantu?"];
 // Chat internal: [bagian, naskah]. P = orang internal, T = toko. Sebagian isinya persis seperti customer, yang membedakan nomornya.
 const NASKAH_INTERNAL = [
   ["toko", [["P", "Cat genteng merah yang pail di sana masih ada berapa?"], ["T", "Ada 4, mau diambil?", 6], ["P", "Kirim 2 ya, ada customer yang nunggu", 3]]],
@@ -132,6 +132,7 @@ export function buatContoh() {
     tokoIw: Object.fromEntries(toko.map((t) => [nomorToko(t), t.kode])),
     grup: Object.fromEntries(grupInternal.filter((g) => g.otomatis).flatMap((g) => g.nomor.map((n) => [n, g.nama]))),
     multi: { "628000009103": 4 },
+    sering: { "628000009106": 14 },
   };
   const orangInternal = (r, t, bagian) => {
     if (bagian === "toko") {
@@ -291,6 +292,7 @@ export function buatContoh() {
     ["TJ", 210, { nomor: "628000009103", nama: "Rangga", namaWa: "Rangga" }, "Cat putih yang pail di sana ada berapa?"],
     ["KTP", 26 * 60, { nomor: "628000009104", nama: "Gudang Sentosa", namaWa: "Sentosa" }, "Kak, harga cat minyak per dus berapa ya?"],
     ["PLAJU", 27 * 60, { nomor: "628000009105", nama: "Vino", namaWa: "Vino" }, "Permisi, apakah ada lowongan kerja di toko?"],
+    ["BW", 165, { nomor: "628000009106", nama: "Dona", namaWa: "Dona" }, "Kak, cat kayu coklat yang 1 kg ada berapa?"],
   ];
   cek.forEach(([kode, menit, k, teks], i) => {
     const t = toko.find((x) => x.kode === kode);

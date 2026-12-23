@@ -1,7 +1,7 @@
 // Leads & Chat: semua sesi chat, dipisah menjadi Customer, Perlu dicek, dan Internal. Satu baris = satu percakapan.
 import { $, $$, angka, esc, ikon, jamTitik, kepala, kosong, persen, rupiah, sibuk, tglPendek, titik, toast, tunda } from "../ui.js";
 import { boleh, cariToko, judulKonteks, namaToko, sekarang, st, tokoKonteks } from "../state.js";
-import { baruMenyapa, dalamSla, kruSesi, leadSah, menungguBalasan, normalTeks, perluDitandai, rekap, rekapInternal, samarkanNomor, suhuSesi, tandaSesi, tidakDibalas } from "../../../shared/engine.mjs";
+import { belumBertanya, dalamSla, kruSesi, leadSah, menungguBalasan, normalTeks, perluDitandai, rekap, rekapInternal, samarkanNomor, suhuSesi, tandaSesi, tidakDibalas } from "../../../shared/engine.mjs";
 import { BAGIAN, HASIL, JENIS, SUHU } from "../../../shared/defaults.mjs";
 import { bukaRincian, hasilHtml, responHtml, suhuHtml, tandaHtml } from "../rincian.js";
 import { pasangPeriode, pilihanPeriode, rentang, teksRentang } from "../periode.js";
@@ -26,7 +26,7 @@ const STATUS = [
   ["tandai", "Perlu ditandai"],
   ["indikasi", "Sepertinya closing"],
   ["ajak", "Tanpa ajakan beli"],
-  ["sapa", "Baru menyapa"],
+  ["sapa", "Belum bertanya"],
 ];
 /** Saringan suhu, hasil, asal, dan waktu. Hanya untuk chat customer. */
 function lolos(s) {
@@ -39,7 +39,7 @@ function cocok(s, status, now) {
   // Yang perlu dicek tetap ikut di Menunggu balasan, karena bisa saja customer.
   if (s.jenis !== "customer" && (status !== "menunggu" || !lolos(s))) return false;
   if (status === "leads") return leadSah(s);
-  if (status === "sapa") return baruMenyapa(s);
+  if (status === "sapa") return belumBertanya(s);
   if (status === "menunggu") return menungguBalasan(s, now);
   if (status === "tidak") return tidakDibalas(s);
   if (status === "lambat") return dalamSla(s, st.setelan) === false;

@@ -10,7 +10,7 @@ import {
   clearIndexedDbPersistence, collection, connectFirestoreEmulator, deleteDoc, deleteField, doc, getDoc, getDocs, initializeFirestore, limit, memoryLocalCache, onSnapshot, orderBy,
   persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc, terminate, updateDoc, where, writeBatch,
 } from "firebase/firestore";
-import { BAGIAN, DOMAIN_LOGIN, LAPORAN_AWAL, SETELAN_AWAL, TOKO_AWAL } from "../../../shared/defaults.mjs";
+import { BAGIAN, DOMAIN_LOGIN, LAPORAN_AWAL, SETELAN_AWAL, TOKO_AWAL, setelanDisimpan } from "../../../shared/defaults.mjs";
 import { dariWib, skorReview, tambahHari } from "../../../shared/engine.mjs";
 
 const PESAN_KELUAR = "wa-iw:pesan-keluar";
@@ -395,7 +395,7 @@ export async function adaptorFirebase() {
         if ((await getDocs(query(kol("wtToko"), limit(1)))).empty) {
           const b = writeBatch(db);
           for (const t of TOKO_AWAL) b.set(dok("wtToko", t.kode), { ...t, ...olehku() });
-          b.set(dok("wtSetelan", "app"), { ...structuredClone(SETELAN_AWAL), ...olehku() });
+          b.set(dok("wtSetelan", "app"), { ...setelanDisimpan(SETELAN_AWAL), ...olehku() });
           b.set(dok("wtAudit"), catatan("Buat admin pertama", "", `${nama} (${username}), ${TOKO_AWAL.length} toko awal diisi`));
           await b.commit();
         }
@@ -416,7 +416,7 @@ export async function adaptorFirebase() {
       const bercap = (x) => Object.fromEntries(Object.entries(x || {}).map(([n, v]) => [n, { ...v, at: ms(v.at) }]));
       const kirim = () =>
         toko && setelan && manual && otomatis &&
-        fn({ toko, setelan, internal: { isi: manual.isi, customer: manual.customer, tokoIw: otomatis.tokoIw || {}, grup: otomatis.grup || {}, multi: otomatis.multi || {} } });
+        fn({ toko, setelan, internal: { isi: manual.isi, customer: manual.customer, tokoIw: otomatis.tokoIw || {}, grup: otomatis.grup || {}, multi: otomatis.multi || {}, sering: otomatis.sering || {} } });
       const a = tontonGabung([query(kol("wtToko"))], (d) => ({ area: "", pendek: "", jamBuka: "", jamTutup: "", ...d.data(), id: d.id, kode: d.id }), (x) => {
         toko = x;
         kirim();
@@ -438,7 +438,7 @@ export async function adaptorFirebase() {
       const e = nomor("otomatis", (x) => (otomatis = x));
       return () => [a, b, c, e].forEach((f) => f());
     },
-    simpanSetelan: (setelan, ringkas) => tulis((b) => b.set(dok("wtSetelan", "app"), { ...setelan, ...olehku() }), "Ubah pengaturan", "", ringkas),
+    simpanSetelan: (setelan, ringkas) => tulis((b) => b.set(dok("wtSetelan", "app"), { ...setelanDisimpan(setelan), ...olehku() }), "Ubah pengaturan", "", ringkas),
     async simpanToko(t, baru) {
       const { id, ...isi } = t;
       void id;

@@ -6,13 +6,14 @@ const JAM = 3600e3;
 const HARI = 24 * JAM;
 const MAKS_PESAN = 500; // batas isi satu dokumen database. Obrolan yang lebih panjang dilanjutkan di sesi berikutnya
 const MAKS_SESI_KONTAK = 60;
+export const MIN_SERING = 5; // nomor yang sesinya belum sebanyak ini tidak perlu dihitung, supaya hemat kuota baca
 
 export class Alur {
   /**
    * gudang      baca dan tulis database
    * setelan()   pengaturan terbaru, toko(kode) dokumen toko, kru(kode) nama depan orang toko itu
    * nama(kode, nomor) → { nama, namaWa }, pernahChat(kode, nomor) menurut buku kontak HP toko
-   * saatNomor(nomor, jumlahToko) dipanggil saat sebuah nomor memulai sesi baru
+   * saatNomor(nomor, jumlahToko, jumlahChat) dipanggil saat sebuah nomor memulai sesi baru. Keduanya dalam 30 hari terakhir
    */
   constructor({ gudang, catat, setelan, toko, kru = () => [], nama = () => ({ nama: "", namaWa: "" }), pernahChat = () => false, saatNomor = () => {}, jam = Date.now }) {
     Object.assign(this, { gudang, catat, setelan, toko, kru, nama, pernahChat, saatNomor, jam });
@@ -156,7 +157,7 @@ export class Alur {
     return pilih;
   }
 
-  /** Nomor baru atau bukan, dan sudah chat ke berapa toko. Satu permintaan untuk setiap sesi baru. */
+  /** Nomor baru atau bukan, sudah chat ke berapa toko, dan seberapa sering. Satu permintaan untuk setiap sesi baru. */
   async #kenalan(kode, nomor, k, baru, sudahLama) {
     const catatan = await this.gudang.kontakNomor(nomor);
     const disini = catatan.find((x) => x.toko === kode);
@@ -177,7 +178,13 @@ export class Alur {
     const batas = this.jam() - 30 * HARI;
     const toko = new Set(catatan.filter((x) => x.terakhir >= batas).map((x) => x.toko));
     if (akhir >= batas) toko.add(kode);
-    this.saatNomor(nomor, toko.size);
+    const jumlah = (disini?.sesi || 0) + baru.length < MIN_SERING ? 0 : await this.jumlahChat(kode, nomor, batas, k.sesi);
+    this.saatNomor(nomor, toko.size, jumlah);
+  }
+  /** Berapa kali nomor ini chat dengan toko ini sejak waktu itu. diMemori = sesi yang mungkin belum tertulis. */
+  async jumlahChat(kode, nomor, sejak, diMemori = []) {
+    const { sesi } = await this.gudang.sesiKontak(kode, `${kode}_${nomor}`, MAKS_SESI_KONTAK);
+    return new Set([...sesi, ...diMemori].filter((s) => s.mulai >= sejak).map((s) => s.id)).size;
   }
 
   #simpan(s, nama) {

@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SETELAN_AWAL as S, TOKO_AWAL } from "../shared/defaults.mjs";
+import { SETELAN_AWAL as S, TOKO_AWAL, setelanDisimpan } from "../shared/defaults.mjs";
 import * as E from "../shared/engine.mjs";
 import { teksLaporanToko, teksLaporanManajemen, durasi, tanggalPanjang } from "../shared/laporan.mjs";
+import { CONTOH_CHAT } from "./bantu/contoh-chat.mjs";
 
 const toko = TOKO_AWAL[0];
 const T = (hhmm, tgl = "2026-12-22") => E.dariWib(tgl, hhmm);
@@ -123,7 +124,7 @@ test("suhu dan indikasi closing dari kata kunci", () => {
   assert.equal(hitung([masuk(T("09:00"), "Halo kak")]).suhu, "cold");
   assert.equal(hitung([masuk(T("09:00"), "harganya berapa ya")]).suhu, "warm");
   assert.equal(hitung([masuk(T("09:00"), "Minta no rek, saya transfer")]).suhu, "hot");
-  assert.equal(hitung([masuk(T("09:00"), "pesanan")]).suhu, "cold", "kata utuh: pesanan bukan pesan");
+  assert.equal(hitung([masuk(T("09:00"), "pesanan")]).suhu, "warm", "kata utuh: pesanan bukan pesan, jadi bukan Hot");
   assert.equal(hitung([masuk(T("09:00"), "catat ya")]).suhu, "cold", "kata utuh: catat bukan cat");
   assert.equal(hitung([masuk(T("09:00"), "halo"), keluar(T("09:01"), "kirim ke mana?")]).suhu, "cold", "kata dari kru tidak menaikkan suhu");
   assert.equal(hitung([masuk(T("09:00"), "sudah saya transfer ya")]).indikasi, true);
@@ -226,7 +227,7 @@ test("skor review mengabaikan Tidak perlu", () => {
 
 const sesiKe = (nomor, nama, pesan, ekstra = {}) => ({ toko: "ARIFIN", hasil: "", nomor, nama, namaWa: "", ...hitung(pesan), ...ekstra });
 const tanyaCat = () => [masuk(T("09:00"), "ada cat tembok putih?")];
-const kosong = { isi: {}, customer: {}, tokoIw: {}, grup: {}, multi: {} };
+const kosong = { isi: {}, customer: {}, tokoIw: {}, grup: {}, multi: {}, sering: {} };
 
 test("chat yang isinya hanya sapaan belum dihitung leads", () => {
   for (const t of ["Halo kak", "halooo", "P", "Assalamualaikum", "assalamu'alaikum wr. wb.", "Selamat pagi admin", "permisi pak", "Halo Inti Warna", "kak?", "?", "🙏", "ok makasih kak", "Misi uda", "met siangg"])
@@ -238,7 +239,7 @@ test("chat yang isinya hanya sapaan belum dihitung leads", () => {
   const sapa = { toko: "ARIFIN", hasil: "", ...hitung([masuk(T("09:00"), "Halo kak"), keluar(T("09:03"), "Selamat pagi, ada yang bisa dibantu?")]) };
   assert.equal(E.chatCustomer(sapa), true);
   assert.equal(E.leadSah(sapa), false);
-  assert.equal(E.baruMenyapa(sapa), true);
+  assert.equal(E.belumBertanya(sapa), true);
   assert.equal(E.dalamSla(sapa, S), true, "respon tetap dinilai");
   assert.equal(E.perluDitandai(sapa, S, T("20:00")), false, "tidak perlu ditandai");
   assert.equal(E.leadSah({ ...sapa, hasil: "closing" }), true, "kalau kru menandai closing, tetap leads");
@@ -246,6 +247,20 @@ test("chat yang isinya hanya sapaan belum dihitung leads", () => {
   assert.equal(E.leadSah(lanjut), true, "begitu bertanya langsung jadi leads");
   const diam = { toko: "ARIFIN", hasil: "", ...hitung([masuk(T("09:00"), "Halo kak")]) };
   assert.equal(E.tidakDibalas(diam), true, "sapaan yang tidak dibalas tetap terlihat");
+});
+
+test("leads harus bertanya, atau menyebut barang, harga, pesanan, atau toko", () => {
+  const lead = (...p) => E.leadSah({ toko: "ARIFIN", hasil: "", ...hitung(p) });
+  for (const t of ["yang 5 kg masih ada?", "bisa kredit ga", "kapan buka kak", "Kak jotun putih 2", "warna krem ready", "da, lai ado cat gading", "sudah sampai mana kak mobilnya", "berapo harga ember besak"]) assert.equal(lead(masuk(T("09:00"), t)), true, t);
+  for (const t of ["barangnya sudah jalan belum", "buka gak kak", "dapat bonus tidak ya"]) assert.equal(lead(masuk(T("09:00"), t)), true, t);
+  for (const t of ["mau tanya kak", "saya sudah di parkiran", "nanti saya kabari lagi ya kak", "oke pak saya tunggu", "belum kak", "kayaknya ga", "enggak pak"]) assert.equal(lead(masuk(T("09:00"), t)), false, t);
+  // Pesan suara tidak bisa dibaca aplikasi, jadi dilihat dari jawaban kru. Balasan otomatis tidak membuktikan apa pun.
+  const suara = masuk(T("09:00"), "", "suara");
+  assert.equal(lead(suara), false);
+  assert.equal(lead(suara, keluar(T("09:02"), "Ada Kak, yang galon 185 ribu")), true, "kru menjawab soal barang");
+  assert.equal(lead(suara, keluar(T("09:02"), "Siap Kak, ditunggu")), false);
+  assert.equal(lead(suara, keluar(T("09:00") + 3000, "Terima kasih sudah menghubungi kami. Tanyakan harga dan stok cat di sini, segera kami balas.")), false, "balasan otomatis");
+  assert.equal(lead(masuk(T("09:00"), "Halo"), keluar(T("09:02"), "Halo Kak, mau cari cat apa?")), false, "yang baru menyapa belum bertanya");
 });
 
 test("penutup dengan huruf berulang tetap penutup, panggilan tetap bukan", () => {
@@ -302,6 +317,48 @@ test("customer dan internal: isi chat dan nomor yang chat ke banyak toko", () =>
   assert.equal(E.kenaliSesi(c, { ...kosong, multi: { 628333: 2 } }, S).jenis, "customer");
   assert.equal(E.kenaliSesi(c, { ...kosong, multi: { 628333: 4 } }, S).sebab, "Chat ke 4 toko IW dalam 30 hari");
   assert.equal(E.kenaliSesi({ ...c, nama: "Andi Tukang" }, { ...kosong, multi: { 628333: 4 } }, S).jenis, "customer", "sudah disimpan sebagai customer");
+  assert.equal(E.kenaliSesi(c, { ...kosong, sering: { 628333: 9 } }, S).jenis, "customer");
+  assert.equal(E.kenaliSesi(c, { ...kosong, sering: { 628333: 12 } }, S).sebab, "Chat 12 kali dalam 30 hari");
+  assert.equal(E.kenaliSesi(c, { ...kosong, customer: { 628333: { oleh: "Kepala" } }, sering: { 628333: 12 } }, S).jenis, "customer", "sudah dipastikan orang");
+});
+
+test("isi chat: yang menulis bukan pembeli", () => {
+  for (const t of ["Kak ada customer nanya jotun 20L", "cust minta warna BM 2030", "pelanggannya nunggu di toko", "Saya Rudi dari Avian, mau mampir", "ini dari ekspedisi pak", "kami dari Shopee", "tolong absen dulu ya", "Pak mutasi stok sudah jalan"])
+    assert.notEqual(E.bukanPembeli(t, S), "", t);
+  for (const t of ["saya pelanggan lama", "customer saya minta warna putih", "promo untuk pelanggan baru ada?", "nomor customer service berapa", "ini cat dari Avian bagus ga", "saya mau dari nippon aja", "saya dari Panam, bisa antar?", "kami dari PT Karya mau minta penawaran cat", ""])
+    assert.equal(E.bukanPembeli(t, S), "", t);
+  assert.equal(E.kenaliSesi(sesiKe("628333", "", [masuk(T("09:00"), "Halo saya kurir, paketnya mau diantar")]), kosong, S).bagian, "ekspedisi", "bagiannya ditebak dari isinya");
+  // Kata yang juga biasa ditulis kru ke customer hanya dibaca dari pesan masuk.
+  const jawab = (t) => E.kenaliSesi(sesiKe("628333", "", [masuk(T("09:00"), "cat putih ada?"), keluar(T("09:01"), t)]), kosong, S).jenis;
+  for (const t of ["Maaf Kak, di sini kosong", "Surat jalannya ikut di mobil ya Kak", "Lagi ramai customer Kak, mohon ditunggu", "Kami menawarkan promo bulan ini"]) assert.equal(jawab(t), "customer", t);
+  assert.equal(jawab("ada 5, nanti sekalian stok opname ya"), "cek");
+});
+
+test("memisahkan dari isi chat saja: nomor tidak dikenal dan tanpa nama", () => {
+  const nilai = (kelompok) => {
+    const r = { leads: 0, cek: 0, lain: 0 };
+    for (const [i, t] of CONTOH_CHAT[kelompok].entries()) {
+      const [s] = E.kenaliSemua([sesiKe(`62899${1000 + i}`, "", [masuk(T("09:00"), t)])], kosong, S);
+      r[E.leadSah(s) ? "leads" : s.jenis === "cek" ? "cek" : "lain"]++;
+    }
+    return { ...r, n: CONTOH_CHAT[kelompok].length };
+  };
+  const c = nilai("customer");
+  const d = nilai("dalam");
+  const l = nilai("luar");
+  assert.ok(c.leads / c.n >= 0.93, `customer yang jadi leads: ${c.leads} dari ${c.n}`);
+  assert.ok(c.cek / c.n <= 0.03, `customer yang masuk Perlu dicek: ${c.cek} dari ${c.n}`);
+  assert.ok(d.leads / d.n <= 0.2, `orang dalam yang lolos jadi leads: ${d.leads} dari ${d.n}`);
+  assert.ok(l.leads / l.n <= 0.2, `supplier, kurir, dan lainnya yang lolos jadi leads: ${l.leads} dari ${l.n}`);
+});
+
+test("daftar kata yang belum diubah admin tidak ikut disimpan, supaya mengikuti daftar awal terbaru", () => {
+  assert.equal("kataHot" in setelanDisimpan(S), false);
+  assert.equal(setelanDisimpan(S).slaMenit, S.slaMenit);
+  const ubah = { ...S, kataHot: [...S.kataHot, "gas pol"] };
+  assert.deepEqual(setelanDisimpan(ubah).kataHot, ubah.kataHot);
+  assert.equal("kataWarm" in setelanDisimpan(ubah), false);
+  assert.deepEqual({ ...S, ...setelanDisimpan(ubah) }, ubah);
 });
 
 test("rekap: setiap chat masuk tepat satu kelompok, internal tidak pernah menjadi leads", () => {
@@ -330,7 +387,7 @@ test("rekap: setiap chat masuk tepat satu kelompok, internal tidak pernah menjad
   assert.equal(E.rekapKru(daftar, S).tanpa, 1);
   const t = teksLaporanToko({ toko, sesi: daftar, tanggal: "2026-12-22", setelan: S, now: T("09:10") });
   assert.match(t, /Leads: 1 customer bertanya/);
-  assert.match(t, /Tidak dihitung leads: 2 chat internal, 1 baru menyapa, 1 perlu dicek, 1 bukan calon pembeli/);
+  assert.match(t, /Tidak dihitung leads: 2 chat internal, 1 belum bertanya, 1 perlu dicek, 1 bukan calon pembeli/);
   assert.match(t, /Pastikan 1 nomor/);
 });
 

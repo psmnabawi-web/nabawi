@@ -4,7 +4,7 @@ import { boleh, cariToko, namaToko, sekarang, st } from "./state.js";
 import { persen, simpanFile, tgl } from "./ui.js";
 import { BAGIAN, HASIL, JENIS, PERAN, SUHU } from "../../shared/defaults.mjs";
 import {
-  baruMenyapa, chatCustomer, dalamSla, daftarTanggal, kelompokkan, kruSesi, leadSah, namaAlasan, namaWaktu, nomorSah, nomorTersembunyi, rapikanNomor, rekap, rekapAlasan, rekapInternal, rekapKru, rekapPoin,
+  belumBertanya, chatCustomer, dalamSla, daftarTanggal, kelompokkan, kruSesi, leadSah, namaAlasan, namaWaktu, nomorSah, nomorTersembunyi, rapikanNomor, rekap, rekapAlasan, rekapInternal, rekapKru, rekapPoin,
   samarkanNomor, suhuSesi, tebakBagian, tidakDibalas, wib,
 } from "../../shared/engine.mjs";
 import { durasi } from "../../shared/laporan.mjs";
@@ -52,8 +52,8 @@ const lembar = (wb, nama, beku = 1, x = 0) => wb.addWorksheet(nama, { views: [{ 
 
 /* ---------- Data Sesi ---------- */
 // Kelompok: setiap chat masuk tepat satu, jadi jumlahnya selalu sama dengan jumlah baris.
-const KELOMPOK = { leads: "Leads", sapa: "Baru menyapa", followUp: "Follow up toko", bukan: "Bukan calon pembeli", cek: "Perlu dicek", internal: "Internal" };
-const kelompokSesi = (s) => (s.jenis === "internal" ? KELOMPOK.internal : s.jenis === "cek" ? KELOMPOK.cek : s.hasil === "bukan" ? KELOMPOK.bukan : !s.awalMasuk ? KELOMPOK.followUp : baruMenyapa(s) ? KELOMPOK.sapa : KELOMPOK.leads);
+const KELOMPOK = { leads: "Leads", sapa: "Belum bertanya", followUp: "Follow up toko", bukan: "Bukan calon pembeli", cek: "Perlu dicek", internal: "Internal" };
+const kelompokSesi = (s) => (s.jenis === "internal" ? KELOMPOK.internal : s.jenis === "cek" ? KELOMPOK.cek : s.hasil === "bukan" ? KELOMPOK.bukan : !s.awalMasuk ? KELOMPOK.followUp : belumBertanya(s) ? KELOMPOK.sapa : KELOMPOK.leads);
 const KOLOM = [
   ["Tanggal", 13], ["Jam masuk", 9], ["Toko", 15], ["Area", 10], ["Waktu", 14], ["Nama", 22], ["Nomor", 17], ["Jenis", 12], ["Kelompok", 19], ["Bagian internal", 15], ["Dimulai oleh", 12], ["Nomor baru", 9], ["Lead", 7],
   ["Suhu", 8], ["Hasil", 20], ["Nilai (Rp)", 14], ["Alasan tidak closing", 28], ["Status balasan", 19], ["Respon pertama (menit)", 12], ["Rata-rata balasan (menit)", 12], ["Balasan terlama (menit)", 12],
@@ -104,11 +104,11 @@ function parameter(wb, m) {
     ["Cakupan", m.cakupan || "Semua toko", m.status && m.status !== "Semua" ? `Status chat: ${m.status}` : ""],
     ["Dibuat oleh", st.user.nama, ""],
     ["Dibuat pada", waktuXl(sekarang()), "WIB"],
-    ["Leads", "", "Customer yang chat lebih dulu dan bertanya. Chat internal, yang baru menyapa, dan Bukan calon pembeli tidak dihitung"],
+    ["Leads", "", "Customer yang chat lebih dulu dan bertanya. Chat internal, yang belum bertanya, dan Bukan calon pembeli tidak dihitung"],
     ["Internal", "", "Nomor WhatsApp toko IW, anggota grup internal, nama kontak internal, dan nomor yang ditandai di menu Nomor Internal"],
     ["Perlu dicek", "", "Ada tanda bukan customer, tetapi belum dipastikan. Alasannya ada di kolom Dasar jenis"],
     ["Respon pertama", "", "Median, bukan rata-rata, supaya satu chat yang sangat lama tidak merusak angka"],
-    ["Dalam batas waktu", "", "Chat customer yang dibalas dalam batas waktu dibagi semua chat customer yang dibalas, termasuk yang baru menyapa"],
+    ["Dalam batas waktu", "", "Chat customer yang dibalas dalam batas waktu dibagi semua chat customer yang dibalas, termasuk yang belum bertanya"],
     ["Prospek", "", "Leads berlabel Hot atau Warm"],
     ["Konversi", "", "Closing dibagi leads"],
   ];
@@ -219,7 +219,7 @@ function targetAktual(wb, R, sesi, m) {
     ["Semua chat", "", "", f.semua, x.semua, "#,##0", 0, "Sama dengan jumlah enam baris di bawahnya"],
     ["Internal, tidak dihitung", "", "", f.internal, x.internal, "#,##0", 0, "Kru, SCM, gudang, toko IW lain, supplier. Rinciannya di sheet Chat Internal"],
     ["Perlu dicek, belum dihitung", "0", 0, f.cek, x.cek, "#,##0", -1, "Pilih customer atau internal di menu Leads, bagian Perlu dicek"],
-    ["Baru menyapa, belum dihitung", "", "", f.sapa, x.sapa, "#,##0", 0, "Customer yang baru menulis halo atau salam, belum bertanya"],
+    ["Belum bertanya, belum dihitung", "", "", f.sapa, x.sapa, "#,##0", 0, "Customer yang baru menyapa atau hanya memberi kabar"],
     ["Follow up dari toko", "", "", f.followUp, x.followUp, "#,##0", 0, "Percakapan yang dimulai kru"],
     ["Bukan calon pembeli", "", "", f.bukan, x.bukan, "#,##0", 0, "Ditandai kru, misalnya salah sambung atau lamaran kerja"],
     ["Leads", "", "", f.leads, x.leads, "#,##0", 0, "Customer yang bertanya"],

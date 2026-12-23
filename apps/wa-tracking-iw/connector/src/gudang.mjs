@@ -179,11 +179,12 @@ export class Gudang {
     const d = await this.db.collection(KOLEKSI.chat).doc(id).get();
     return d.exists ? d.data().pesan || [] : null;
   }
-  /** Catatan nomor ini di semua toko: [{ toko, pertama, terakhir }]. */
+  /** Catatan nomor ini di semua toko: [{ toko, pertama, terakhir, sesi }]. */
   async kontakNomor(nomor) {
     const s = await this.db.collection(KOLEKSI.kontak).where("nomor", "==", nomor).get();
     const m = new Map(s.docs.map((d) => [d.id, d.data()]));
-    for (const [id, x] of this.antrean.kontak) if (x.nomor === nomor) m.set(id, { ...(m.get(id) || {}), ...x });
+    // Jumlah sesi di antrean adalah tambahan, bukan total.
+    for (const [id, x] of this.antrean.kontak) if (x.nomor === nomor) m.set(id, { ...(m.get(id) || {}), ...x, sesi: (m.get(id)?.sesi || 0) + (x.sesi || 0) });
     return [...m.values()];
   }
 

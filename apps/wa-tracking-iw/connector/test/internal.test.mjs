@@ -94,6 +94,30 @@ test("nomor yang chat ke banyak toko dicatat, nomor toko sendiri tidak", async (
   assert.deepEqual(d.multi, {});
 });
 
+test("nomor yang terlalu sering chat masuk Perlu dicek, kecuali sudah dikenali", async () => {
+  const d = baru();
+  await d.muat();
+  d.manual = { isi: {}, customer: { 628120000003: { oleh: "Kepala" } } };
+  d.aturNomorToko("ARIFIN", ["628110000001"]);
+  d.aturGrup("ARIFIN", [{ id: "1@g.us", nama: "Kru IW", anggota: orang("628120000002") }]);
+  for (const n of ["628110000001", "628120000001", "628120000002", "628120000003"]) d.aturSering(n, 14);
+  d.aturSering("628120000004", 3);
+  await d.simpan();
+  assert.deepEqual(d.dbUji.baca("wtInternal", "otomatis").sering, { 628120000001: 14 }, "nomor toko, anggota grup, dan yang sudah dipastikan tidak perlu ikut");
+  const siapa = (nomor) => kenaliSesi({ nomor, nama: "" }, d.untukKenali(), SETELAN_AWAL);
+  assert.deepEqual([siapa("628120000001").jenis, siapa("628120000001").sebab], ["cek", "Chat 14 kali dalam 30 hari"]);
+  assert.deepEqual([siapa("628120000002").jenis, siapa("628120000003").jenis, siapa("628120000004").jenis], ["internal", "customer", "customer"]);
+  d.aturSering("628120000001", 6);
+  assert.equal(d.sering["628120000001"], 14, "laporan dari toko lain yang lebih jarang tidak menurunkan angka");
+  d.aturSering("628120000001", 6, { tepat: true });
+  assert.equal(d.sering["628120000001"], 6, "hitungan ulang harian dipakai apa adanya");
+  d.aturSering("628120000001", 2, { tepat: true });
+  assert.equal("628120000001" in d.sering, false);
+  const e = baru(d.dbUji);
+  await e.muat();
+  assert.equal(e.sering["628120000001"], 14, "tetap diingat setelah dinyalakan ulang");
+});
+
 test("toko berganti nomor: nomor lamanya tidak lagi dianggap nomor toko", () => {
   const d = baru();
   d.aturNomorToko("ARIFIN", ["628110000001"]);

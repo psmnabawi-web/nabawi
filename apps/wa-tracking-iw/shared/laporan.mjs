@@ -22,7 +22,7 @@ const rp = (n) => `Rp ${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})
 const jamTitik = (hhmm) => String(hhmm).replace(":", ".");
 /** Chat yang sengaja tidak masuk Leads, supaya angkanya bisa ditelusuri. */
 const tidakDihitung = (r) => {
-  const isi = [r.internal && `${r.internal} chat internal`, r.sapa && `${r.sapa} baru menyapa`, r.cek && `${r.cek} perlu dicek`, r.bukan && `${r.bukan} bukan calon pembeli`].filter(Boolean);
+  const isi = [r.internal && `${r.internal} chat internal`, r.sapa && `${r.sapa} belum bertanya`, r.cek && `${r.cek} perlu dicek`, r.bukan && `${r.bukan} bukan calon pembeli`].filter(Boolean);
   return isi.length ? `Tidak dihitung leads: ${isi.join(", ")}` : "";
 };
 const closing = (r, setelan) => `Closing: ${r.closing} (${pct(r.konversi)}), target ${pct(setelan.targetKonversi)}${r.nilai ? `, nilai ${rp(r.nilai)}` : ""}`;

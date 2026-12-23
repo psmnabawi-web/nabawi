@@ -13,7 +13,7 @@ Memantau chat WhatsApp setiap toko Inti Warna: siapa yang benar-benar customer, 
 
 ## Siapa yang dihitung leads
 
-Leads = customer yang chat lebih dulu **dan** bertanya. Setiap nomor dinilai dari atas ke bawah, berhenti di aturan pertama yang cocok (`kenaliSesi` di `shared/engine.mjs`):
+Leads = customer yang chat lebih dulu **dan** bertanya, atau menyebut barang, harga, pesanan, atau toko. Setiap nomor dinilai dari atas ke bawah, berhenti di aturan pertama yang cocok (`kenaliSesi` di `shared/engine.mjs`):
 
 | Urutan | Tanda | Masuk ke |
 |---|---|---|
@@ -22,15 +22,20 @@ Leads = customer yang chat lebih dulu **dan** bertanya. Setiap nomor dinilai dar
 | 3 | Anggota grup WhatsApp internal | Internal |
 | 4 | Kontak di HP toko memuat kata internal, misalnya SCM, Kru, Kepala Toko | Internal |
 | 5 | Kontak memuat kata yang meragukan, misalnya Gudang, Sales, Kurir | Perlu dicek |
-| 6 | Isi chat berisi urusan dalam, misalnya surat jalan, setoran, lamaran kerja | Perlu dicek |
-| 7 | Nomor yang sama chat ke 3 toko atau lebih | Perlu dicek |
-| 8 | Selain itu | Customer |
+| 6 | Isi chat berisi urusan dalam, misalnya mutasi stok, setoran, shift, tukar faktur, lamaran kerja | Perlu dicek |
+| 7 | Yang menulis menyebut customer sebagai orang lain ("ada customer nanya jotun"), atau memperkenalkan diri dari supplier, kurir, atau gudang ("saya Rudi dari Avian") | Perlu dicek |
+| 8 | Nomor yang sama chat ke 3 toko atau lebih dalam 30 hari | Perlu dicek |
+| 9 | Nomor yang sama chat 10 kali atau lebih dalam 30 hari | Perlu dicek |
+| 10 | Selain itu | Customer |
 
 - **Internal** tidak dihitung leads, respon, atau konversi. **Perlu dicek** belum dihitung sampai ada yang memilih customer atau internal, cukup sekali untuk setiap nomor.
-- Customer yang baru menulis halo atau salam masuk **Baru menyapa**, belum leads. Waktu balasnya tetap dinilai.
+- Customer yang baru menulis salam, atau hanya memberi kabar seperti "saya sudah di parkiran", masuk **Belum bertanya**, belum leads. Waktu balasnya tetap dinilai.
+- Pesan suara tidak bisa dibaca aplikasi. Chatnya dihitung leads bila jawaban kru membahas barang atau harga, atau bila kru menandai hasilnya.
+- Orang dalam yang bertanya persis seperti customer dari nomor pribadi yang belum dikenal ("stok catylac 5 kg ada berapa?") tidak bisa dibedakan dari isinya. Yang pasti adalah nomornya: daftarkan lewat grup WhatsApp internal, nama kontak di HP toko, atau impor Excel di Nomor Internal.
 - Grup dianggap internal bila berisi 2 nomor toko atau lebih, atau namanya memuat kata internal. Admin bisa mematikan atau menyalakannya. Isi chat grup tidak dibaca.
 - Jenis tidak disimpan di chat, tetapi dihitung saat dibuka. Jadi satu tanda langsung berlaku untuk semua toko dan semua chat lama.
-- Semua kata bisa diubah di Pengaturan, Kata kunci. Daftar awalnya ASUMSI.
+- Semua kata bisa diubah di Pengaturan, Kata kunci, dan batas 3 toko dan 10 kali di Pengaturan, Target & waktu. Angka dan daftar awalnya ASUMSI.
+- Daftar kata yang tidak diubah admin mengikuti daftar awal versi terbaru.
 
 ## Memasang aplikasinya
 

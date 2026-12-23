@@ -14,7 +14,7 @@ function siapkan({ gudang = new GudangTiruan(), kini = T("16:00"), nama = {}, se
   const jam = { kini };
   const alur = new Alur({
     gudang, catat: diam, setelan: () => setelan, toko: (k) => TOKO_AWAL.find((t) => t.kode === k), kru: () => ["Dewi"],
-    nama: (k, n) => nama[n] || { nama: "", namaWa: "" }, pernahChat: (k, n) => lama.has(n), saatNomor: (n, j) => banyak.push([n, j]), jam: () => jam.kini,
+    nama: (k, n) => nama[n] || { nama: "", namaWa: "" }, pernahChat: (k, n) => lama.has(n), saatNomor: (n, j, c) => banyak.push([n, j, c]), jam: () => jam.kini,
   });
   return { gudang, alur, banyak, nama, lama, jam };
 }
@@ -31,7 +31,7 @@ test("chat pertama jadi satu sesi, balasannya masuk sesi yang sama", async () =>
   assert.deepEqual([s.toko, s.kontak, s.nomor, s.tanggal, s.respon, s.nMasuk, s.nKeluar, s.kontakBaru, s.kruAuto], ["ARIFIN", `ARIFIN_${NOMOR}`, NOMOR, "2026-12-22", 180, 1, 1, true, "Dewi"]);
   assert.equal(gudang.isiChat.get(s.id).pesan.length, 2);
   assert.equal(gudang.kontak.get(`ARIFIN_${NOMOR}`).sesi, 1);
-  assert.deepEqual(banyak, [[NOMOR, 1]]);
+  assert.deepEqual(banyak, [[NOMOR, 1, 0]]);
   for (const f of ["hasil", "alasan", "nilai", "catatan", "kru", "review", "suhuManual", "jenis"]) assert.equal(f in s, false, `${f} milik orang, tidak ditulis penghubung`);
 });
 
@@ -169,7 +169,25 @@ test("nomor yang chat ke beberapa toko dihitung per toko", async () => {
   const { alur, banyak } = siapkan();
   await alur.muat();
   for (const k of ["ARIFIN", "TJ", "AF"]) await alur.terima(k, [p("masuk", T("09:00"), "mutasi barang")]);
-  assert.deepEqual(banyak.at(-1), [NOMOR, 3]);
+  assert.deepEqual(banyak.at(-1), [NOMOR, 3, 0]);
+});
+
+test("nomor yang chat hampir setiap hari dihitung jumlah chatnya dalam 30 hari", async () => {
+  const { alur, gudang, banyak } = siapkan();
+  await alur.muat();
+  const hari = (n) => T("09:00") - n * 24 * 3600e3;
+  // Riwayat 12 hari dibaca sekaligus, ditambah satu chat yang sudah lewat 30 hari.
+  await alur.terima("ARIFIN", [40, ...Array.from({ length: 12 }, (_, i) => 12 - i)].map((n) => p("masuk", hari(n), "stok ada?")));
+  assert.deepEqual(banyak.at(-1), [NOMOR, 1, 12]);
+  // Hari berikutnya, setelah penghubung dinyalakan ulang.
+  const b = siapkan({ gudang, kini: T("16:00") });
+  await b.alur.muat(T("08:00"));
+  await b.alur.terima("ARIFIN", [p("masuk", T("09:00"), "stok ada?")]);
+  assert.deepEqual(b.banyak.at(-1), [NOMOR, 1, 13]);
+  const c = siapkan();
+  await c.alur.muat();
+  await c.alur.terima("ARIFIN", [3, 2, 1, 0].map((n) => p("masuk", hari(n), "halo")));
+  assert.equal(c.banyak.at(-1)[2], 0, "customer biasa tidak perlu dihitung, supaya hemat kuota baca");
 });
 
 test("obrolan sangat panjang dilanjutkan di sesi berikutnya", async () => {

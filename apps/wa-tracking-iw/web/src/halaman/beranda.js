@@ -35,7 +35,7 @@ function barisCek(s, banyak) {
 }
 /** Semua chat hari ini masuk tepat satu kelompok, jadi angkanya bisa dicocokkan. */
 const pecahan = (r) =>
-  [[r.leads, "leads"], [r.sapa, "baru menyapa"], [r.followUp, "follow up toko"], [r.bukan, "bukan calon pembeli"], [r.cek, "perlu dicek"], [r.internal, "internal"]]
+  [[r.leads, "leads"], [r.sapa, "belum bertanya"], [r.followUp, "follow up toko"], [r.bukan, "bukan calon pembeli"], [r.cek, "perlu dicek"], [r.internal, "internal"]]
     .filter(([n]) => n)
     .map(([n, nama]) => `<b>${angka(n)}</b> ${nama}`)
     .join(", ");

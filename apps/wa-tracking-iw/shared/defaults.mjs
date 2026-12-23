@@ -5,7 +5,7 @@ export const APP = {
   nama: "WA Tracking",
   klien: "Inti Warna",
   slogan: "Memberi Warna untuk Bahagia",
-  versi: "1.1.0",
+  versi: "1.2.0",
 };
 
 export const PERAN = {
@@ -86,6 +86,7 @@ export const SETELAN_AWAL = {
   retensiHari: 90,
   riwayatHari: 30,
   batasBanyakToko: 3, // ASUMSI: nomor yang chat ke 3 toko atau lebih dalam 30 hari masuk "Perlu dicek"
+  batasSering: 10, // ASUMSI: nomor yang chat 10 kali atau lebih dalam 30 hari masuk "Perlu dicek", biasanya kru, SCM, atau supplier
 
   // Jam buka: 08.00-17.00 setiap hari. Bisa diatur per toko.
   jamBuka: "08:00",
@@ -101,14 +102,20 @@ export const SETELAN_AWAL = {
     "mau pesan", "saya pesan", "sy pesan", "aku pesan", "pesan ya", "pesan dong", "pesan yang", "mau order", "order", "checkout",
     "mau beli", "saya beli", "sy beli", "beli ya", "beli dong", "beli yang", "mau ambil", "saya ambil", "ambil ya", "ambil sekarang", "jadi ambil", "jadi beli", "jadi pesan", "jadi order",
     "tolong siapkan", "siapkan", "siapin", "disiapkan", "booking", "antar ke", "antar ya", "anterin", "diantar", "dianter", "bisa antar", "kirim ke", "kirimkan", "bisa kirim*", "bisa dikirim*",
-    "gosend", "gojek", "grab", "maxim", "transfer", "tf", "rekening", "norek", "no rek", "qris", "cod", "nota", "invoice", "bayar*", "totalnya", "total berapa",
+    "gosend", "gojek", "grab", "maxim", "transfer", "tf", "rekening", "norek", "no rek", "qris", "cod", "nota", "notanya", "invoice", "po nya", "kirim po", "bayar*", "totalnya", "total berapa",
     "alamat saya", "alamat kirim", "alamat pengiriman", "share loc", "sharelok", "shareloc",
   ],
   kataWarm: [
     "harga*", "hrg", "berapa*", "brp", "brapa", "ready", "stok*", "stock", "tersedia", "ada ga", "ada gak", "ada nggak", "ada tidak", "ada ya", "jual", "dijual",
-    "ada warna", "kode warna", "katalog*", "kartu warna", "tinting*", "oplos*", "campur warna", "promo*", "diskon*", "ongkir*", "galon*", "pail", "kaleng*", "liter",
-    "luas*", "rekomendasi*", "cocok*", "bocor*", "rembes*", "mengelupas", "lembab", "jamur*", "cat", "kuas", "roll", "thinner", "plamir", "dempul", "waterproof*",
-    "alamat toko*", "lokasi toko*", "alamatnya", "lokasinya",
+    "warna*", "katalog*", "tinting*", "oplos*", "promo*", "diskon*", "ongkir*", "galon*", "pail", "kaleng*", "liter", "ukuran*", "kemasan*", "sampel", "sample",
+    "luas*", "rekomendasi*", "cocok*", "bocor*", "rembes*", "mengelupas", "menggumpal", "lembab", "jamur*", "waterproof*", "cat", "catnya", "kuas*", "roll", "thinner", "tiner", "tinner",
+    "plamir", "dempul*", "amplas*", "semen", "sealant", "pernis", "politur", "epoxy", "epoksi", "lem", "tembok*", "dinding*", "plafon*", "genteng*", "atap*", "lantai*", "pagar*", "kayu*", "besi",
+    "putih", "hitam", "krem", "cream", "merah", "biru", "hijau", "kuning", "coklat", "abu abu", "tosca",
+    "jotun*", "nippon*", "dulux*", "catylac*", "avian*", "avitex*", "mowilex*", "propan*", "vinilex*", "no drop*", "nodrop*", "aquaproof*", "sika*",
+    "beli*", "belanja*", "pesanan*", "orderan*", "barang saya", "barangnya", "kurirnya", "sopirnya", "supirnya", "drivernya", "grosir*", "reseller*", "member*",
+    "alamat toko*", "lokasi toko*", "alamatnya", "lokasinya", "cabang*", "wa toko", "jam buka", "buka jam", "masih buka", "buka sampai", "libur ga", "libur gak", "libur nggak", "libur tidak",
+    // logat Minang, Melayu, dan Palembang
+    "berapo*", "barapo*", "brapo", "bara", "harago*", "hargo*", "ado dak", "ado ndak", "lai ado", "biso dak", "nganter",
   ],
   // Jawaban singkat customer setelah kru mengajak beli: dibaca Hot.
   kataSetuju: ["iya", "iyaa", "ya", "yaa", "ok", "oke", "okay", "okey", "boleh", "bisa", "siap", "mau", "jadi", "gas", "lanjut", "deal", "sip", "baik"],
@@ -154,16 +161,41 @@ export const SETELAN_AWAL = {
   // Nama kontak yang mungkin bukan customer. Hanya masuk "Perlu dicek", tidak langsung dianggap internal.
   kataNamaRagu: [
     "gudang", "warehouse", "spv", "supervisor", "hrd", "finance", "accounting", "purchasing", "logistik", "kasir", "admin", "sales", "supplier", "distributor", "principal",
-    "ekspedisi", "expedisi", "expedition", "cargo", "kurir", "driver", "supir", "sopir", "nippon", "dulux", "avian", "jotun", "mowilex", "propan", "indaco", "danapaint",
+    "staff", "staf", "karyawan", "ekspedisi", "expedisi", "expedition", "cargo", "kurir", "driver", "supir", "sopir", "jne", "jnt", "sicepat", "anteraja", "lalamove", "gojek", "grab", "maxim", "shopee", "tokopedia", "lazada", "indihome", "telkom", "pln", "bank", "leasing", "asuransi", "nippon", "dulux", "avian", "jotun", "mowilex", "propan", "indaco", "danapaint",
   ],
   // Nama kontak yang menandakan customer, walaupun ada kata di dua daftar di atas.
   kataNamaCustomer: ["cust", "customer", "costumer", "pelanggan", "plg", "konsumen", "langganan", "pembeli", "tukang", "kontraktor", "pemborong", "proyek", "project", "developer", "arsitek", "interior"],
-  // Isi chat yang biasanya bukan dari customer. Masuk "Perlu dicek".
+  // Ditulis orang yang chat ke toko, dan biasanya bukan customer. Masuk "Perlu dicek".
+  // Yang menyebut customer sebagai orang lain ("ada customer nanya") dan yang memperkenalkan diri dari supplier atau kurir ("saya Rudi dari Avian")
+  // terbaca sendiri, lihat bukanPembeli di engine.mjs.
   kataInternal: [
-    "surat jalan*", "stok opname", "stock opname", "stokopname", "opname", "setoran", "mutasi stok", "mutasi stock", "mutasi barang", "transfer stok", "transfer stock", "retur gudang", "retur ke gudang",
-    "absen*", "lembur", "briefing", "laporan closing", "laporan harian", "laporan penjualan", "laporan stok", "tutup kasir", "buka kasir", "selisih stok", "selisih stock", "selisih kas", "kas kecil", "petty cash",
-    "reimburse*", "jadwal shift", "tukar shift", "ganti shift", "scm", "spv", "kepala gudang", "approval", "lowongan*", "loker", "lamaran kerja", "surat lamaran", "melamar", "penawaran kerjasama",
-    "penawaran kerja sama", "proposal", "sponsor*",
+    // stok dan barang antar toko, gudang, dan SCM
+    "surat jalan*", "sj", "delivery order", "transfer order", "stok opname", "stock opname", "stokopname", "opname", "mutasi stok", "mutasi stock", "mutasi barang", "mutasi ke", "mutasi dari",
+    "tolong mutasi", "minta mutasi", "bisa mutasi", "mutasikan", "dimutasi*", "transfer stok", "transfer stock", "retur gudang", "retur ke gudang", "ditarik ke gudang", "permintaan barang",
+    "permintaan stok", "permintaan toko", "penerimaan barang", "barang untuk toko", "po untuk toko", "po toko", "update stok", "update stock", "data stok", "selisih stok", "selisih stock", "stok fisik",
+    "stok minimum", "so ulang", "pengajuan barang", "bukti terima", "order toko", "dari gudang", "kami kehabisan", "slow moving", "fast moving", "dead stock", "deadstock", "disini kosong", "di sini kosong", "disini habis", "di sini habis", "toko sini", "toko sana", "toko kita", "pinjam*", "dipinjam*", "harga modal",
+    // uang, laporan, dan sistem toko
+    "setoran", "disetor*", "uang laci", "selisih kas", "kas kecil", "petty cash", "tutup kasir", "buka kasir", "omset*", "omzet*", "closing*", "target toko", "target bulan*", "target harian", "rekap*", "reimburse*",
+    "laporan harian", "laporan mingguan", "laporan bulanan", "laporan penjualan", "laporan stok", "laporan toko", "data penjualan", "forecast", "odoo", "di sistem", "masuk sistem", "ke sistem", "input nota", "input data",
+    "diinput", "password", "wifi", "printer", "cctv", "token listrik", "tagihan listrik", "tolong posting", "di grup", "ke grup", "approval", "display*", "planogram", "follow up*",
+    // kepegawaian
+    "absen*", "lembur*", "briefing", "shift*", "cuti*", "gaji*", "kasbon*", "kas bon", "bpjs", "seragam*", "saya libur", "aku libur", "aku off", "saya off", "izin telat", "ijin telat", "izin sakit",
+    "ijin sakit", "surat izin", "surat dokter", "izin tidak masuk", "ijin tidak masuk", "masuk siang", "resign", "kunci toko", "kunci gudang", "jaga toko", "scm", "spv", "supervisor", "hcga", "hrga", "hrd", "kepala toko", "kepala gudang", "evaluasi", "kantor pusat", "ke pusat", "dari pusat",
+    // sales dan supplier
+    "sales", "menawarkan*", "penawaran kerjasama", "penawaran kerja sama", "tukar faktur", "titip faktur", "jatuh tempo", "penagihan", "kunjungan ke toko", "kami distributor", "konsinyasi",
+    "antar barang dari", "bongkar barang",
+    // driver dan kurir
+    "saya driver", "saya kurir", "saya supir", "saya sopir", "titik jemput", "titik penjemputan", "titik pickup", "lokasi jemput", "lokasi penjemputan", "jemput paket", "ambil paket", "antar paket",
+    "paket atas nama", "paket dari", "paket gosend", "koli",
+    // lamaran kerja, penawaran jasa, dan spam
+    "lowongan*", "loker", "lowker", "lamaran kerja", "surat lamaran", "melamar", "kirim cv", "cv saya", "lulusan*", "karyawan baru", "magang", "interview", "wawancara", "proposal", "sponsor*", "pasang iklan", "slot iklan", "beriklan",
+    "pembuatan website", "asuransi", "pinjol", "dana cepat", "dana tunai", "modal usaha", "bunga ringan", "kode otp", "kode verifikasi", "klik link", "klik tautan", "undian", "anda terpilih", "selamat anda",
+  ],
+  // Ditulis kru toko. Daftarnya lebih pendek, karena kata seperti "surat jalan" atau "di sini kosong" juga biasa ditulis kru ke customer.
+  kataInternalKru: [
+    "stok opname", "stock opname", "stokopname", "opname", "mutasi stok", "mutasi stock", "mutasi barang", "transfer stok", "transfer stock", "retur gudang", "retur ke gudang", "selisih stok", "selisih stock",
+    "setoran", "selisih kas", "kas kecil", "petty cash", "tutup kasir", "buka kasir", "omset*", "omzet*", "laporan harian", "laporan mingguan", "laporan penjualan", "laporan stok", "laporan closing",
+    "absen*", "lembur*", "briefing", "shift*", "gaji*", "kasbon*", "reimburse*", "lowongan*", "bagian hrga", "bagian hrd", "bagian pembelian", "bagian purchasing",
   ],
 
   // Alasan tidak closing. "Warna tidak bisa dibuat" khusus toko cat (ASUMSI).
@@ -198,10 +230,11 @@ export const DAFTAR_KATA = [
   { kunci: "kataNamaInternal", kelompok: "siapa", nama: "Nama kontak internal", ket: "Dicari di nama kontak yang disimpan di HP toko. Nomornya langsung masuk Internal, tidak dihitung Leads." },
   { kunci: "kataNamaRagu", kelompok: "siapa", nama: "Nama kontak yang meragukan", ket: "Bisa supplier, sales, atau kurir. Masuk Perlu dicek sampai ada yang memastikan." },
   { kunci: "kataNamaCustomer", kelompok: "siapa", nama: "Nama kontak customer", ket: "Nama dengan kata ini tetap customer, walaupun ada kata di dua daftar di atas." },
-  { kunci: "kataInternal", kelompok: "siapa", nama: "Isi chat yang bukan dari customer", ket: "Urusan stok, setoran, absen, lamaran kerja. Chatnya masuk Perlu dicek." },
-  { kunci: "kataSapa", kelompok: "siapa", nama: "Sapaan saja", ket: "Chat yang isinya hanya kata-kata ini belum dihitung Leads, karena customer belum bertanya." },
+  { kunci: "kataInternal", kelompok: "siapa", nama: "Isi chat yang bukan dari customer", ket: "Ditulis orang yang chat ke toko: mutasi stok, setoran, shift, sales, kurir, lamaran kerja. Chatnya masuk Perlu dicek." },
+  { kunci: "kataInternalKru", kelompok: "siapa", nama: "Isi balasan kru ke orang dalam", ket: "Ditulis kru toko, misalnya membahas opname atau setoran. Chatnya masuk Perlu dicek." },
+  { kunci: "kataSapa", kelompok: "siapa", nama: "Sapaan", ket: "Chat yang isinya hanya kata-kata ini pasti belum dihitung Leads." },
   { kunci: "kataHot", kelompok: "chat", nama: "Hot: niat beli", ket: "Ditulis customer. Bicara pesan, bayar, atau minta dikirim." },
-  { kunci: "kataWarm", kelompok: "chat", nama: "Warm: bertanya produk", ket: "Ditulis customer. Tanya harga, stok, warna, atau kebutuhan cat." },
+  { kunci: "kataWarm", kelompok: "chat", nama: "Warm: bertanya produk", ket: "Ditulis customer. Tanya harga, stok, warna, merek, kebutuhan cat, pesanan, atau toko." },
   { kunci: "kataSetuju", kelompok: "chat", nama: "Setuju setelah diajak beli", ket: "Jawaban singkat customer setelah kru mengajak beli. Dibaca Hot." },
   { kunci: "kataClosing", kelompok: "chat", nama: "Tanda closing dari customer", ket: "Customer bilang sudah bayar atau barang sudah diterima." },
   { kunci: "kataClosingKru", kelompok: "chat", nama: "Tanda closing dari kru", ket: "Kru bilang pembayaran masuk atau barang dikirim." },
@@ -209,6 +242,16 @@ export const DAFTAR_KATA = [
   { kunci: "kataSalam", kelompok: "chat", nama: "Salam pembuka dari kru", ket: "Dicari di balasan pertama kru." },
   { kunci: "kataPenutup", kelompok: "chat", nama: "Penutup dari customer", ket: "Chat seperti ini tidak dianggap menunggu balasan." },
 ];
+
+/**
+ * Pengaturan yang ditulis ke database. Daftar kata yang masih sama dengan daftar awal tidak ikut ditulis,
+ * jadi perbaikan daftar awal di versi berikutnya langsung berlaku tanpa menimpa daftar yang sudah diubah admin.
+ */
+export function setelanDisimpan(setelan) {
+  const isi = { ...setelan };
+  for (const { kunci } of DAFTAR_KATA) if ((isi[kunci] || []).join("\n") === SETELAN_AWAL[kunci].join("\n")) delete isi[kunci];
+  return isi;
+}
 
 export const LAPORAN_AWAL = {
   aktif: false,

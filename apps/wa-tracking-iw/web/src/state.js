@@ -8,7 +8,7 @@ export const st = {
   user: null,
   toko: [],
   setelan: structuredClone(SETELAN_AWAL),
-  internal: { isi: {}, customer: {}, tokoIw: {}, grup: {}, multi: {} }, // daftar nomor internal, kuncinya nomor
+  internal: { isi: {}, customer: {}, tokoIw: {}, grup: {}, multi: {}, sering: {} }, // daftar nomor internal, kuncinya nomor
   konteks: "ALL", // "ALL" | "AREA:<nama>" | kode toko
   sesi: [], // sesi 7 hari terakhir, selalu diperbarui dan sudah dikenali jenisnya
   sesiSiap: false,
