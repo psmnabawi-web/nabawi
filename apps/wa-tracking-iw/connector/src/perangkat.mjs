@@ -12,6 +12,7 @@ const JEDA_RIWAYAT = 12e3;
 const MAKS_RIWAYAT = 90e3;
 const GRUP_ULANG = 12 * 3600e3;
 const TIDAK_MENJAWAB = "Server WhatsApp tidak menjawab. Coba tautkan lagi beberapa menit lagi.";
+const HABIS_WAKTU = "QR atau kode sudah habis waktunya sebelum dipakai. Tautkan lagi.";
 
 let versi = { pada: 0, isi: null };
 /** Versi WhatsApp Web yang sedang berlaku. Diambil paling sering sekali per 6 jam untuk semua toko. */
@@ -149,10 +150,13 @@ export class Perangkat {
     if (baru) this.#lapor("menyambung");
     else this.#laporkanBilaLama();
     Promise.resolve(sock.connect()).catch((e) => {
-      if (urut !== this.urut) return;
+      if (urut !== this.urut || this.menutup) return; // dibatalkan orang, atau sudah ditangani kabar "tertutup"
       this.catat.warn({ err: e?.message }, "sambungan berhenti");
-      if (!s.tertaut()) return this.lepas("belum", TIDAK_MENJAWAB);
+      if (!s.tertaut()) return this.#gagalTaut();
     });
+  }
+  #gagalTaut() {
+    return this.lepas("belum", this.pernahQr ? HABIS_WAKTU : TIDAK_MENJAWAB);
   }
   /** Putus sebentar tidak dilaporkan. Lewat satu menit baru tampil di aplikasi. */
   #laporkanBilaLama() {
@@ -197,7 +201,7 @@ export class Perangkat {
       await this.berhenti();
       return this.#lapor("kendala", { galat: "Sambungan ini diambil alih program lain. Tekan Sambung ulang." });
     }
-    if (!tertaut) return this.lepas("belum", this.pernahQr ? "QR atau kode sudah habis waktunya sebelum dipakai. Tautkan lagi." : TIDAK_MENJAWAB);
+    if (!tertaut) return this.#gagalTaut();
     // Sudah tertaut: Baileys menyambung ulang sendiri.
     if (this.status === "tersambung") this.#laporkanBilaLama();
   }

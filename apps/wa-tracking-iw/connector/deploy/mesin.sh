@@ -159,6 +159,7 @@ Environment=TZ=Asia/Jakarta
 Environment=FIREBASE_PROJECT=$PROYEK
 Environment=DATA_DIR=$DATA
 EnvironmentFile=-/etc/wa-tracking-iw/tambahan.env
+ExecStartPre=/bin/rm -f $DATA/siap.json
 ExecStart=$NODE/bin/node --max-old-space-size=600 --disable-warning=ExperimentalWarning src/index.mjs
 Restart=always
 RestartSec=15

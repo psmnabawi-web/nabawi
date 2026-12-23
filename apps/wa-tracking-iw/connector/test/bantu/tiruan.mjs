@@ -98,7 +98,8 @@ const jeda = () => tunggu(1);
 
 /**
  * Satu "HP toko". Kelakuannya meniru Baileys dengan autoConnect: false: tidak tertaut → QR, dipindai → ditutup kode 515 → menyambung sendiri → terbuka.
- * Seperti aslinya, minta kode sudah mengisi creds.me, sedangkan creds.account baru terisi setelah HP menyetujui.
+ * Seperti aslinya, minta kode sudah mengisi creds.me, sedangkan creds.account baru terisi setelah HP menyetujui,
+ * dan connect() baru selesai setelah terbuka, atau gagal bila diputus sebelum itu.
  * hp.sambungan dipasang sebagai pengganti sambungan asli.
  */
 export class HpTiruan {
@@ -113,6 +114,8 @@ export class HpTiruan {
       if (!existsSync(berkas)) simpan({});
       const ev = new EventEmitter();
       const kabar = (x) => ev.emit("connection.update", x);
+      let menunggu; // janji connect() yang belum selesai
+      const gagalkan = (e) => menunggu?.tidak(e);
       const sock = {
         ev,
         user: undefined,
@@ -120,9 +123,13 @@ export class HpTiruan {
         async connect() {
           kabar({ connection: "connecting" });
           await jeda();
-          if (hp.offline) return kabar({ connection: "close", lastDisconnect: { error: galat(408) } });
+          if (hp.offline) {
+            kabar({ connection: "close", lastDisconnect: { error: galat(408) } });
+            throw galat(408);
+          }
           if (creds().account) return buka();
           kabar({ qr: "QR-1" });
+          return new Promise((ya, tidak) => (menunggu = { ya, tidak }));
         },
         async requestPairingCode(n) {
           if (hp.tolakKode) throw new Error("not-authorized");
@@ -133,7 +140,11 @@ export class HpTiruan {
         async groupFetchAllParticipating() {
           return Object.fromEntries(hp.grup.map((g) => [g.id, g]));
         },
-        async disconnect() {},
+        async disconnect() {
+          if (sock.ditutup) return;
+          kabar({ connection: "close", lastDisconnect: { error: galat(428) } });
+          gagalkan(new Error("Disconnected"));
+        },
         async logout() {
           hp.keluar++;
           simpan({});
@@ -146,6 +157,7 @@ export class HpTiruan {
       function buka() {
         sock.user = { id: `${hp.nomor}:7@s.whatsapp.net`, lid: hp.lid ? `${hp.lid}:7@lid` : undefined, name: hp.nama };
         kabar({ connection: "open" });
+        menunggu?.ya();
       }
       hp.sock = sock;
       hp.pindai = async () => {
@@ -156,7 +168,10 @@ export class HpTiruan {
         await jeda();
         buka();
       };
-      hp.putus = (kode) => kabar({ connection: "close", lastDisconnect: { error: galat(kode) } });
+      hp.putus = (kode) => {
+        kabar({ connection: "close", lastDisconnect: { error: galat(kode) } });
+        if (!creds().account) gagalkan(galat(kode));
+      };
       hp.nyambungLagi = buka;
       hp.gantiQr = (qr) => kabar({ qr });
       return { sock, tertaut: () => sudahTertaut(creds()), tutup: () => {} };

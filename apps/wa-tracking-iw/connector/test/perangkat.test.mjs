@@ -77,8 +77,21 @@ for (const [cara, nomorKode, status] of [["QR", "", "tunggu-qr"], ["kode", TOKO,
     await sampai(() => x.akhir().status === status);
     x.hp.putus(408);
     await sampai(() => x.akhir().status === "belum");
+    await tunggu(20);
     assert.match(x.akhir().galat, /habis waktunya/);
+    assert.equal(x.status.filter((s) => s.status === "belum").length, 1, "dilaporkan sekali");
     assert.equal(x.p.adaTautan(), false);
+  });
+
+for (const [cara, nomorKode, status] of [["QR", "", "tunggu-qr"], ["kode", TOKO, "tunggu-kode"]])
+  test(`dibatalkan waktu menunggu ${cara}: kembali ke belum ditautkan, tanpa pesan galat`, async () => {
+    const x = siapkan();
+    await x.p.mulai({ tautBaru: true, nomorKode });
+    await sampai(() => x.akhir().status === status);
+    await x.p.lepas("belum");
+    await tunggu(20);
+    assert.deepEqual([x.akhir().status, x.akhir().galat, x.taut.at(-1), x.p.adaTautan()], ["belum", "", null, false]);
+    assert.equal(x.status.filter((s) => s.status === "belum").length, 1, "dilaporkan sekali");
   });
 
 test("server WhatsApp tidak menjawab sebelum QR tampil", async () => {
@@ -86,7 +99,9 @@ test("server WhatsApp tidak menjawab sebelum QR tampil", async () => {
   x.hp.offline = true;
   await x.p.mulai({ tautBaru: true });
   await sampai(() => x.akhir().status === "belum");
+  await tunggu(20);
   assert.match(x.akhir().galat, /tidak menjawab/);
+  assert.equal(x.status.filter((s) => s.status === "belum").length, 1, "dilaporkan sekali");
 });
 
 test("nomor yang sudah dipakai toko lain ditolak dan dilepas dari HP", async () => {

@@ -95,7 +95,9 @@ try {
   assert.equal((await bacaDok("wtPerangkat", "ARIFIN")).status, "tunggu-qr");
   await perintah("batal-taut", "ARIFIN");
   await sampai(async () => !(await bacaDok("wtTaut", "ARIFIN")), "QR dihapus");
-  assert.equal((await bacaDok("wtPerangkat", "ARIFIN")).status, "belum");
+  await tunggu(2000);
+  const { status, galat } = await bacaDok("wtPerangkat", "ARIFIN");
+  assert.deepEqual([status, galat], ["belum", ""], "membatalkan bukan kegagalan");
   assert.notEqual(cobaSudo("test", "-e", `${DATA}/sesi-ARIFIN.db`).status, 0);
   lulus("Server WhatsApp yang asli mengirim QR, lalu dibatalkan dan tidak meninggalkan apa pun");
   const memori = Number(sudo("ps", "-o", "rss=", "-p", String(pid())));
@@ -106,6 +108,7 @@ try {
   const lama = pid();
   sudo("systemctl", "kill", "-s", "KILL", LAYANAN);
   await sampai(() => pid() && pid() !== lama && siap(), "menyala lagi sendiri");
+  assert.ok((await bacaDok("wtPerangkat", "_penghubung")).at > Date.now() - 60e3);
   const m1 = (await bacaDok("wtPerangkat", "_penghubung")).mulai;
   const mulaiHenti = Date.now();
   sudo("systemctl", "stop", LAYANAN);
