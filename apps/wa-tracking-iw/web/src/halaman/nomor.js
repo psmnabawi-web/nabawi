@@ -103,9 +103,15 @@ export const nomor = {
       const kode = new Set(tokoKu().map((t) => t.kode));
       const cek = new Set(st.sesi.filter((s) => s.jenis === "cek" && kode.has(s.toko)).map((s) => s.nomor)).size;
       const n = (x) => angka(Object.keys(x || {}).length);
+      // Satu orang bisa tercatat dua kali: nomor aslinya dan alamat tersembunyi dari WhatsApp.
+      const orang = (x) => {
+        const semua = Object.keys(x || {});
+        const lid = semua.filter(nomorTersembunyi).length;
+        return angka(Math.max(lid, semua.length - lid));
+      };
       $("#n-angka", el).innerHTML = `<div><dt>Ditandai orang</dt><dd>${n(I.isi)}</dd><small>Dari daftar ini dan dari menu Leads</small></div>
-        <div><dt>Nomor WhatsApp toko</dt><dd>${n(I.tokoIw)}</dd><small>Otomatis, chat antar toko tidak dihitung leads</small></div>
-        <div><dt>Anggota grup internal</dt><dd>${n(I.grup)}</dd><small>Otomatis, dibaca dari grup WhatsApp di HP toko</small></div>
+        <div><dt>Nomor WhatsApp toko</dt><dd>${angka(new Set(Object.values(I.tokoIw || {})).size)}</dd><small>Otomatis, chat antar toko tidak dihitung leads</small></div>
+        <div><dt>Anggota grup internal</dt><dd>${orang(I.grup)}</dd><small>Otomatis, dibaca dari grup WhatsApp di HP toko</small></div>
         <div><dt>Perlu dicek, 7 hari terakhir</dt><dd>${angka(cek)}</dd><small>${cek ? `<button class="btn btn-teks" data-cek>Pilih customer atau internal</button>` : "Semua nomor sudah jelas"}</small></div>`;
     }
     const terpilih = () => {

@@ -1,0 +1,65 @@
+name: Penghubung WA Tracking IW
+
+# apps/wa-tracking-iw/connector: program yang membaca WhatsApp toko dan menulis ke database WA Tracking Inti Warna.
+# Diuji dulu di mesin Linux sekali pakai, sampai server WhatsApp yang asli mengirim QR.
+#
+# Log di repo publik bisa dibaca siapa saja: QR, nomor telepon, dan token tidak pernah dicetak. Uji hanya memakai data karangan.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/wa-tracking-iw", "claude/adoring-dijkstra-78ese7", "main"]
+    paths:
+      - "apps/wa-tracking-iw/connector/**"
+      - "apps/wa-tracking-iw/shared/**"
+      - "apps/wa-tracking-iw/test/uji-mesin.mjs"
+      - "apps/wa-tracking-iw/test/bantu/**"
+      - ".github/workflows/deploy-wa-penghubung-iw.yml"
+
+concurrency:
+  group: deploy-wa-penghubung-iw
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FIREBASE_TOOLS: "16.0.1"
+  FIREBASE_CLI_DISABLE_UPDATE_CHECK: "1"
+
+defaults:
+  run:
+    working-directory: apps/wa-tracking-iw
+
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Uji penghubung dengan WhatsApp tiruan
+        run: |
+          npm ci --prefix connector --ignore-scripts --no-audit --no-fund
+          npm test --prefix connector
+
+  mesin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Pasang di mesin Linux sungguhan, lalu minta QR ke server WhatsApp yang asli
+        env:
+          MESIN_SEKALI_PAKAI: "ya"
+        run: npx -y "firebase-tools@$FIREBASE_TOOLS" emulators:exec --only auth,firestore --project demo-wa-iw "node test/uji-mesin.mjs"

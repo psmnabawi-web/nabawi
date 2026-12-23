@@ -1,0 +1,213 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BukuKontak } from "../src/kontak.mjs";
+import { Perangkat } from "../src/perangkat.mjs";
+import { HpTiruan, diam, sampai, tunggu, waPesan } from "./bantu/tiruan.mjs";
+
+const TOKO = "628110000001";
+const A = "6281234567801";
+const HARI = 86400e3;
+function siapkan(opsi = {}, { folder = mkdtempSync(join(tmpdir(), "wt-")), tolak = "" } = {}) {
+  const hp = opsi instanceof HpTiruan ? opsi : new HpTiruan({ nomor: TOKO, ...opsi });
+  const x = { hp, folder, status: [], taut: [], pesan: [], lama: [], grup: [] };
+  x.p = new Perangkat("ARIFIN", {
+    folder, catat: diam, buku: new BukuKontak({ catat: diam }), sambungan: hp.sambungan,
+    waktu: { tenang: 40, riwayat: 15, maksRiwayat: 60, grup: 10, kode: 1 },
+    saatPesan: async (d) => void x.pesan.push(...d), saatLama: async (n) => void x.lama.push(...n), saatStatus: (s) => x.status.push(s), saatTaut: (t) => x.taut.push(t),
+    saatNomor: () => tolak, saatGrup: (g) => (x.grup = g),
+  });
+  x.akhir = () => x.status.at(-1);
+  return x;
+}
+async function tertaut(opsi, lain) {
+  const x = siapkan(opsi, lain);
+  await x.p.mulai({ tautBaru: true });
+  await sampai(() => x.akhir()?.status === "tunggu-qr", "QR tampil");
+  await x.hp.pindai();
+  await sampai(() => x.akhir().status === "tersambung", "tersambung");
+  return x;
+}
+
+test("tautkan lewat QR: QR tampil, dipindai, lalu tersambung dengan nomor toko", async () => {
+  const x = await tertaut();
+  assert.deepEqual(x.status.map((s) => s.status), ["menyambung", "tunggu-qr", "menyambung", "tersambung"]);
+  assert.deepEqual(x.taut.filter(Boolean), [{ qr: "QR-1" }]);
+  assert.equal(x.taut.at(-1), null, "QR dihapus setelah dipakai");
+  assert.deepEqual([x.akhir().nomor, x.akhir().nama, x.akhir().galat], [TOKO, "IW Uji", ""]);
+  await x.p.berhenti();
+});
+
+test("QR yang berganti dikirim ulang tanpa mengubah status", async () => {
+  const x = siapkan();
+  await x.p.mulai({ tautBaru: true });
+  await sampai(() => x.taut.length === 1);
+  x.hp.gantiQr("QR-2");
+  await tunggu(5);
+  assert.deepEqual(x.taut, [{ qr: "QR-1" }, { qr: "QR-2" }]);
+  assert.equal(x.status.filter((s) => s.status === "tunggu-qr").length, 1);
+  await x.p.berhenti();
+});
+
+test("tautkan lewat kode: kodenya untuk nomor yang diketik", async () => {
+  const x = siapkan();
+  await x.p.mulai({ tautBaru: true, nomorKode: TOKO });
+  await sampai(() => x.akhir().status === "tunggu-kode");
+  assert.deepEqual([x.hp.kodeUntuk, x.taut.at(-1)], [TOKO, { kode: "ABCD2345" }]);
+  await x.hp.pindai();
+  await sampai(() => x.akhir().status === "tersambung");
+  await x.p.berhenti();
+});
+
+test("kode ditolak WhatsApp: pesannya jelas dan tautannya dibuang", async () => {
+  const x = siapkan();
+  x.hp.tolakKode = true;
+  await x.p.mulai({ tautBaru: true, nomorKode: TOKO });
+  await sampai(() => x.akhir().status === "belum");
+  assert.match(x.akhir().galat, /menolak membuat kode/);
+  assert.equal(x.p.adaTautan(), false);
+});
+
+for (const [cara, nomorKode, status] of [["QR", "", "tunggu-qr"], ["kode", TOKO, "tunggu-kode"]])
+  test(`${cara} habis waktunya sebelum dipakai`, async () => {
+    const x = siapkan();
+    await x.p.mulai({ tautBaru: true, nomorKode });
+    await sampai(() => x.akhir().status === status);
+    x.hp.putus(408);
+    await sampai(() => x.akhir().status === "belum");
+    assert.match(x.akhir().galat, /habis waktunya/);
+    assert.equal(x.p.adaTautan(), false);
+  });
+
+test("server WhatsApp tidak menjawab sebelum QR tampil", async () => {
+  const x = siapkan();
+  x.hp.offline = true;
+  await x.p.mulai({ tautBaru: true });
+  await sampai(() => x.akhir().status === "belum");
+  assert.match(x.akhir().galat, /tidak menjawab/);
+});
+
+test("nomor yang sudah dipakai toko lain ditolak dan dilepas dari HP", async () => {
+  const x = siapkan({}, { tolak: "Nomor ini sudah dipakai Tunas Jaya." });
+  await x.p.mulai({ tautBaru: true });
+  await sampai(() => x.akhir()?.status === "tunggu-qr");
+  await x.hp.pindai();
+  await sampai(() => x.akhir().status === "belum");
+  assert.deepEqual([x.akhir().galat, x.hp.keluar, x.p.adaTautan()], ["Nomor ini sudah dipakai Tunas Jaya.", 1, false]);
+});
+
+test("putus sebentar tidak dilaporkan, putus lama dilaporkan, tersambung lagi dilaporkan", async () => {
+  const x = await tertaut();
+  const n = x.status.length;
+  x.hp.putus(428);
+  await tunggu(5);
+  x.hp.nyambungLagi();
+  await tunggu(70);
+  assert.deepEqual(x.status.slice(n).map((s) => s.status), ["tersambung"], "tidak pernah tampil terputus");
+  x.hp.putus(428);
+  await tunggu(20);
+  x.hp.putus(428);
+  await sampai(() => x.akhir().status === "menyambung-ulang", "putus lama tampil");
+  x.hp.nyambungLagi();
+  await sampai(() => x.akhir().status === "tersambung");
+  await x.p.berhenti();
+});
+
+test("dikeluarkan dari HP: tautan dibuang dan diminta menautkan lagi", async () => {
+  const x = await tertaut();
+  x.hp.putus(401);
+  await sampai(() => x.akhir().status === "dikeluarkan");
+  assert.match(x.akhir().galat, /Tautkan lagi/);
+  assert.equal(existsSync(join(x.folder, "sesi-ARIFIN.db")), false);
+});
+
+test("sambungan diambil alih program lain: berhenti, tidak berebut", async () => {
+  const x = await tertaut();
+  x.hp.putus(440);
+  await sampai(() => x.akhir().status === "kendala");
+  assert.equal(x.p.sock, null);
+  assert.equal(x.p.adaTautan(), true, "tautannya masih ada, cukup Sambung ulang");
+});
+
+test("penghubung dinyalakan ulang: menyambung sendiri tanpa QR", async () => {
+  const x = await tertaut();
+  await x.p.berhenti();
+  const y = siapkan(x.hp, { folder: x.folder });
+  await y.p.mulai();
+  await sampai(() => y.akhir()?.status === "tersambung");
+  assert.deepEqual([y.status.length, y.taut.filter(Boolean).length], [1, 0]);
+  await y.p.berhenti();
+});
+
+for (const [cara, nomorKode, status] of [["QR", "", "tunggu-qr"], ["kode", TOKO, "tunggu-kode"]])
+  test(`mati di tengah menautkan lewat ${cara}: tidak menautkan sendiri dengan data yang belum disetujui HP`, async () => {
+    const x = siapkan();
+    await x.p.mulai({ tautBaru: true, nomorKode });
+    await sampai(() => x.akhir().status === status);
+    await x.p.berhenti();
+    const y = siapkan(x.hp, { folder: x.folder });
+    await y.p.mulai();
+    assert.deepEqual([y.akhir().status, y.taut.filter(Boolean).length, y.p.adaTautan()], ["belum", 0, false]);
+  });
+
+test("riwayat: yang masih dalam masa baca diproses, yang lebih lama hanya menandai nomor lama", async () => {
+  const x = await tertaut();
+  const kini = Date.now();
+  x.hp.riwayat([waPesan(A, "ada cat?", kini - 2 * HARI), waPesan("6281234567802", "halo", kini - 60 * HARI)], [{ id: `${A}@s.whatsapp.net`, name: "Pak Budi Proyek" }]);
+  x.hp.riwayat([waPesan(A, "berapa?", kini - 2 * HARI + 60e3)]);
+  await sampai(() => x.pesan.length === 2, "riwayat diproses");
+  assert.deepEqual(x.lama, ["6281234567802"]);
+  assert.equal(x.p.buku.nama(A).nama, "Pak Budi Proyek");
+  assert.equal(x.p.buku.pernahChat(A), true);
+  await x.p.berhenti();
+});
+
+test("riwayat yang belum sempat diproses tidak hilang saat penghubung dimatikan", async () => {
+  const x = await tertaut();
+  x.p.waktu.riwayat = 5000;
+  x.p.waktu.maksRiwayat = 5000;
+  x.hp.riwayat([waPesan(A, "ada cat?", Date.now() - HARI)]);
+  await tunggu(5);
+  assert.equal(x.pesan.length, 0);
+  await x.p.berhenti();
+  assert.equal(x.pesan.length, 1);
+});
+
+test("chat baru dari nomor tersembunyi dicatat dengan nomor aslinya", async () => {
+  const x = await tertaut({ lidKeNomor: { "123456789012345@lid": `${A}@s.whatsapp.net` } });
+  x.hp.terima(waPesan("123456789012345@lid", "halo", Date.now(), { nama: "Budi" }), waPesan("120363041234567890@g.us", "grup", Date.now()));
+  await sampai(() => x.pesan.length === 1);
+  assert.deepEqual([x.pesan[0].nomor, x.pesan[0].lid, x.p.buku.nama(A).namaWa], [A, "lid123456789012345", "Budi"]);
+  await x.p.berhenti();
+});
+
+test("daftar anggota grup dibaca, nomor tersembunyi dicarikan nomornya", async () => {
+  const x = await tertaut({
+    lidKeNomor: { "222222222222222@lid": "628120000002@s.whatsapp.net" },
+    grup: [{ id: "1@g.us", subject: "SCM IW", participants: [{ id: "111111111111111@lid", phoneNumber: "628120000001@s.whatsapp.net" }, { id: "222222222222222@lid" }, { id: "628110000001:3@s.whatsapp.net" }] }],
+  });
+  await sampai(() => x.grup.length === 1, "grup dibaca");
+  assert.deepEqual(x.grup[0], { id: "1@g.us", nama: "SCM IW", anggota: [["lid111111111111111", "628120000001"], ["lid222222222222222", "628120000002"], ["628110000001"]] });
+  await x.p.berhenti();
+});
+
+test("putuskan dari aplikasi: keluar dari HP, tautan dan buku kontak dihapus", async () => {
+  const x = await tertaut();
+  x.p.buku.catatNama(A, { disimpan: "Pak Budi" });
+  await x.p.putuskan();
+  assert.deepEqual([x.hp.keluar, x.p.adaTautan(), x.p.buku.nama(A).nama], [1, false, ""]);
+  assert.deepEqual(x.akhir(), { status: "belum", galat: "", nomor: "", nama: "" });
+  assert.equal(x.status.some((s) => s.status === "dikeluarkan"), false, "diputus sendiri, bukan dikeluarkan");
+});
+
+test("menautkan lagi membuang tautan lama", async () => {
+  const x = await tertaut();
+  x.hp.putus(440);
+  await sampai(() => x.akhir().status === "kendala");
+  await x.p.mulai({ tautBaru: true });
+  await sampai(() => x.akhir().status === "tunggu-qr");
+  await x.p.lepas("belum");
+  assert.equal(x.akhir().status, "belum");
+});

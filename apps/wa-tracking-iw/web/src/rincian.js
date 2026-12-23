@@ -117,13 +117,12 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
   }
 
   /* ---------- isi chat ---------- */
-  let jumlah = 0;
+  const jumlahPesan = (x) => (x.nMasuk || 0) + (x.nKeluar || 0);
   async function chat() {
     const kotak = $("#r-chat .chat", d.isi);
     try {
       const pesan = await st.data.ambilChat(s);
       if (!document.contains(kotak)) return;
-      jumlah = (s.nMasuk || 0) + (s.nKeluar || 0);
       if (!pesan.length) {
         kotak.innerHTML = `<span class="hari">Isi chat sudah dihapus otomatis setelah ${angka(st.setelan.retensiHari)} hari. Angkanya tetap tersimpan.</span>`;
         return;
@@ -311,7 +310,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
     }
     if (apa !== "sesi") return;
     const baru = st.sesi.find((x) => x.id === s.id);
-    if (baru && (baru.nMasuk || 0) + (baru.nKeluar || 0) !== jumlah && jumlah) {
+    if (baru && jumlahPesan(baru) !== jumlahPesan(s)) {
       s = { ...s, ...baru };
       fakta();
       chat();

@@ -1,0 +1,19 @@
+{
+  "name": "wa-tracking-iw-penghubung",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Penghubung WhatsApp (hanya baca) untuk WA Tracking Inti Warna",
+  "type": "module",
+  "main": "src/index.mjs",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "baileys": "7.2.4",
+    "firebase-admin": "14.7.0",
+    "pino": "10.4.0"
+  },
+  "engines": { "node": ">=22.13" },
+  "license": "UNLICENSED"
+}

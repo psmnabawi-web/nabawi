@@ -1,0 +1,352 @@
+// Satu sambungan WhatsApp (perangkat tertaut) untuk satu toko. HANYA MEMBACA: tidak pernah mengirim pesan, tidak menandai dibaca
+// (tidak ada centang biru), dan tidak tampil online, supaya notifikasi di HP toko tetap muncul seperti biasa.
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { DisconnectReason, delay, fetchLatestBaileysVersion, jidNormalizedUser, makeWASocket, useSqliteAuthState } from "baileys";
+import { bacaPesan, jidDiabaikan, kunciJid } from "./pesan.mjs";
+
+const HARI = 24 * 3600e3;
+const PERAMBAN = ["WA Tracking IW", "Chrome", "120.0.0"]; // nama yang tampil di menu Perangkat tertaut di HP toko
+const TENANG = 60e3; // putus sebentar tidak perlu dilaporkan, WhatsApp memang sering menyambung ulang
+const JEDA_RIWAYAT = 12e3;
+const MAKS_RIWAYAT = 90e3;
+const GRUP_ULANG = 12 * 3600e3;
+const TIDAK_MENJAWAB = "Server WhatsApp tidak menjawab. Coba tautkan lagi beberapa menit lagi.";
+
+let versi = { pada: 0, isi: null };
+/** Versi WhatsApp Web yang sedang berlaku. Diambil paling sering sekali per 6 jam untuk semua toko. */
+function versiWa() {
+  if (!versi.isi || Date.now() - versi.pada > 6 * 3600e3) versi = { pada: Date.now(), isi: fetchLatestBaileysVersion().then((x) => x.version, () => undefined) };
+  return versi.isi;
+}
+/** Tautan sah setelah HP toko menyetujuinya. Selama kode 8 huruf belum dipakai, nomornya (creds.me) sudah terisi tetapi creds.account masih kosong. */
+export const sudahTertaut = (creds) => !!(creds?.me?.id && creds.account);
+/** Sambungan WhatsApp yang sebenarnya. Uji memakai tiruannya. */
+export async function sambunganAsli({ berkas, catat }) {
+  const { state, saveCreds, close } = await useSqliteAuthState({ dbPath: berkas });
+  const version = await versiWa();
+  const sock = makeWASocket({
+    auth: state,
+    ...(version ? { version } : {}),
+    logger: catat.child({ bagian: "baileys" }, { level: "error" }),
+    browser: PERAMBAN,
+    autoConnect: false,
+    markOnlineOnConnect: false,
+    syncFullHistory: false,
+    generateHighQualityLinkPreview: false,
+    shouldIgnoreJid: jidDiabaikan,
+    getMessage: async () => undefined,
+  });
+  sock.ev.on("creds.update", saveCreds);
+  return { sock, tertaut: () => sudahTertaut(state.creds), tutup: close };
+}
+
+export class Perangkat {
+  /**
+   * saatPesan(daftar), saatLama(kumpulan nomor)   chat baru dan riwayat
+   * saatStatus({ status, galat, … })              ditulis ke wtPerangkat
+   * saatTaut({ qr } | { kode } | null)            ditulis ke wtTaut, hanya bisa dibuka admin dan kepala toko itu
+   * saatNomor({ nomor, lid, nama }) → pesan galat bila nomornya tidak boleh dipakai, saatGrup(daftar)
+   */
+  constructor(kode, { folder, catat, buku, saatPesan, saatLama, saatStatus, saatTaut, saatNomor, saatGrup, sambungan = sambunganAsli, waktu = {} }) {
+    Object.assign(this, { kode, buku, saatPesan, saatLama, saatStatus, saatTaut, saatNomor, saatGrup, sambungan });
+    this.berkas = join(folder, `sesi-${kode}.db`);
+    this.catat = catat.child({ toko: kode });
+    this.waktu = { tenang: TENANG, riwayat: JEDA_RIWAYAT, maksRiwayat: MAKS_RIWAYAT, grup: 20e3, kode: 1500, ...waktu };
+    this.status = "belum"; // yang dilaporkan ke aplikasi
+    this.hidup = false; // sambungannya sedang terbuka
+    this.sendiri = []; // nomor toko ini, termasuk alamat tersembunyinya
+    this.urut = 0; // naik setiap kali mulai atau berhenti: kabar dari sambungan lama diabaikan
+    this.jam = {};
+    this.berjalan = new Set(); // chat yang sedang diproses, ditunggu sebelum benar-benar berhenti
+    this.riwayat = { isi: [], lama: new Set(), sejak: 0 };
+  }
+
+  adaTautan() {
+    return existsSync(this.berkas);
+  }
+  sedangTaut() {
+    return !!this.sock && ["tunggu-qr", "tunggu-kode", "menyambung"].includes(this.status);
+  }
+  #lapor(status, isi = {}) {
+    clearTimeout(this.jam.putus);
+    this.jagaPutus = false;
+    this.status = status;
+    this.saatStatus({ status, galat: "", ...isi });
+  }
+  #tunda(nama, ms, kerja) {
+    clearTimeout(this.jam[nama]);
+    this.jam[nama] = setTimeout(() => Promise.resolve().then(kerja).catch((e) => this.catat.error({ err: e.message }, `gagal: ${nama}`)), ms);
+    this.jam[nama].unref?.();
+  }
+
+  /**
+   * Mulai sambungan. Tidak menunggu sampai tersambung, karena QR bisa menunggu beberapa menit. Hasilnya dilaporkan lewat saatStatus.
+   * nomorKode diisi bila tautannya memakai kode 8 huruf, bukan QR.
+   * tautBaru = buang tautan lama dan mulai dari awal. Tanpa itu hanya melanjutkan tautan yang sudah ada, tidak pernah membuat QR sendiri.
+   */
+  async mulai({ tautBaru = false, nomorKode = "", riwayatHari = 30 } = {}) {
+    await this.berhenti();
+    if (tautBaru) this.#hapusBerkas();
+    else if (!this.adaTautan()) return;
+    const urut = ++this.urut;
+    const s = await this.sambungan({ berkas: this.berkas, catat: this.catat, kode: this.kode });
+    if (urut !== this.urut) return void s.tutup?.();
+    this.sock = s.sock;
+    this.tutupAuth = s.tutup;
+    // Penghubung mati di tengah menautkan: sisanya dibuang, orangnya menautkan lagi.
+    if (!tautBaru && !s.tertaut()) return this.lepas("belum");
+    this.batasRiwayat = Date.now() - Math.max(0, riwayatHari) * HARI;
+    const baru = !s.tertaut();
+    this.pernahQr = false;
+    let kodeDiminta = false;
+    const { sock } = s;
+    this.menutup = false;
+    const jalankan = (kerja, x) => Promise.resolve().then(() => kerja(x)).catch((e) => this.catat.error({ err: e.message }, "kabar WhatsApp gagal diproses"));
+    /** Kabar yang berisi chat atau kontak. Tetap diterima sampai sambungannya benar-benar ditutup. */
+    const isi = (kerja) => (x) => {
+      if (urut !== this.urut) return;
+      const p = jalankan(kerja, x);
+      this.berjalan.add(p);
+      p.finally(() => this.berjalan.delete(p));
+    };
+
+    sock.ev.on("connection.update", (kabar) => void (urut === this.urut && !this.menutup && jalankan(async ({ connection, lastDisconnect, qr }) => {
+      if (qr) {
+        this.pernahQr = true;
+        if (!nomorKode) {
+          this.saatTaut({ qr });
+          if (this.status !== "tunggu-qr") this.#lapor("tunggu-qr");
+        } else if (!kodeDiminta) {
+          kodeDiminta = true;
+          try {
+            await delay(this.waktu.kode);
+            const kode = await sock.requestPairingCode(nomorKode);
+            if (urut !== this.urut) return;
+            this.saatTaut({ kode });
+            this.#lapor("tunggu-kode");
+          } catch (e) {
+            if (urut !== this.urut) return;
+            this.catat.warn({ err: e.message }, "kode tautan ditolak WhatsApp");
+            await this.lepas("belum", "WhatsApp menolak membuat kode untuk nomor ini. Periksa nomornya, atau pakai cara Scan QR.");
+          }
+        }
+      }
+      if (connection === "open") return this.#terbuka(sock, urut);
+      if (connection === "close") return this.#tertutup(lastDisconnect?.error, s.tertaut());
+    }, kabar)));
+
+    sock.ev.on("messages.upsert", isi(({ messages = [], type }) => {
+      if (type === "notify" || type === "append") return this.#terimaPesan(messages);
+    }));
+    sock.ev.on("messaging-history.set", isi(({ messages = [], contacts = [] }) => {
+      this.#catatKontak(contacts);
+      return this.#terimaRiwayat(messages);
+    }));
+    sock.ev.on("contacts.upsert", isi((x) => this.#catatKontak(x)));
+    sock.ev.on("contacts.update", isi((x) => this.#catatKontak(x)));
+
+    if (baru) this.#lapor("menyambung");
+    else this.#laporkanBilaLama();
+    Promise.resolve(sock.connect()).catch((e) => {
+      if (urut !== this.urut) return;
+      this.catat.warn({ err: e?.message }, "sambungan berhenti");
+      if (!s.tertaut()) return this.lepas("belum", TIDAK_MENJAWAB);
+    });
+  }
+  /** Putus sebentar tidak dilaporkan. Lewat satu menit baru tampil di aplikasi. */
+  #laporkanBilaLama() {
+    if (this.jagaPutus) return; // percobaan sambung ulang berikutnya tidak memulai hitungan satu menit dari awal
+    this.jagaPutus = true;
+    this.#tunda("putus", this.waktu.tenang, () => {
+      this.jagaPutus = false;
+      if (this.sock && !this.hidup) this.#lapor("menyambung-ulang", { galat: "Sambungan ke WhatsApp terputus. Periksa HP toko masih online." });
+    });
+  }
+
+  async #terbuka(sock, urut) {
+    const saya = sock.user || {};
+    const nomor = kunciJid(jidNormalizedUser(saya.id || ""));
+    const lid = saya.lid ? kunciJid(jidNormalizedUser(saya.lid)) : "";
+    this.sendiri = [nomor, lid].filter(Boolean);
+    this.saatTaut(null);
+    const tolak = this.saatNomor({ nomor, lid, nama: saya.name || saya.verifiedName || "" });
+    if (tolak) {
+      this.catat.warn("nomor ini sudah dipakai toko lain, tautannya dilepas");
+      return this.putuskan("belum", tolak);
+    }
+    this.catat.info("tersambung");
+    this.hidup = true;
+    this.#lapor("tersambung", { nomor, nama: String(saya.name || saya.verifiedName || "").slice(0, 60) });
+    this.#jadwalGrup(this.waktu.grup, urut);
+  }
+
+  async #tertutup(galat, tertaut) {
+    const kode = galat?.output?.statusCode;
+    this.hidup = false;
+    this.catat.info({ kode, tertaut }, "sambungan tertutup");
+    // Selalu terjadi setelah QR atau kode dipindai: WhatsApp minta disambung ulang, dan Baileys melakukannya sendiri.
+    if (kode === DisconnectReason.restartRequired) {
+      this.saatTaut(null);
+      if (this.status !== "tersambung") this.#lapor("menyambung");
+      return;
+    }
+    if ([DisconnectReason.loggedOut, DisconnectReason.forbidden, DisconnectReason.multideviceMismatch].includes(kode))
+      return this.lepas("dikeluarkan", "Tautan dilepas dari HP toko atau oleh WhatsApp. Tautkan lagi untuk mulai mencatat chat.");
+    if (kode === DisconnectReason.connectionReplaced) {
+      await this.berhenti();
+      return this.#lapor("kendala", { galat: "Sambungan ini diambil alih program lain. Tekan Sambung ulang." });
+    }
+    if (!tertaut) return this.lepas("belum", this.pernahQr ? "QR atau kode sudah habis waktunya sebelum dipakai. Tautkan lagi." : TIDAK_MENJAWAB);
+    // Sudah tertaut: Baileys menyambung ulang sendiri.
+    if (this.status === "tersambung") this.#laporkanBilaLama();
+  }
+
+  /* ---------- pesan ---------- */
+  #pilihan(sock = this.sock) {
+    return { sendiri: this.sendiri, cariNomor: (lid) => sock?.signalRepository?.lidMapping?.getPNForLID?.(lid) ?? null };
+  }
+  async #baca(mentah) {
+    const pilihan = this.#pilihan();
+    const hasil = [];
+    for (const m of mentah) {
+      try {
+        const x = await bacaPesan(m, pilihan);
+        if (!x) continue;
+        if (x.lid && x.lid !== x.nomor) this.buku.pindah(x.lid, x.nomor);
+        if (x.namaWa) this.buku.catatNama(x.nomor, { wa: x.namaWa });
+        hasil.push(x);
+      } catch (e) {
+        this.catat.warn({ err: e.message }, "satu pesan tidak terbaca, dilewati");
+      }
+    }
+    return hasil;
+  }
+  async #serahkan(daftar) {
+    if (!daftar.length) return;
+    await this.saatPesan(daftar);
+    for (const n of new Set(daftar.map((x) => x.nomor))) this.buku.tandaiPernahChat(n);
+  }
+  async #terimaPesan(mentah) {
+    await this.#serahkan(await this.#baca(mentah));
+  }
+  /** Riwayat dari HP datang bertahap. Dikumpulkan sebentar, lalu diproses per rombongan supaya tidak hilang bila mesin mati di tengah jalan. */
+  async #terimaRiwayat(mentah) {
+    const r = this.riwayat;
+    const hasil = await this.#baca(mentah);
+    for (const x of hasil) {
+      if (x.pesan.at >= this.batasRiwayat) r.isi.push(x);
+      else r.lama.add(x.nomor);
+    }
+    if (!r.isi.length && !r.lama.size) return;
+    r.sejak ||= Date.now();
+    const sisa = Math.max(0, r.sejak + this.waktu.maksRiwayat - Date.now());
+    this.#tunda("riwayat", Math.min(this.waktu.riwayat, sisa), () => this.#prosesRiwayat());
+  }
+  async #prosesRiwayat() {
+    const { isi, lama } = this.riwayat;
+    this.riwayat = { isi: [], lama: new Set(), sejak: 0 };
+    if (lama.size) await this.saatLama(lama);
+    await this.#serahkan(isi);
+    this.catat.info({ pesan: isi.length }, "riwayat chat diproses");
+  }
+
+  /* ---------- kontak dan grup ---------- */
+  #catatKontak(daftar) {
+    for (const c of daftar || []) {
+      if (!c?.id || jidDiabaikan(c.id)) continue;
+      const kunci = new Set([c.id, c.phoneNumber, c.lid].filter(Boolean).map((j) => kunciJid(jidNormalizedUser(j))).filter(Boolean));
+      for (const k of kunci) this.buku.catatNama(k, { disimpan: c.name, wa: c.notify || c.verifiedName });
+    }
+  }
+  #jadwalGrup(ms, urut) {
+    this.#tunda("grup", ms, async () => {
+      if (urut !== this.urut || !this.sock) return;
+      try {
+        await this.ambilGrup();
+        this.#jadwalGrup(GRUP_ULANG, urut);
+      } catch (e) {
+        this.catat.warn({ err: e.message }, "daftar grup belum terbaca, dicoba lagi 10 menit lagi");
+        this.#jadwalGrup(10 * 60e3, urut);
+      }
+    });
+  }
+  /** Hanya nama grup dan anggotanya. Isi chat grup tidak pernah dibaca. */
+  async ambilGrup() {
+    const { sock } = this;
+    const semua = Object.values(await sock.groupFetchAllParticipating());
+    const daftar = [];
+    for (const g of semua) {
+      const anggota = [];
+      const tanpaNomor = [];
+      for (const p of g.participants || []) {
+        const kunci = [p.id, p.phoneNumber, p.lid].filter(Boolean).map((j) => kunciJid(jidNormalizedUser(j))).filter(Boolean);
+        if (!kunci.length) continue;
+        const orang = [...new Set(kunci)];
+        anggota.push(orang);
+        if (orang.every((k) => k.startsWith("lid"))) tanpaNomor.push([orang, p.id]);
+      }
+      const peta = tanpaNomor.length ? await Promise.resolve(sock.signalRepository?.lidMapping?.getPNsForLIDs?.(tanpaNomor.map(([, id]) => id))).catch(() => null) : null;
+      for (const { lid, pn } of peta || []) {
+        const kena = tanpaNomor.find(([orang]) => orang.includes(kunciJid(jidNormalizedUser(lid))));
+        const nomor = kunciJid(jidNormalizedUser(pn));
+        if (kena && nomor) kena[0].push(nomor);
+      }
+      daftar.push({ id: g.id, nama: g.subject || "", anggota });
+    }
+    this.saatGrup(daftar);
+    this.catat.info({ grup: daftar.length }, "daftar grup dibaca");
+    return daftar.length;
+  }
+
+  /* ---------- berhenti ---------- */
+  async berhenti() {
+    const { sock, tutupAuth } = this;
+    this.menutup = true;
+    if (sock) {
+      // Chat yang sudah diterima tetapi belum diserahkan Baileys keluar dulu, lalu ditunggu sampai selesai dicatat.
+      await Promise.race([Promise.resolve(sock.disconnect?.()), delay(5000)]).catch(() => {});
+      await Promise.race([Promise.allSettled([...this.berjalan]), delay(10e3)]);
+    }
+    this.urut++;
+    if (this.riwayat.isi.length || this.riwayat.lama.size) await this.#prosesRiwayat().catch((e) => this.catat.error({ err: e.message }, "riwayat"));
+    for (const j of Object.values(this.jam)) clearTimeout(j);
+    this.jagaPutus = false;
+    this.sock = null;
+    this.tutupAuth = null;
+    this.hidup = false;
+    if (sock) {
+      try {
+        sock.ev.removeAllListeners?.();
+        await Promise.race([Promise.resolve(sock.end?.(undefined)), delay(5000)]);
+      } catch {
+        /* sudah tertutup */
+      }
+    }
+    try {
+      tutupAuth?.();
+    } catch {
+      /* sudah tertutup */
+    }
+    this.buku.simpan();
+  }
+  #hapusBerkas() {
+    for (const f of [this.berkas, `${this.berkas}-wal`, `${this.berkas}-shm`]) rmSync(f, { force: true });
+  }
+  /** Buang tautan di mesin ini. Dipakai bila tautannya sudah tidak berlaku atau dibatalkan. */
+  async lepas(status = "belum", galat = "") {
+    await this.berhenti();
+    this.#hapusBerkas();
+    this.sendiri = [];
+    this.saatTaut(null);
+    this.#lapor(status, { galat, ...(status === "belum" ? { nomor: "", nama: "" } : {}) });
+  }
+  /** Keluar dari WhatsApp toko: hilang juga dari menu Perangkat tertaut di HP. */
+  async putuskan(status = "belum", galat = "") {
+    const { sock } = this;
+    this.menutup = true; // kabar "keluar" dari WhatsApp tidak perlu diproses lagi
+    if (sock) await Promise.race([Promise.resolve(sock.logout?.()), delay(5000)]).catch((e) => this.catat.warn({ err: e.message }, "keluar dari WhatsApp"));
+    await this.lepas(status, galat);
+    this.buku.hapus();
+  }
+}

@@ -1,0 +1,202 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { SETELAN_AWAL, TOKO_AWAL } from "../../shared/defaults.mjs";
+import { dariWib, kenaliSesi } from "../../shared/engine.mjs";
+import { Alur } from "../src/alur.mjs";
+import { GudangTiruan, diam } from "./bantu/tiruan.mjs";
+
+const NOMOR = "6281234567801";
+const T = (hhmm, tgl = "2026-12-22") => dariWib(tgl, hhmm);
+let urut = 0;
+const p = (arah, at, teks, { nomor = NOMOR, id = `p${++urut}`, lid = "" } = {}) => ({ nomor, lid, namaWa: "", pesan: { id, arah, tipe: "teks", teks, at } });
+function siapkan({ gudang = new GudangTiruan(), kini = T("16:00"), nama = {}, setelan = SETELAN_AWAL, lama = new Set() } = {}) {
+  const banyak = [];
+  const jam = { kini };
+  const alur = new Alur({
+    gudang, catat: diam, setelan: () => setelan, toko: (k) => TOKO_AWAL.find((t) => t.kode === k), kru: () => ["Dewi"],
+    nama: (k, n) => nama[n] || { nama: "", namaWa: "" }, pernahChat: (k, n) => lama.has(n), saatNomor: (n, j) => banyak.push([n, j]), jam: () => jam.kini,
+  });
+  return { gudang, alur, banyak, nama, lama, jam };
+}
+const sesi = (g) => [...g.sesi.entries()].map(([id, x]) => ({ id, ...x })).sort((a, b) => a.mulai - b.mulai);
+
+test("chat pertama jadi satu sesi, balasannya masuk sesi yang sama", async () => {
+  const { alur, gudang, banyak } = siapkan();
+  await alur.muat();
+  await alur.terima("ARIFIN", [p("masuk", T("09:00"), "ada cat jotun putih?")]);
+  await alur.terima("ARIFIN", [p("keluar", T("09:03"), "Ada Pak -Dewi")]);
+  const [s, ...lain] = sesi(gudang);
+  assert.equal(lain.length, 0);
+  assert.equal(s.id, `ARIFIN_${NOMOR}_${T("09:00")}`);
+  assert.deepEqual([s.toko, s.kontak, s.nomor, s.tanggal, s.respon, s.nMasuk, s.nKeluar, s.kontakBaru, s.kruAuto], ["ARIFIN", `ARIFIN_${NOMOR}`, NOMOR, "2026-12-22", 180, 1, 1, true, "Dewi"]);
+  assert.equal(gudang.isiChat.get(s.id).pesan.length, 2);
+  assert.equal(gudang.kontak.get(`ARIFIN_${NOMOR}`).sesi, 1);
+  assert.deepEqual(banyak, [[NOMOR, 1]]);
+  for (const f of ["hasil", "alasan", "nilai", "catatan", "kru", "review", "suhuManual", "jenis"]) assert.equal(f in s, false, `${f} milik orang, tidak ditulis penghubung`);
+});
+
+test("pesan yang sama datang dua kali hanya dihitung sekali", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  const a = p("masuk", T("09:00"), "halo");
+  await alur.terima("ARIFIN", [a, { ...a }]);
+  const n = gudang.tulisSesi;
+  await alur.terima("ARIFIN", [{ ...a }]);
+  assert.equal(gudang.isiChat.get(sesi(gudang)[0].id).pesan.length, 1);
+  assert.equal(gudang.tulisSesi, n, "pesan kembar tidak menulis apa pun");
+});
+
+test("jeda lebih dari 12 jam jadi sesi baru dan bukan nomor baru lagi", async () => {
+  const { alur, gudang } = siapkan({ kini: T("10:00", "2026-12-24") });
+  await alur.muat();
+  await alur.terima("ARIFIN", [p("masuk", T("09:00"), "halo"), p("masuk", T("09:30", "2026-12-23"), "jadi beli ya")]);
+  assert.deepEqual(sesi(gudang).map((s) => s.kontakBaru), [true, false]);
+  assert.equal(gudang.kontak.get(`ARIFIN_${NOMOR}`).sesi, 2);
+});
+
+test("riwayat lama yang menyusul memundurkan awal sesi, nomor sesinya tetap", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  await alur.terima("ARIFIN", [p("keluar", T("10:00"), "Ada Pak")]);
+  const id = sesi(gudang)[0].id;
+  await alur.terima("ARIFIN", [p("masuk", T("09:00"), "ada cat?")]);
+  const [s, ...lain] = sesi(gudang);
+  assert.equal(lain.length, 0);
+  assert.equal(s.id, id, "nomor sesi tidak berubah supaya tanda dari orang tidak lepas");
+  assert.deepEqual([s.mulai, s.awalMasuk, s.respon], [T("09:00"), true, 3600]);
+});
+
+test("tanda nomor baru pindah ke sesi paling awal bila riwayat lebih lama menyusul", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  await alur.terima("ARIFIN", [p("masuk", T("09:00"), "halo")]);
+  await alur.terima("ARIFIN", [p("masuk", T("09:00", "2026-12-15"), "tanya harga")]);
+  assert.deepEqual(sesi(gudang).map((s) => [s.tanggal, s.kontakBaru]), [["2026-12-15", true], ["2026-12-22", false]]);
+});
+
+test("nomor yang pernah chat sebelum riwayat dibaca bukan nomor baru", async () => {
+  const a = siapkan({ lama: new Set([NOMOR]) });
+  await a.alur.muat();
+  await a.alur.terima("ARIFIN", [p("masuk", T("09:00"), "halo")]);
+  assert.equal(sesi(a.gudang)[0].kontakBaru, false);
+  const b = siapkan();
+  await b.alur.muat();
+  await b.alur.terima("ARIFIN", [p("masuk", T("09:00"), "halo")]);
+  await b.alur.tandaiLama("ARIFIN", new Set([NOMOR]));
+  assert.equal(sesi(b.gudang)[0].kontakBaru, false, "diketahui belakangan juga diperbaiki");
+});
+
+test("penghubung dinyalakan ulang: sesi dilanjutkan, pesan yang dikirim ulang WhatsApp tidak menggandakan", async () => {
+  const a = siapkan();
+  await a.alur.muat();
+  const lama = [p("masuk", T("09:00"), "ada cat?"), p("keluar", T("09:02"), "Ada Pak")];
+  await a.alur.terima("ARIFIN", lama);
+  const b = siapkan({ gudang: a.gudang, kini: T("11:00") });
+  await b.alur.muat(T("09:05"));
+  await b.alur.terima("ARIFIN", [...lama, p("masuk", T("10:30"), "berapa 1 pail?")]);
+  assert.equal(a.gudang.sesi.size, 1);
+  const [s] = sesi(a.gudang);
+  assert.deepEqual([s.nMasuk, s.nKeluar, s.menunggu, s.kontakBaru], [2, 1, true, true]);
+});
+
+test("pesan yang lebih tua dari isi memori dicari dulu ke database", async () => {
+  const a = siapkan();
+  await a.alur.muat();
+  await a.alur.terima("ARIFIN", [p("masuk", T("09:00", "2026-12-10"), "halo")]);
+  const b = siapkan({ gudang: a.gudang });
+  await b.alur.muat();
+  await b.alur.terima("ARIFIN", [p("keluar", T("09:10", "2026-12-10"), "Ada Pak")]);
+  assert.equal(a.gudang.sesi.size, 1, "tidak membuat sesi kembar");
+  assert.equal(sesi(a.gudang)[0].respon, 600);
+});
+
+test("isi chat yang sudah dihapus karena lewat masa simpan tidak dibuat ulang", async () => {
+  const a = siapkan();
+  await a.alur.muat();
+  const m = p("masuk", T("09:00", "2026-12-10"), "halo");
+  await a.alur.terima("ARIFIN", [m]);
+  a.gudang.isiChat.clear();
+  const b = siapkan({ gudang: a.gudang });
+  await b.alur.muat();
+  assert.equal(await b.alur.terima("ARIFIN", [m]), 0);
+  assert.equal(a.gudang.sesi.size, 1);
+});
+
+test("nomor tersembunyi yang akhirnya diketahui melanjutkan sesi yang sama", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  await alur.terima("ARIFIN", [p("masuk", T("09:00"), "halo", { nomor: "lid123456789012345", lid: "lid123456789012345" })]);
+  await alur.terima("ARIFIN", [p("masuk", T("09:05"), "ada cat?", { nomor: NOMOR, lid: "lid123456789012345" })]);
+  assert.equal(gudang.sesi.size, 1);
+  assert.deepEqual([sesi(gudang)[0].nomor, sesi(gudang)[0].kontak, sesi(gudang)[0].nMasuk], [NOMOR, `ARIFIN_${NOMOR}`, 2]);
+});
+
+test("database tidak menjawab: pesannya ditahan lalu dicoba lagi, tidak hilang", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  gudang.rusak = true;
+  await alur.terima("ARIFIN", [p("masuk", T("09:00"), "halo")]);
+  assert.equal(gudang.sesi.size, 0);
+  assert.equal(alur.gagal.length, 1);
+  await alur.ulangi();
+  assert.equal(alur.gagal.length, 1, "masih gagal, masih disimpan");
+  gudang.rusak = false;
+  await alur.ulangi();
+  assert.equal(alur.gagal.length, 0);
+  assert.equal(gudang.sesi.size, 1);
+});
+
+test("nama kontak di HP toko diganti jadi SCM: semua chat nomor itu ikut, dan dibaca internal", async () => {
+  const x = siapkan({ nama: { [NOMOR]: { nama: "Budi", namaWa: "Budi" } } });
+  await x.alur.muat();
+  await x.alur.terima("ARIFIN", [p("masuk", T("09:00", "2026-12-10"), "stok aman?"), p("masuk", T("09:00"), "kirim hari ini")]);
+  assert.equal(kenaliSesi(sesi(x.gudang)[0], {}, SETELAN_AWAL).jenis, "customer");
+  x.nama[NOMOR] = { nama: "SCM Budi", namaWa: "Budi" };
+  assert.equal(await x.alur.gantiNama("ARIFIN", NOMOR), 2);
+  for (const s of sesi(x.gudang)) assert.deepEqual([s.nama, kenaliSesi(s, {}, SETELAN_AWAL).jenis, kenaliSesi(s, {}, SETELAN_AWAL).bagian], ["SCM Budi", "internal", "scm"]);
+});
+
+test("nama yang belum terbaca tidak menghapus nama yang sudah tersimpan", async () => {
+  const x = siapkan({ nama: { [NOMOR]: { nama: "Pak Budi", namaWa: "Budi" } } });
+  await x.alur.muat();
+  await x.alur.terima("ARIFIN", [p("masuk", T("09:00"), "halo")]);
+  delete x.nama[NOMOR];
+  await x.alur.terima("ARIFIN", [p("masuk", T("09:10"), "ada cat?")]);
+  assert.equal(sesi(x.gudang)[0].nama, "Pak Budi");
+});
+
+test("nomor yang chat ke beberapa toko dihitung per toko", async () => {
+  const { alur, banyak } = siapkan();
+  await alur.muat();
+  for (const k of ["ARIFIN", "TJ", "AF"]) await alur.terima(k, [p("masuk", T("09:00"), "mutasi barang")]);
+  assert.deepEqual(banyak.at(-1), [NOMOR, 3]);
+});
+
+test("obrolan sangat panjang dilanjutkan di sesi berikutnya", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  await alur.terima("ARIFIN", Array.from({ length: 620 }, (_, i) => p(i % 2 ? "keluar" : "masuk", T("09:00") + i * 1000, `pesan ${i}`)));
+  assert.deepEqual([...gudang.isiChat.values()].map((x) => x.pesan.length).sort((a, b) => b - a), [500, 120]);
+});
+
+test("hitung ulang memakai jam buka terbaru dan hanya menulis yang berubah", async () => {
+  const x = siapkan({ setelan: { ...SETELAN_AWAL } });
+  await x.alur.muat();
+  await x.alur.terima("ARIFIN", [p("masuk", T("09:00"), "ada cat?"), p("keluar", T("09:04"), "Ada Pak")]);
+  await x.alur.terima("ARIFIN", [p("masuk", T("07:00"), "ada kuas?", { nomor: "6281234567802" }), p("keluar", T("08:10"), "Ada Bu", { nomor: "6281234567802" })]);
+  x.gudang.tulisSesi = 0;
+  assert.equal(await x.alur.hitungUlang(), 2);
+  assert.equal(x.gudang.tulisSesi, 0);
+  const s2 = siapkan({ gudang: x.gudang, setelan: { ...SETELAN_AWAL, jamBuka: "07:00" } });
+  assert.equal(await s2.alur.hitungUlang(), 2);
+  assert.equal(x.gudang.tulisSesi, 1, "hanya chat jam 7 yang angkanya berubah");
+  assert.equal(sesi(x.gudang)[0].respon, 70 * 60);
+});
+
+test("chat dua nomor yang datang bersamaan tidak saling menimpa", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  await Promise.all(Array.from({ length: 30 }, (_, i) => alur.terima("ARIFIN", [p(i % 2 ? "keluar" : "masuk", T("09:00") + i * 1000, `pesan ${i}`, { nomor: i % 3 ? NOMOR : "6281234567802" })])));
+  assert.equal(gudang.sesi.size, 2);
+  assert.equal([...gudang.isiChat.values()].reduce((a, x) => a + x.pesan.length, 0), 30);
+});
