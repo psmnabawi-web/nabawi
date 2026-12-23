@@ -10,50 +10,14 @@
 //   ALAT     folder yang berisi node_modules/firebase-tools, bawaan folder ini.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { AKAR, Henti, KANDIDAT, NAMA_PROYEK, buatApi, butuh, cariProyek, catat, jeda, nyalakanLayanan, tunggu } from "./google.mjs";
 
-const AKAR = join(dirname(fileURLToPath(import.meta.url)), "..");
-const NAMA_PROYEK = "WA Tracking Inti Warna";
 const NAMA_WEB = "WA Tracking IW";
 const LOKASI = process.env.LOKASI || "asia-southeast2";
-const KANDIDAT = (process.env.PROYEK || "wa-tracking-iw,wa-tracking-inti-warna,iw-wa-tracking").split(",").map((x) => x.trim()).filter(Boolean);
-// Hanya project milik aplikasi ini. Project aplikasi lain di akun yang sama tidak boleh tersentuh karena salah ketik.
-const MILIK_IW = /^(wa-tracking-iw|wa-tracking-inti-warna|iw-wa-tracking)[a-z0-9-]*$/;
 const TOKEN = process.env.FIREBASE_TOKEN;
-
-const butuh = createRequire(join(process.env.ALAT || AKAR, "x.js"));
+const api = buatApi(TOKEN);
 const CLI = butuh.resolve("firebase-tools/lib/bin/firebase.js");
-const jeda = (ms) => new Promise((r) => setTimeout(r, ms));
-const catat = (t) => console.log(`- ${t}`);
-class Henti extends Error {}
-
-if (!TOKEN) throw new Henti("FIREBASE_TOKEN kosong. Buat dengan: npx firebase-tools@16 login:ci");
-const { getAccessToken } = butuh("firebase-tools/lib/auth");
-const { CLOUD_PLATFORM } = butuh("firebase-tools/lib/scopes");
-const bearer = async () => (await getAccessToken(TOKEN, [CLOUD_PLATFORM])).access_token;
-
-async function api(metode, url, isi) {
-  for (let ke = 1; ; ke++) {
-    const r = await fetch(url, { method: metode, headers: { authorization: `Bearer ${await bearer()}`, "content-type": "application/json" }, body: isi ? JSON.stringify(isi) : undefined });
-    if (r.status >= 500 && metode !== "POST" && ke < 4) {
-      await jeda(ke * 5000); // gangguan sesaat di sisi Google. POST tidak diulang supaya tidak membuat sesuatu dua kali
-      continue;
-    }
-    const j = await r.json().catch(() => ({}));
-    return { ok: r.ok, status: r.status, j, pesan: j?.error?.message || `HTTP ${r.status}` };
-  }
-}
-async function tunggu(dasar, op, label) {
-  for (let i = 0; i < 80 && op && !op.done; i++) {
-    await jeda(3000);
-    op = (await api("GET", `${dasar}/${op.name}`)).j;
-  }
-  if (!op?.done) throw new Henti(`${label}: belum selesai setelah 4 menit. Jalankan lagi.`);
-  if (op.error) throw new Henti(`${label}: ${op.error.message}`);
-  return op;
-}
 /** Jalankan firebase-tools. Dengan json: true hasilnya dibaca, tidak ditampilkan. */
 function fb(argumen, { json = false } = {}) {
   const semua = [CLI, ...argumen, "--non-interactive", ...(json ? ["--json"] : [])];
@@ -87,13 +51,10 @@ async function pasang(bagian, argumen = [], pilihan = {}) {
 
 /* ---------- 1. project khusus Inti Warna ---------- */
 async function pilihProyek() {
-  for (const id of KANDIDAT) if (!MILIK_IW.test(id)) throw new Henti(`Nama project ${id} bukan untuk aplikasi ini. Awali dengan wa-tracking-iw.`);
-  for (const id of KANDIDAT) {
-    const { ok, j } = await api("GET", `https://cloudresourcemanager.googleapis.com/v1/projects/${id}`);
-    if (ok && j.lifecycleState === "ACTIVE" && j.name === NAMA_PROYEK) {
-      catat(`Project ${id} sudah ada, dipakai lagi`);
-      return id;
-    }
+  const ada = await cariProyek(api);
+  if (ada) {
+    catat(`Project ${ada} sudah ada, dipakai lagi`);
+    return ada;
   }
   for (const id of KANDIDAT) {
     try {
@@ -121,13 +82,8 @@ if (!(await api("GET", `https://firebase.googleapis.com/v1beta1/projects/${P}`))
 }
 
 /* ---------- 2. layanan yang dipakai ---------- */
-{
-  const dasar = "https://serviceusage.googleapis.com/v1";
-  const r = await api("POST", `${dasar}/projects/${P}/services:batchEnable`, { serviceIds: ["firestore.googleapis.com", "firebaserules.googleapis.com", "identitytoolkit.googleapis.com", "firebasehosting.googleapis.com"] });
-  if (!r.ok) throw new Henti(`Layanan Google tidak bisa dinyalakan: ${r.pesan}`);
-  if (!r.j.done) await tunggu(dasar, r.j, "Menyalakan layanan Google");
-  catat("Layanan database, aturan akses, login, dan hosting menyala");
-}
+await nyalakanLayanan(api, P, ["firestore.googleapis.com", "firebaserules.googleapis.com", "identitytoolkit.googleapis.com", "firebasehosting.googleapis.com"]);
+catat("Layanan database, aturan akses, login, dan hosting menyala");
 
 /* ---------- 3. aplikasi web dan konfigurasinya ---------- */
 const web = (fb(["apps:list", "WEB", "--project", P], { json: true }) || []).find((x) => x.displayName === NAMA_WEB) || fb(["apps:create", "WEB", NAMA_WEB, "--project", P], { json: true });
@@ -152,7 +108,7 @@ catat("Login dengan kata sandi menyala");
   else if (db.status === 404) {
     const r = await api("POST", `${dasar}/projects/${P}/databases?databaseId=(default)`, { type: "FIRESTORE_NATIVE", locationId: LOKASI });
     if (!r.ok) throw new Henti(`Database tidak bisa dibuat: ${r.pesan}`);
-    await tunggu(dasar, r.j, "Membuat database");
+    await tunggu(api, dasar, r.j, "Membuat database");
     catat(`Database dibuat di ${LOKASI}`);
   } else throw new Henti(`Database tidak bisa diperiksa: ${db.pesan}`);
 }

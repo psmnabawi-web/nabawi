@@ -107,7 +107,7 @@ try {
   /* ---------- mati mendadak dan dinyalakan ulang ---------- */
   const lama = pid();
   sudo("systemctl", "kill", "-s", "KILL", LAYANAN);
-  await sampai(() => pid() && pid() !== lama && siap(), "menyala lagi sendiri");
+  await sampai(() => { const p = pid(); return p && p !== lama && siap(); }, "menyala lagi sendiri");
   assert.ok((await bacaDok("wtPerangkat", "_penghubung")).at > Date.now() - 60e3);
   const m1 = (await bacaDok("wtPerangkat", "_penghubung")).mulai;
   const mulaiHenti = Date.now();
