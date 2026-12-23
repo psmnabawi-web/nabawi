@@ -28,4 +28,14 @@ const jumlah = {};
 for (const x of Object.values(toko)) jumlah[nilai(x.status) || "belum"] = (jumlah[nilai(x.status) || "belum"] || 0) + 1;
 catat(`Toko: ${Object.entries(jumlah).map(([k, n]) => `${n} ${k}`).join(", ") || "belum ada yang ditautkan"}`);
 
+const dokumen = `https://firestore.googleapis.com/v1/projects/${proyek}/databases/(default)/documents`;
+const [awal, orang, masuk] = await Promise.all([
+  api("GET", `${dokumen}/wtAwal/admin`),
+  api("GET", `${dokumen}/wtPengguna?pageSize=300`),
+  api("POST", `https://identitytoolkit.googleapis.com/v1/projects/${proyek}/accounts:query`, { returnUserInfo: false }, { proyek }),
+]);
+if (!awal.ok || !orang.ok || !masuk.ok) throw new Henti("Akun pengguna tidak terbaca.");
+const akunIsi = (orang.j.documents || []).map((d) => d.fields || {});
+catat(`Akun: admin pertama ${awal.j.fields?.dipakai?.booleanValue ? "sudah dibuat, tautannya tidak berlaku lagi" : "belum dibuat, tautannya masih berlaku"}. ${akunIsi.length} pengguna, ${akunIsi.filter((x) => nilai(x.peran) === "admin").length} admin, ${Number(masuk.j.recordsCount || 0)} akun login`);
+
 if (!mesin || mesin.status !== "RUNNING" || detik > 300) throw new Henti("Penghubung tidak menyala.");
