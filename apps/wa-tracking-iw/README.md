@@ -6,9 +6,10 @@ Memantau chat WhatsApp setiap toko Inti Warna: siapa yang benar-benar customer, 
 |---|---|
 | `shared/` | Pemisah customer dan internal, hitungan sesi, respon, label Hot/Warm/Cold, tanda closing, dan teks laporan. Dipakai web dan penghubung, jadi angkanya selalu sama |
 | `web/` | Aplikasi (Vite, tanpa framework). `npm run build` untuk versi asli, `npm run build:contoh` untuk versi dengan data karangan |
+| `connector/` | Penghubung WhatsApp: program yang menyala terus, membaca chat semua toko dan menulisnya ke database |
 | `firebase/` | Aturan akses, indeks, dan ujinya |
 | `scripts/` | Pemasangan ke Firebase dan pemeriksaan sesudahnya |
-| `test/` | Uji hitungan dan uji alur di browser |
+| `test/` | Uji hitungan, uji alur di browser, dan uji pemasangan penghubung di mesin Linux |
 
 ## Siapa yang dihitung leads
 
@@ -31,7 +32,7 @@ Leads = customer yang chat lebih dulu **dan** bertanya. Setiap nomor dinilai dar
 - Jenis tidak disimpan di chat, tetapi dihitung saat dibuka. Jadi satu tanda langsung berlaku untuk semua toko dan semua chat lama.
 - Semua kata bisa diubah di Pengaturan, Kata kunci. Daftar awalnya ASUMSI.
 
-## Memasang
+## Memasang aplikasinya
 
 Push ke branch `claude/wa-tracking-iw`, atau jalankan workflow **Deploy WA Tracking IW**. Dari komputer sendiri:
 
@@ -43,6 +44,39 @@ FIREBASE_TOKEN="$(cat token-firebase.txt)" node scripts/pasang-firebase.mjs
 ```
 
 Skrip hanya memakai project Firebase bernama "WA Tracking Inti Warna". Yang sudah ada dipakai lagi, data chat dan akun tidak disentuh.
+
+## Penghubung WhatsApp
+
+Satu program untuk semua toko. Setiap toko ditautkan satu kali dari menu **WhatsApp**, seperti WhatsApp Web: scan QR, atau ketik kode 8 huruf.
+
+- **Hanya membaca.** Tidak pernah mengirim pesan dari nomor toko, tidak menandai dibaca, dan tidak tampil online, jadi notifikasi di HP toko tetap muncul.
+- Isi chat grup tidak dibaca. Dari grup hanya diambil nama dan anggotanya, untuk mengenali nomor internal.
+- Foto dan pesan suara tidak diunduh. Yang dicatat hanya bahwa ada foto atau pesan suara.
+- Isi chat dihapus sendiri setelah 90 hari (Pengaturan). Angka dan hasilnya tetap ada.
+- HP toko perlu online paling lama setiap 14 hari, kalau tidak WhatsApp memutus tautannya.
+- Reset sandi, hapus pengguna, hitung ulang, dan laporan ke grup dijalankan oleh penghubung. Tanpa penghubung, tombolnya memberi tahu bahwa penghubung belum menyala.
+- WhatsApp tidak menyediakan jalur resmi untuk cara ini. Tautan bisa diputus sewaktu-waktu, dan nomor yang dipakai mengirim pesan massal tetap berisiko diblokir WhatsApp.
+
+### Di Google Cloud (disarankan)
+
+Satu mesin `e2-micro` di project Firebase yang sama. Mesinnya berbayar, jadi baru dibuat setelah pemilik memilih akun pembayaran di [halaman Google](https://console.cloud.google.com/billing/linkedaccount?project=wa-tracking-iw), lalu `connector/deploy/mesin.json` diubah menjadi `"setuju": true` dan di-push. Sebelum itu workflow **Penghubung WA Tracking IW** hanya memeriksa syarat dan menampilkan harga resmi Google.
+
+- Tidak ada pintu masuk dari internet: jaringannya sendiri, tanpa aturan masuk dan tanpa kunci SSH.
+- Hak mesinnya hanya database, akun pengguna, dan catatan kerja di project ini.
+- Setiap push memasang versi baru sendiri dalam 2 menit. Versi yang tidak bisa menyala dikembalikan ke versi sebelumnya.
+- Tautan WhatsApp disimpan di cakram mesin, `/var/lib/wa-tracking-iw`. Bila mesinnya hilang, toko cukup menautkan lagi. Chat yang sudah tersimpan tidak ikut hilang.
+
+### Di komputer sendiri
+
+Komputernya harus menyala dan online terus. Perlu Node.js 22.13 atau lebih baru, dan berkas kunci dari Firebase Console, Project settings, Service accounts. Berkas itu rahasia dan tidak boleh masuk repo.
+
+```bash
+cd apps/wa-tracking-iw/connector
+npm ci --omit=dev --ignore-scripts
+FIREBASE_PROJECT=wa-tracking-iw KUNCI_FIREBASE=/lokasi/kunci.json DATA_DIR=/lokasi/data npm start
+```
+
+Hanya satu penghubung yang boleh menyala. Yang kedua menolak jalan selama yang pertama masih melapor.
 
 ## Peran
 
@@ -59,7 +93,11 @@ Hak akses dijaga di database (`firebase/firestore.rules`), bukan hanya di tampil
 
 ```bash
 node --test test/*.test.mjs                                   # hitungan
+npm --prefix connector ci && npm --prefix connector test      # penghubung, WhatsApp dan Google tiruan
 npm --prefix firebase ci
 npx firebase-tools@16.0.1 emulators:exec --only firestore --project demo-wa-iw "npm --prefix firebase test"          # aturan akses
 npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-web.mjs"         # alur di browser, butuh Playwright
+npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-penghubung.mjs"  # penghubung bersama aplikasinya, butuh Playwright
 ```
+
+`test/uji-mesin.mjs` memasang penghubung di mesin Linux sungguhan lalu meminta QR ke server WhatsApp yang asli. Uji ini mengubah sistem, jadi hanya dijalankan di GitHub Actions.

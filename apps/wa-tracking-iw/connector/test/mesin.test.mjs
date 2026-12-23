@@ -11,19 +11,15 @@ const skrip = "#!/bin/bash\n";
 const kode = (versi = "aaaaaaaaaaaa") => ({ versi, kode: `isi-${versi}` });
 
 /** Google tiruan: cukup untuk memeriksa apa yang dibuat, urutannya, dan bahwa menjalankannya lagi tidak membuat apa-apa lagi. */
-function googleTiruan({ akun = [AKUN], penuh = [], tolakIam = 0 } = {}) {
-  const g = { tagihan: "", layanan: new Set(), sa: false, aturan: { etag: "1", bindings: [{ role: "roles/owner", members: ["user:pemilik"] }] }, jaringan: {}, subnet: {}, mesin: null, anggaran: [], ubah: [], tolakIam };
+function googleTiruan({ akun = AKUN, penuh = [], tolakIam = 0 } = {}) {
+  const g = { tagihan: akun, layanan: new Set(), sa: false, aturan: { etag: "1", bindings: [{ role: "roles/owner", members: ["user:pemilik"] }] }, jaringan: {}, subnet: {}, mesin: null, anggaran: [], ubah: [], tolakIam };
   const jawab = (j, status = 200) => ({ ok: status < 300, status, j, pesan: j?.error?.message || `HTTP ${status}` });
   const tidakAda = () => jawab({ error: { message: "not found" } }, 404);
   const selesai = (x = {}) => jawab({ selfLink: "https://compute.googleapis.com/compute/v1/op/1", status: "RUNNING", ...x });
   g.api = async (metode, url, isi) => {
     const u = url.replace(/^https:\/\/[^/]+\//, "");
     if (metode !== "GET" && !/getIamPolicy|\/wait$|batchEnable/.test(u)) g.ubah.push(`${metode} ${u.replace(/\?.*/, "")}`);
-    if (u === `v1/projects/${P}/billingInfo`) {
-      if (metode === "PUT") g.tagihan = isi.billingAccountName;
-      return jawab({ billingAccountName: g.tagihan, billingEnabled: !!g.tagihan });
-    }
-    if (u === "v1/billingAccounts") return jawab({ billingAccounts: [...akun.map((name) => ({ name, open: true })), { name: "billingAccounts/TUTUP", open: false }] });
+    if (metode === "GET" && u === `v1/projects/${P}/billingInfo`) return jawab({ billingAccountName: g.tagihan, billingEnabled: !!g.tagihan });
     if (u === `v1/${AKUN}`) return jawab({ name: AKUN, currencyCode: "IDR" });
     if (u === `v1/${AKUN}/budgets`) {
       if (metode === "POST") g.anggaran.push(isi);
@@ -68,7 +64,6 @@ const isiKeterangan = (g) => Object.fromEntries(g.mesin.metadata.items.map((x) =
 test("dari nol: mesin dibuat tertutup dari internet, dengan hak secukupnya", async () => {
   const g = googleTiruan();
   const { batas } = await jalankan(g);
-  assert.equal(g.tagihan, AKUN);
   assert.deepEqual(g.aturan.bindings.filter((b) => b.members.some((m) => m.startsWith("serviceAccount:"))).map((b) => b.role).sort(), ["roles/datastore.user", "roles/firebaseauth.admin", "roles/logging.logWriter"]);
   assert.deepEqual(g.aturan.bindings[0], { role: "roles/owner", members: ["user:pemilik"] }, "hak orang lain tidak berubah");
   assert.equal(g.ubah.some((x) => /firewall/i.test(x)), false, "tidak ada aturan masuk");
@@ -99,13 +94,10 @@ test("mesin yang mati dinyalakan lagi", async () => {
   assert.equal(g.mesin.status, "RUNNING");
 });
 
-test("akun pembayaran tidak ada atau lebih dari satu: berhenti sebelum mengubah apa pun", async () => {
-  for (const [akun, pola] of [[[], /belum ada/], [[AKUN, "billingAccounts/UJI-2"], /lebih dari satu/]]) {
-    const g = googleTiruan({ akun });
-    await assert.rejects(jalankan(g), pola);
-    assert.deepEqual([g.ubah, g.layanan.size], [[], 0]);
-    assert.deepEqual(await pembayaran(g.api, P), { aktif: false, akun: "", pilihan: akun });
-  }
+test("akun pembayaran belum dipilih pemilik: berhenti sebelum mengubah apa pun, dan tidak memilihkan", async () => {
+  const g = googleTiruan({ akun: "" });
+  await assert.rejects(jalankan(g), /belum dipilih.*linkedaccount\?project=wa-tracking-iw/);
+  assert.deepEqual([g.ubah, g.layanan.size, await pembayaran(g.api, P)], [[], 0, ""]);
 });
 
 test("lokasi yang penuh dilewati, dan akun layanan yang belum dikenal ditunggu", async () => {

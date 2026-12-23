@@ -6,7 +6,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { Henti, buatApi, cariProyek, catat, jeda } from "../../scripts/google.mjs";
 import { bungkus } from "./bungkus.mjs";
-import { catatanMesin, harga, pembayaran, siapkanMesin } from "./mesin-google.mjs";
+import { catatanMesin, halamanPembayaran, harga, pembayaran, siapkanMesin } from "./mesin-google.mjs";
 
 const baca = (nama) => readFileSync(new URL(nama, import.meta.url), "utf8");
 const atur = JSON.parse(baca("mesin.json"));
@@ -16,8 +16,7 @@ const proyek = await cariProyek(api);
 if (!proyek) throw new Henti("Project WA Tracking Inti Warna belum ada. Jalankan scripts/pasang-firebase.mjs dulu.");
 
 if (atur.setuju !== true) {
-  const { aktif, pilihan } = await pembayaran(api, proyek);
-  catat(aktif || pilihan.length === 1 ? "Syarat mesin siap, tinggal menunggu persetujuan pemilik" : pilihan.length ? "Syarat mesin belum lengkap: akun pembayaran perlu dipilih" : "Syarat mesin belum lengkap: akun pembayaran Google belum ada");
+  catat((await pembayaran(api, proyek)) ? "Syarat mesin siap, tinggal menunggu persetujuan pemilik" : `Syarat mesin belum lengkap: pemilik perlu memilih akun pembayaran di ${halamanPembayaran(proyek)}`);
   for (const wilayah of [...new Set([atur.wilayah, "asia-southeast2"])]) {
     const h = await harga(api, { ...atur, wilayah });
     const bagian = Object.entries(h).map(([k, v]) => `${k} ${rupiah(v.sebulan)}${v.gratis ? ` (gratis ${v.gratis} ${v.unit} pertama)` : ""}`);

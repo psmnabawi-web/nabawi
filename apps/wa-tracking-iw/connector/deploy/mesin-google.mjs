@@ -14,22 +14,13 @@ const PERAN = ["roles/datastore.user", "roles/firebaseauth.admin", "roles/loggin
 const JAM_SEBULAN = 730;
 
 /* ---------- pembayaran ---------- */
-/** { aktif, akun, pilihan }: apakah project ini sudah punya akun pembayaran, dan akun mana saja yang bisa dipakai. */
+/** Akun pembayaran project ini, atau "" bila belum dipilih. Memilihnya hanya dilakukan pemilik di halaman Google, tidak pernah oleh skrip. */
 export async function pembayaran(api, proyek) {
   const p = await api("GET", `${BILLING}/projects/${proyek}/billingInfo`);
   if (!p.ok) throw new Henti(`Pembayaran project tidak bisa diperiksa: ${p.pesan}`);
-  if (p.j.billingEnabled) return { aktif: true, akun: p.j.billingAccountName, pilihan: [] };
-  const a = await api("GET", `${BILLING}/billingAccounts`);
-  if (!a.ok) throw new Henti(`Akun pembayaran tidak bisa diperiksa: ${a.pesan}`);
-  return { aktif: false, akun: "", pilihan: (a.j.billingAccounts || []).filter((x) => x.open).map((x) => x.name) };
+  return p.j.billingEnabled ? p.j.billingAccountName : "";
 }
-async function tautkanPembayaran(api, proyek, { pilihan }) {
-  if (!pilihan.length) throw new Henti("Akun pembayaran Google belum ada. Buat dulu di console.cloud.google.com/billing.");
-  if (pilihan.length > 1) throw new Henti("Ada lebih dari satu akun pembayaran Google. Pilih satu untuk project ini di console.cloud.google.com/billing/projects, lalu jalankan lagi.");
-  const r = await api("PUT", `${BILLING}/projects/${proyek}/billingInfo`, { billingAccountName: pilihan[0] });
-  if (!r.ok || !r.j.billingEnabled) throw new Henti(`Akun pembayaran tidak bisa ditautkan ke project ini: ${r.pesan}`);
-  return r.j.billingAccountName;
-}
+export const halamanPembayaran = (proyek) => `https://console.cloud.google.com/billing/linkedaccount?project=${proyek}`;
 /** Email dari Google bila biaya project ini mendekati atau melewati batas bulanan. Hanya pemberitahuan, tidak mematikan apa pun. */
 async function ingatkanBiaya(api, proyek, akun, batas) {
   const mata = (await api("GET", `${BILLING}/${akun}`, undefined, { proyek })).j?.currencyCode;
@@ -109,8 +100,8 @@ export async function siapkanMesin({ api, proyek, atur, kode, skrip, catat, jeda
     return (await C("GET", jalur)).j;
   }
 
-  const bayar = await pembayaran(api, proyek);
-  const akun = bayar.aktif ? bayar.akun : await tautkanPembayaran(api, proyek, bayar);
+  const akun = await pembayaran(api, proyek);
+  if (!akun) throw new Henti(`Akun pembayaran project ini belum dipilih. Pemilik memilihnya di ${halamanPembayaran(proyek)}, lalu jalankan lagi.`);
   catat("Pembayaran project aktif");
   await nyalakanLayanan(api, proyek, LAYANAN);
   catat("Layanan mesin Google menyala");
