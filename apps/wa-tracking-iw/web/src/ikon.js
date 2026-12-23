@@ -43,7 +43,10 @@ import keranjang from "lucide-static/icons/shopping-bag.svg?raw";
 import target from "lucide-static/icons/target.svg?raw";
 import kirim from "lucide-static/icons/send.svg?raw";
 import luar from "lucide-static/icons/external-link.svg?raw";
-import blokir from "lucide-static/icons/ban.svg?raw";
+import kontak from "lucide-static/icons/contact-round.svg?raw";
+import customer from "lucide-static/icons/user-check.svg?raw";
+import internal from "lucide-static/icons/building-2.svg?raw";
+import cekOrang from "lucide-static/icons/user-search.svg?raw";
 import salin from "lucide-static/icons/copy.svg?raw";
 import balas from "lucide-static/icons/reply.svg?raw";
 import offline from "lucide-static/icons/wifi-off.svg?raw";
@@ -53,7 +56,7 @@ import kalender from "lucide-static/icons/calendar-days.svg?raw";
 const DATA = {
   house, chat, review, dashboard, hp, riwayat, toko, orang, atur, akun, menu, x, keluar, kiri, kanan, bawah, naik, matahari, bulan, lonceng, buku, jam,
   centang, centangBulat, peringatan, info, unduh, unggah, cari, saring, tambah, pensil, kunci, mata, mataTutup, qr, tautan, putus, ulang, api,
-  keranjang, target, kirim, luar, blokir, salin, balas, offline, tabel, kalender,
+  keranjang, target, kirim, luar, kontak, customer, internal, cekOrang, salin, balas, offline, tabel, kalender,
 };
 const ISI = Object.fromEntries(
   Object.entries(DATA).map(([k, svg]) => [k, svg.replace(/<!--[\s\S]*?-->/g, "").replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>[\s\S]*$/, "").replace(/\s+/g, " ").trim()]),

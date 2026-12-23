@@ -8,8 +8,11 @@ import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { AUTH, akunAuth, bacaDok, bacaKoleksi, hapusDok, kosongkan, sajikan, tulisBanyak, tulisDok, PROYEK } from "./bantu/emulator.mjs";
 import { buatContoh } from "../web/src/data/contoh.js";
+import { SETELAN_AWAL } from "../shared/defaults.mjs";
+import { kenaliSemua } from "../shared/engine.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
+const ExcelJS = createRequire(new URL("../web/package.json", import.meta.url))("exceljs");
 const PORT = Number(process.env.PORT_UJI || 4320);
 const URL_APP = `http://127.0.0.1:${PORT}`;
 const FOTO = process.env.FOTO || "";
@@ -49,6 +52,8 @@ async function masuk(p, u, s) {
   await p.click(".btn-utama");
 }
 const buka = async (p, h) => { await p.evaluate((x) => (location.hash = x), h); await p.waitForFunction((x) => document.querySelector(`[data-menu="${x}"]`)?.getAttribute("aria-current") === "page" || location.hash === `#${x}`, h); await p.waitForTimeout(150); };
+/** Jumlah di pilihan Customer, Perlu dicek, atau Internal pada halaman Leads. */
+const jumlah = async (p, jenis) => Number((await p.textContent(`#isi [data-jumlah="${jenis}"]`)).replace(/\./g, ""));
 const tutupSapa = async (p) => { const b = p.locator("#akar-modal .btn[data-tutup]").first(); await b.waitFor({ timeout: 4000 }).catch(() => {}); if (await b.count()) await b.click().catch(() => {}); };
 
 /* ---------- penghubung tiruan: hanya menjawab perintah akun ---------- */
@@ -107,7 +112,7 @@ try {
   assert.equal((await bacaDok("wtSetelan", "app")).slaMenit, 5);
   const awal = await bacaDok("wtAwal", "admin");
   assert.equal(awal.dipakai, true);
-  assert.deepEqual(await menu(a), ["beranda", "leads", "review", "dashboard", "whatsapp", "toko", "pengguna", "pengaturan", "audit"]);
+  assert.deepEqual(await menu(a), ["beranda", "leads", "review", "dashboard", "whatsapp", "nomor", "toko", "pengguna", "pengaturan", "audit"]);
   await foto(a, "02-beranda-kosong");
   lulus("Admin pertama dibuat lewat tautan, 10 toko dan 10 warna terisi, semua menu admin tampil");
 
@@ -122,8 +127,12 @@ try {
 
   /* ---------- isi data chat contoh ke emulator ---------- */
   const c = buatContoh();
-  const sesi = [...c.sesi.values()];
-  await tulisBanyak("wtSesi", sesi.map(({ id, ...s }) => [id, s]));
+  const { isi, customer, ...otomatis } = c.internal;
+  await tulisDok("wtInternal", "manual", { isi, customer, terakhir: "" });
+  await tulisDok("wtInternal", "otomatis", otomatis);
+  await tulisDok("wtInternal", "grup", { daftar: c.grupInternal.map(({ nomor, ...g }) => ({ ...g, anggota: nomor.length })) });
+  const sesi = kenaliSemua([...c.sesi.values()], c.internal, SETELAN_AWAL);
+  await tulisBanyak("wtSesi", [...c.sesi.values()].map(({ id, ...s }) => [id, s]));
   await tulisBanyak("wtChat", sesi.slice(-900).map((s) => [s.id, { toko: s.toko, kontak: s.kontak, pesan: c.chat.get(s.id) }]));
   for (const [k, v] of Object.entries(c.perangkat)) await tulisDok("wtPerangkat", k, v);
   await a.waitForFunction(() => /menunggu/.test(document.querySelector("#isi")?.textContent || "") && document.querySelectorAll("#isi [data-id]").length > 0);
@@ -170,9 +179,9 @@ try {
 
   /* ---------- tiap peran ---------- */
   const lihat = {
-    mnj: { toko: 10, menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "audit"] },
-    spv: { toko: 4, kode: ["PSP", "PYK", "UBA", "AF"], menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "audit"] },
-    kep: { toko: 1, kode: ["ARIFIN"], menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "audit"] },
+    mnj: { toko: 10, menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "nomor", "audit"] },
+    spv: { toko: 4, kode: ["PSP", "PYK", "UBA", "AF"], menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "nomor", "audit"] },
+    kep: { toko: 1, kode: ["ARIFIN"], menu: ["beranda", "leads", "review", "dashboard", "whatsapp", "nomor", "audit"] },
     tim: { toko: 1, kode: ["ARIFIN"], menu: ["beranda", "leads", "review", "whatsapp"] },
   };
   const hal = {};
@@ -193,23 +202,23 @@ try {
     assert.deepEqual(await menu(p), lihat[k].menu, `${k}: menu`);
     await buka(p, "leads");
     await p.waitForSelector("#l-ringkas b");
-    const tampil = Number((await p.textContent("#l-ringkas b")).replace(/\./g, ""));
-    const harus = sesi.filter((s) => s.tanggal >= batas7 && (!lihat[k].kode || lihat[k].kode.includes(s.toko))).length;
-    assert.equal(tampil, harus, `${k}: jumlah chat 7 hari`);
+    const milik = sesi.filter((s) => s.tanggal >= batas7 && (!lihat[k].kode || lihat[k].kode.includes(s.toko)));
+    for (const j of ["customer", "cek", "internal"]) assert.equal(await jumlah(p, j), milik.filter((s) => s.jenis === j).length, `${k}: jumlah ${j} 7 hari`);
+    assert.equal(Number((await p.textContent("#l-ringkas b")).replace(/\./g, "")), milik.filter((s) => s.jenis === "customer").length, `${k}: yang tampil pertama kali hanya customer`);
     assert.equal((await bacaKoleksi("wtPengguna")).find((u) => u.username === x.username).gantiPassword, false);
     await foto(p, `06-leads-${k}`);
   }
-  lulus("Manajemen, SPV area, Kepala Toko, dan Tim Toko: wajib ganti sandi awal, menu sesuai peran, jumlah chat persis toko miliknya");
+  lulus("Manajemen, SPV area, Kepala Toko, dan Tim Toko: wajib ganti sandi awal, menu sesuai peran, jumlah customer, perlu dicek, dan internal persis toko miliknya");
 
   // Halaman terlarang lewat alamat langsung kembali ke Beranda.
-  for (const h of ["pengguna", "pengaturan", "toko", "dashboard", "audit"]) {
+  for (const h of ["pengguna", "pengaturan", "toko", "nomor", "dashboard", "audit"]) {
     await hal.tim.evaluate((x) => (location.hash = x), h);
     await hal.tim.waitForTimeout(200);
     assert.match(await hal.tim.title(), /^Beranda/, `tim membuka ${h}`);
   }
-  lulus("Tim Toko tidak bisa membuka Dashboard, Toko, Pengguna, Pengaturan, atau Catatan Aktivitas lewat alamat langsung");
+  lulus("Tim Toko tidak bisa membuka Dashboard, Nomor Internal, Toko, Pengguna, Pengaturan, atau Catatan Aktivitas lewat alamat langsung");
 
-  /* ---------- menandai hasil, review, abaikan ---------- */
+  /* ---------- menandai hasil dan review ---------- */
   const t = hal.tim;
   await buka(t, "leads");
   await t.locator('[data-status="tandai"]').click();
@@ -218,7 +227,7 @@ try {
   await t.click("#l-tabel [data-buka] .tautan-baris");
   await t.waitForSelector("#r-hasil form");
   await t.waitForSelector("#r-chat .gelembung");
-  assert.equal(await t.locator("#r-abaikan").isVisible(), false);
+  assert.equal(await t.locator("#akar-modal [data-kenali]").count(), 0, "Tim Toko tidak bisa menandai internal");
   await t.locator('#r-hasil [name="hasil"][value="tidak"]').check({ force: true });
   await t.click("#r-hasil .btn-utama");
   await t.locator("#r-hasil .salah", { hasText: "Pilih alasan" }).waitFor();
@@ -242,7 +251,7 @@ try {
   await buka(l, "leads");
   await l.fill('[name="cari"]', "");
   await l.locator('[data-status=""]').click();
-  const barisReview = sesi.filter((x) => x.toko === "ARIFIN" && x.tanggal >= batas7 && x.nKeluar > 0 && x.lead && x.hasil !== "bukan" && !x.review && x.id !== target).sort((p, q) => q.mulai - p.mulai)[0];
+  const barisReview = sesi.filter((x) => x.toko === "ARIFIN" && x.tanggal >= batas7 && x.nKeluar > 0 && x.jenis === "customer" && x.awalMasuk && x.hasil !== "bukan" && !x.review && x.id !== target).sort((p, q) => q.mulai - p.mulai)[0];
   await l.click(`#l-tabel [data-buka="${barisReview.id}"] .tautan-baris`);
   await l.click("#r-review [data-mulai]");
   for (const y of await l.$$('#r-review .nilai-review input[value="ya"]:not([disabled])')) {
@@ -259,16 +268,93 @@ try {
   assert.ok(s.review.skor >= 80 && s.review.skor <= 100);
   assert.equal(s.kru, "Budi");
   await foto(l, "08-review");
-  await l.click("#r-abaikan button");
-  await l.click("[data-ya]");
-  await roti(l, "Nomor diabaikan");
-  assert.equal((await bacaDok("wtKontak", barisReview.kontak)).abaikan, true);
-  assert.ok((await bacaKoleksi("wtSesi")).filter((x) => x.kontak === barisReview.kontak).every((x) => x.abaikan));
-  await l.locator("#r-abaikan button", { hasText: "Hitung lagi" }).click();
-  await roti(l, "Nomor dihitung lagi");
-  assert.equal((await bacaDok("wtSesi", barisReview.id)).abaikan, false);
+  lulus("Kepala Toko mereview chat, skor dan nama kru tersimpan");
+
+  /* ---------- customer atau internal ---------- */
+  const di = (nomor) => sesi.filter((x) => x.toko === "ARIFIN" && x.tanggal >= batas7 && x.nomor === nomor).length;
+  const semula = { customer: await jumlah(l, "customer"), internal: await jumlah(l, "internal"), cek: await jumlah(l, "cek") };
+  const punya = di(barisReview.nomor);
+  await l.click('#r-nomor [data-kenali="internal"]');
+  await l.click('#akar-modal [data-bagian="supplier"]');
+  await roti(l, "masuk Internal (Supplier/Sales)");
+  let daftar = await bacaDok("wtInternal", "manual");
+  assert.deepEqual([daftar.isi[barisReview.nomor].bagian, daftar.isi[barisReview.nomor].oleh], ["supplier", "Kepala Arifin"]);
+  await l.locator("#r-siapa h3", { hasText: "Internal, Supplier/Sales" }).waitFor();
+  assert.equal(await jumlah(l, "customer"), semula.customer - punya);
+  assert.equal(await jumlah(l, "internal"), semula.internal + punya);
+  assert.equal(await l.locator("#r-hasil").isVisible(), false, "chat internal tidak punya hasil closing");
+  await foto(l, "08b-internal");
+  await l.click('#r-siapa [data-kenali="customer"]');
+  await roti(l, "dihitung sebagai customer");
+  await l.waitForSelector("#r-nomor [data-hapus-tanda]");
+  daftar = await bacaDok("wtInternal", "manual");
+  assert.ok(!daftar.isi[barisReview.nomor] && daftar.customer[barisReview.nomor]);
+  await l.click("#r-nomor [data-hapus-tanda]");
+  await roti(l, "Tanda untuk");
+  assert.equal((await bacaDok("wtInternal", "manual")).customer[barisReview.nomor], undefined);
+  assert.equal(await jumlah(l, "customer"), semula.customer);
+  s = await bacaDok("wtSesi", barisReview.id);
+  assert.equal(s.review.oleh, "Kepala Arifin", "menandai nomor tidak menghapus review");
   await l.locator("#akar-modal [data-tutup]").first().click();
-  lulus("Kepala Toko mereview chat, mengabaikan nomor, lalu membatalkannya");
+  lulus("Kepala Toko memindah satu nomor ke Internal, lalu ke Customer, lalu menghapus tandanya: hitungan ikut berubah tanpa muat ulang");
+
+  await l.locator('[name="jenis"][value="cek"]').check({ force: true });
+  await l.locator("#l-tabel tr", { hasText: "Rio Sales Cat" }).locator('[data-kenali="internal"]').click();
+  assert.match(await l.getAttribute('#akar-modal [data-bagian="supplier"]', "class"), /btn-utama/, "tebakan bagian diberi warna");
+  await l.click('#akar-modal [data-bagian="supplier"]');
+  await l.locator("#l-tabel, #isi", { hasText: "sudah jelas" }).first().waitFor();
+  assert.equal(await jumlah(l, "cek"), semula.cek - 1);
+  await buka(a, "nomor");
+  await a.locator("#n-isi tr", { hasText: "Rio Sales Cat" }).locator("text=Kepala Arifin").waitFor();
+  assert.equal(await l.evaluate(() => !!document.querySelector("#n-grup")), false);
+  await l.locator('[name="jenis"][value="customer"]').check({ force: true });
+  lulus("Chat Perlu dicek dipastikan dari daftar Leads, langsung terlihat di Nomor Internal milik admin");
+
+  /* ---------- Nomor Internal: tambah, impor Excel, grup ---------- */
+  await a.click("[data-tambah]");
+  await a.fill('#akar-modal [name="nama"]', "SCM Uji");
+  assert.equal(await a.locator('#akar-modal [name="bagian"]:checked').getAttribute("value"), "scm", "bagian ditebak dari nama");
+  await a.fill('#akar-modal [name="nomor"]', "0800-0009-101");
+  await a.click("#akar-modal .btn-utama");
+  await a.locator("#akar-modal .salah", { hasText: "sudah ada: Rio Sales Cat" }).waitFor();
+  await a.fill('#akar-modal [name="nomor"]', "0800 5555 001");
+  await a.click("#akar-modal .btn-utama");
+  await roti(a, "SCM Uji masuk Internal (SCM)");
+  const [format] = await Promise.all([a.waitForEvent("download"), a.click("[data-format]")]);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile(await format.path());
+  const ws = wb.getWorksheet("Nomor Internal");
+  const isian = [
+    ["Kepala Gudang Uji", "0800 5555 002", "Gudang", ""],
+    ["Kru Arifin Uji", 8005555003, "Kru toko", "ARIFIN"], // nomor yang berubah jadi angka di Excel
+    ["Kembar Uji", "+62 800-5555-002", "Gudang", ""],
+    ["Nomor Salah", "123", "SCM", ""],
+    ["Bagian Salah", "0800 5555 004", "Satpam", ""],
+    ["Toko Salah", "0800 5555 005", "", "Bukan Toko"],
+    ["SCM Uji Baru", "08005555001", "scm", ""],
+  ];
+  isian.forEach((b, i) => b.forEach((v, j) => (ws.getCell(i + 2, j + 1).value = v)));
+  const berkas = Buffer.from(await wb.xlsx.writeBuffer());
+  const [pilih] = await Promise.all([a.waitForEvent("filechooser"), a.click("[data-impor]")]);
+  await pilih.setFiles({ name: "nomor.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: berkas });
+  await a.locator("#akar-modal h2", { hasText: "Periksa sebelum menyimpan" }).waitFor();
+  const keterangan = await a.$$eval("#akar-modal tbody tr", (r) => r.map((x) => x.lastElementChild.textContent));
+  assert.deepEqual(keterangan, ["Baru", "Baru", "Nomor sama dengan baris 2.", 'Nomor "123" belum benar.', 'Bagian "Satpam" tidak dikenal.', 'Toko "Bukan Toko" tidak ada di daftar.', "Diperbarui"]);
+  await foto(a, "08c-impor");
+  await a.click("#akar-modal .btn-utama");
+  await roti(a, "3 nomor disimpan");
+  daftar = await bacaDok("wtInternal", "manual");
+  assert.deepEqual([daftar.isi["628005555001"].nama, daftar.isi["628005555002"].bagian, daftar.isi["628005555003"].toko, daftar.isi["628000009101"].nama], ["SCM Uji Baru", "gudang", "ARIFIN", "Rio Sales Cat"]);
+  assert.equal(daftar.isi["628005555004"], undefined);
+  await a.locator("#n-grup .grup-baris", { hasText: "Promo Tukang" }).locator("input").check();
+  await roti(a, "dianggap internal");
+  assert.equal(Object.values((await bacaDok("wtInternal", "pilihanGrup")).isi).filter(Boolean).length, 1);
+  await a.locator("#n-isi tr", { hasText: "Kepala Gudang Uji" }).locator("[data-hapus]").click();
+  await a.click("[data-ya]");
+  await roti(a, "Tanda untuk Kepala Gudang Uji dihapus");
+  assert.equal((await bacaDok("wtInternal", "manual")).isi["628005555002"], undefined);
+  await foto(a, "08d-nomor-internal");
+  lulus("Nomor Internal: tambah satu, impor 7 baris Excel (3 disimpan, 4 ditolak dengan alasannya), pilih grup, hapus tanda");
 
   // Perubahan Tim Toko langsung terlihat admin.
   await buka(a, "leads");
@@ -281,13 +367,13 @@ try {
   await buka(a, "dashboard");
   await a.waitForSelector("#isi svg");
   await foto(a, "09-dashboard");
-  for (const h of ["dashboard", "leads", "review", "pengguna", "audit"]) {
+  for (const h of ["dashboard", "leads", "review", "nomor", "pengguna", "audit"]) {
     await buka(a, h);
     await a.waitForTimeout(400);
     const [d] = await Promise.all([a.waitForEvent("download", { timeout: 25000 }), a.click("#isi [data-excel], #isi [data-ekspor]")]);
     assert.match(d.suggestedFilename(), /\.xlsx$/);
   }
-  lulus("Dashboard terbuka, 5 file Excel terunduh di bawah aturan keamanan browser yang dipakai Hosting");
+  lulus("Dashboard terbuka, 6 file Excel terunduh di bawah aturan keamanan browser yang dipakai Hosting");
 
   /* ---------- toko baru = warna baru ---------- */
   await buka(a, "toko");
@@ -362,7 +448,7 @@ try {
   /* ---------- catatan aktivitas ---------- */
   const audit = await bacaKoleksi("wtAudit");
   const aksi = new Set(audit.map((x) => x.aksi));
-  for (const x of ["Buat admin pertama", "Masuk", "Tambah pengguna", "Tandai hasil", "Review chat", "Abaikan nomor", "Batal abaikan nomor", "Tambah toko", "Hapus toko", "Ubah pengaturan", "Ganti token Fonnte", "Reset kata sandi", "Ubah pengguna", "Hapus pengguna", "Ganti kata sandi"]) assert.ok(aksi.has(x), `audit: ${x}`);
+  for (const x of ["Buat admin pertama", "Masuk", "Tambah pengguna", "Tandai hasil", "Review chat", "Tandai internal", "Tandai customer", "Hapus tanda nomor", "Impor nomor internal", "Ubah grup internal", "Tambah toko", "Hapus toko", "Ubah pengaturan", "Ganti token Fonnte", "Reset kata sandi", "Ubah pengguna", "Hapus pengguna", "Ganti kata sandi"]) assert.ok(aksi.has(x), `audit: ${x}`);
   assert.ok(audit.every((x) => !JSON.stringify(x).includes("token-uji") && !JSON.stringify(x).includes(sandiBaru)));
   await buka(a, "audit");
   await a.waitForSelector("#isi table tbody tr");

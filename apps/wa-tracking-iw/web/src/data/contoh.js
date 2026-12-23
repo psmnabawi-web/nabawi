@@ -1,4 +1,4 @@
-// DATA CONTOH. Semua nama, nomor, dan isi chat di file ini karangan untuk mencoba aplikasi, bukan data pelanggan Inti Warna.
+// DATA CONTOH. Semua nama, nomor, dan isi chat di file ini karangan untuk mencoba aplikasi, bukan data customer atau kru Inti Warna.
 // Chat dibuat dari naskah, lalu angkanya dihitung oleh mesin yang sama dengan aplikasi asli (shared/engine.mjs).
 import { SETELAN_AWAL, TOKO_AWAL, LAPORAN_AWAL } from "../../../shared/defaults.mjs";
 import { dariWib, hariIni, hitungSesi, skorReview, tambahHari, urutkanPesan } from "../../../shared/engine.mjs";
@@ -34,10 +34,10 @@ const SIFAT = {
   ARIFIN: [13, 3.2, 0.34], TJ: [10, 2.4, 0.38], AF: [6, 4.6, 0.27], BW: [8, 3.0, 0.31], PSP: [6, 5.8, 0.22],
   UBA: [5, 3.8, 0.29], PYK: [7, 2.9, 0.33], HR: [9, 4.1, 0.3], KTP: [5, 7.5, 0.18], PLAJU: [6, 9.2, 0.16],
 };
-// Pola jam masuk chat pelanggan (0-23).
+// Pola jam masuk chat customer (0-23).
 const JAM_RAMAI = [0, 0, 0, 0, 0, 1, 2, 4, 9, 12, 13, 11, 8, 9, 10, 9, 7, 4, 3, 4, 4, 2, 1, 0];
 
-// Naskah: [siapa, teks, jeda menit]. P = pelanggan, T = toko (jeda pertama T dipakai sebagai waktu respon toko).
+// Naskah: [siapa, teks, jeda menit]. P = customer, T = toko (jeda pertama T dipakai sebagai waktu respon toko).
 const NASKAH = [
   { hasil: "closing", isi: [["P", "Siang kak, ada cat tembok putih untuk dalam rumah?"], ["T", "Selamat siang, dengan Inti Warna. Ada Pak, untuk ruangan apa dan kira-kira luasnya berapa?"], ["P", "Kamar 2 ruangan, dindingnya sekitar 60 meter", 3], ["T", "Untuk 60 meter dua lapis kira-kira 12 liter Pak. Bisa pakai kemasan pail, lebih hemat. Mau saya siapkan?", 2], ["P", "Boleh, saya ambil sekarang ya. Alamat tokonya di mana?", 4], ["T", "Siap Pak, saya kirim lokasinya. Terima kasih Pak, murah rezeki", 1]] },
   { hasil: "closing", isi: [["P", "Kak bisa tinting warna sesuai kartu warna?"], ["T", "Bisa Bu, silakan kirim kode warnanya. Untuk interior atau eksterior?"], ["P", "Ini kodenya", 5, "foto"], ["T", "Warna ini bisa dibuat Bu, prosesnya sekitar 10 menit. Mau kemasan galon atau pail?", 3], ["P", "Galon 2. Minta no rekening, saya transfer", 6], ["T", "Baik Bu, saya kirim nota dan rekeningnya", 2], ["P", "Sudah transfer ya kak", 12, "foto"], ["T", "Pembayaran diterima Bu, barang dikirim sore ini. Terima kasih, murah rezeki", 4]] },
@@ -54,13 +54,29 @@ const NASKAH = [
   { hasil: "closing", isi: [["P", "Sore kak, tokonya sebelah mana ya?"], ["T", "Kami di pinggir jalan besar Kak, saya kirim lokasinya"], ["T", "", 1, "lokasi"], ["P", "Oh dekat, saya meluncur ke sana", 5], ["T", "Siap Kak, hati-hati di jalan", 2]] },
   { hasil: "closing", isi: [["P", "Pagi pak, saya borongan ruko 4 lantai. Mau order cat dasar dan cat tembok"], ["T", "Selamat pagi Pak, dengan Inti Warna. Siap, boleh kirim luas bidangnya? Saya hitungkan kebutuhan per lantai"], ["P", "Total 850 meter, eksterior 300", 6], ["T", "Baik Pak, saya buatkan penawaran untuk interior dan eksterior. Sebentar ya", 4], ["T", "", 18, "dokumen"], ["P", "Oke, invoice dikirim ke email ya. Saya bayar DP hari ini", 25], ["T", "Siap Pak, terima kasih. Murah rezeki", 3]] },
 ];
+// Hanya menyapa, tidak pernah bertanya. Dibalas toko, tetapi tidak dihitung leads.
+const HANYA_SAPA = ["Halo kak", "Assalamualaikum", "P", "Selamat siang admin", "Permisi kak"];
+const BALAS_SAPA = ["Halo Kak, ada yang bisa kami bantu?", "Silakan Kak, sedang cari cat untuk apa?", "Siap Kak, mau tanya cat apa?"];
+// Chat internal: [bagian, naskah]. P = orang internal, T = toko. Sebagian isinya persis seperti customer, yang membedakan nomornya.
+const NASKAH_INTERNAL = [
+  ["toko", [["P", "Cat genteng merah yang pail di sana masih ada berapa?"], ["T", "Ada 4, mau diambil?", 6], ["P", "Kirim 2 ya, ada customer yang nunggu", 3]]],
+  ["toko", [["P", "Stok cat minyak hitam 1 kg ready?"], ["T", "Kosong juga di sini, coba toko sebelah", 9]]],
+  ["toko", [["T", "Kak, galon putih tulang ada berapa di sana?"], ["P", "Ada 7, perlu berapa?", 11], ["T", "Minta 3 ya, sore diambil", 4]]],
+  ["scm", [["P", "Mohon kirim hasil stok opname cat tembok sore ini ya"], ["T", "Siap Pak, sore saya kirim", 14]]],
+  ["scm", [["T", "Pak, permintaan transfer stok cat kayu sudah saya kirim"], ["P", "Oke, besok jalan ikut armada", 22]]],
+  ["gudang", [["P", "Surat jalan yang tadi pagi sudah diterima?"], ["T", "Sudah Pak, barang lengkap", 17]]],
+  ["kru", [["P", "Besok saya tukar shift ya, sudah izin kepala toko"], ["T", "Oke siap", 12]]],
+  ["kru", [["P", "Kunci gudang ditaruh di mana?"], ["T", "Di laci kasir", 5], ["P", "Oke makasih", 2]]],
+  ["pusat", [["P", "Laporan harian kemarin belum masuk, tolong dikirim ya"], ["T", "Baik Bu, segera", 19]]],
+  ["supplier", [["P", "Siang Pak, pesanan kuas minggu ini jadi berapa lusin?"], ["T", "Nanti dikabari dari kantor pusat ya", 25]]],
+];
 const TANPA_BALAS = ["Halo kak", "Kak stok roll ada?", "Berapa harga cat genteng yang galon?", "Masih buka?", "Toko buka sampai jam berapa ya?"];
 // Kalimat ajakan yang ditambahkan ke sebagian balasan toko.
 const AJAKAN = ["Mau saya siapkan sekalian?", "Bisa diantar hari ini, mau pesan berapa?", "Kalau cocok saya buatkan notanya ya.", "Silakan datang ke toko, kami tunggu ya."];
 // Catatan coaching contoh, dipilih dari poin yang belum terpenuhi.
 const COACHING = {
-  ajak: "Setelah menyebut harga, langsung tawarkan: mau diantar atau diambil?", salam: "Sapa dulu dan sebut Inti Warna, baru jawab pertanyaannya.", sla: "Balas singkat dulu supaya pelanggan tahu kita ada, detail menyusul.",
-  gali: "Tanya luas bidang dan dalam atau luar ruangan sebelum menyebut produk.", info: "Sebut merek, ukuran, dan harga dalam satu pesan.", hitung: "Bantu hitung liternya, jangan suruh pelanggan kira-kira.",
+  ajak: "Setelah menyebut harga, langsung tawarkan: mau diantar atau diambil?", salam: "Sapa dulu dan sebut Inti Warna, baru jawab pertanyaannya.", sla: "Balas singkat dulu supaya customer tahu kita ada, detail menyusul.",
+  gali: "Tanya luas bidang dan dalam atau luar ruangan sebelum menyebut produk.", info: "Sebut merek, ukuran, dan harga dalam satu pesan.", hitung: "Bantu hitung liternya, jangan suruh customer kira-kira.",
   alternatif: "Stok kosong harus langsung diikuti pilihan pengganti.", tutup: "Tutup dengan terima kasih dan murah rezeki.",
 };
 const FOLLOW_UP = [
@@ -93,21 +109,54 @@ export function buatContoh() {
   const kontak = new Map(toko.map((t) => [t.kode, []]));
   let nomor = 10000;
 
-  const simpan = (t, r, pesan) => {
+  // Orang internal. nama = nama yang disimpan di HP toko, namaWa = nama yang mereka tulis sendiri di WhatsApp.
+  const nomorToko = (t) => `62800111${1000 + t.urut}`;
+  const orang = {
+    scm: [{ nomor: "628002220001", nama: "Hasan SCM", namaWa: "Hasan" }],
+    gudang: [{ nomor: "628002220002", nama: "Kepala Gudang", namaWa: "Anto" }],
+    pusat: [{ nomor: "628002220003", nama: "Bu Ratna", namaWa: "Ratna" }],
+    supplier: [{ nomor: "628002220004", nama: "Rio Kuas", namaWa: "Rio" }],
+  };
+  // Kru tersimpan dengan nama depan saja. Mereka dikenali karena ikut grup kru di WhatsApp.
+  const kruInternal = new Map(toko.map((t) => [t.kode, KRU[t.kode].map((nama, i) => ({ nomor: `62800333${1000 + t.urut * 10 + i}`, nama, namaWa: nama }))]));
+  const grupKru = toko.map((t, i) => ({ id: `1203630000000002${String(i).padStart(2, "0")}@g.us`, nama: `Contoh: Kru IW ${t.pendek}`, toko: [t.kode], otomatis: true, nomor: kruInternal.get(t.kode).map((k) => k.nomor) }));
+  const grupInternal = [
+    { id: "120363000000000290@g.us", nama: "Contoh: Koordinasi Kepala Toko IW", toko: toko.map((t) => t.kode), otomatis: true, nomor: [...toko.map(nomorToko), "628002220001", "628002220002"] },
+    ...grupKru,
+    { id: "120363000000000291@g.us", nama: "Contoh: Promo Tukang", toko: ["ARIFIN", "HR"], otomatis: false, nomor: [] },
+  ];
+  const tandaAwal = (nama, bagian, hariLalu) => ({ nama, bagian, toko: "", oleh: "Admin Contoh", at: now - hariLalu * 24 * 3600e3 });
+  const internal = {
+    isi: { "628002220003": tandaAwal("Bu Ratna", "pusat", 12), "628002220004": tandaAwal("Rio Kuas", "supplier", 9) },
+    customer: {},
+    tokoIw: Object.fromEntries(toko.map((t) => [nomorToko(t), t.kode])),
+    grup: Object.fromEntries(grupInternal.filter((g) => g.otomatis).flatMap((g) => g.nomor.map((n) => [n, g.nama]))),
+    multi: { "628000009103": 4 },
+  };
+  const orangInternal = (r, t, bagian) => {
+    if (bagian === "toko") {
+      const lain = pilih(r, toko.filter((x) => x.kode !== t.kode));
+      return { nomor: nomorToko(lain), nama: `IW ${lain.pendek}`, namaWa: `Inti Warna ${lain.pendek}` };
+    }
+    return bagian === "kru" ? pilih(r, kruInternal.get(t.kode)) : pilih(r, orang[bagian]);
+  };
+
+  const simpan = (t, r, pesan, dari = null) => {
     const p = urutkanPesan(pesan.filter((x) => x.at <= now));
     if (!p.length) return null;
-    // Seperempat chat datang dari pelanggan lama yang terakhir chat lebih dari 2 hari sebelumnya.
+    // Seperempat chat datang dari customer lama yang terakhir chat lebih dari 2 hari sebelumnya.
     const lama = kontak.get(t.kode).filter((k) => p[0].at - k.akhir > 48 * 3600e3);
-    let k = lama.length && r() < 0.27 ? pilih(r, lama) : null;
+    let k = dari || (lama.length && r() < 0.27 ? pilih(r, lama) : null);
     const kontakBaru = !k;
     if (!k) {
-      k = { nomor: `628000000${nomor++}`, nama: `${pilih(r, NAMA)}${pilih(r, KET)}`, akhir: 0 };
+      const depan = pilih(r, NAMA);
+      k = { nomor: `628000000${nomor++}`, nama: `${depan}${pilih(r, KET)}`, namaWa: depan, akhir: 0 };
       kontak.get(t.kode).push(k);
     }
     k.akhir = p[p.length - 1].at;
     const id = `${t.kode}_${k.nomor}_${p[0].at}`;
     const s = {
-      id, toko: t.kode, kontak: `${t.kode}_${k.nomor}`, nomor: k.nomor, nama: k.nama, kontakBaru,
+      id, toko: t.kode, kontak: `${t.kode}_${k.nomor}`, nomor: k.nomor, nama: k.nama, namaWa: k.namaWa || "", kontakBaru: kontakBaru || !!dari?.baru,
       hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", ditandaiAt: 0, review: null, ...hitungSesi(p, t, setelan, { kru: KRU[t.kode] }),
     };
     sesi.set(id, s);
@@ -136,6 +185,12 @@ export function buatContoh() {
           pesan = [{ id: `a${i}`, arah: "masuk", tipe: "teks", teks: pilih(r, TANPA_BALAS), at: mulai }];
           hasil = r() < 0.4 ? "tidak" : "";
           if (hasil) ekstra.alasan = "lambat";
+        } else if (u < 0.13) {
+          const balasSapa = buka ? mulai + balas * Math.exp((r() - 0.5) * 2.2) * MENIT : dariWib(jam < 8 ? tanggal : tambahHari(tanggal, 1), "08:00") + balas * MENIT;
+          pesan = [
+            { id: "s1", arah: "masuk", tipe: "teks", teks: pilih(r, HANYA_SAPA), at: mulai },
+            { id: "s2", arah: "keluar", tipe: "teks", teks: pilih(r, BALAS_SAPA), at: Math.round(balasSapa) },
+          ];
         } else {
           const lulus = r() < peluang;
           const calon = NASKAH.filter((x) => (lulus ? x.hasil === "closing" : x.hasil !== "closing"));
@@ -168,7 +223,7 @@ export function buatContoh() {
           hasil = naskah.hasil;
           Object.assign(ekstra, { alasan: naskah.alasan || "", nilai: hasil === "closing" && r() < 0.8 ? Math.round((150 + r() * r() * 5200) / 5) * 5000 : 0 });
         }
-        if (u >= 0.07) {
+        if (u >= 0.13) {
           const akhir = pesan[pesan.length - 1];
           if (akhir.arah === "masuk" && r() < 0.93) pesan.push({ id: "z", arah: "keluar", tipe: "teks", teks: pilih(r, TUTUP), at: akhir.at + Math.round((2 + r() * 8) * MENIT) });
         }
@@ -191,6 +246,16 @@ export function buatContoh() {
             s.review = { item, skor: skorReview(item, setelan), catatan: lemah.length ? COACHING[pilih(r, lemah)] : "Sudah bagus, pertahankan.", oleh: `Kepala Toko ${t.pendek}`, at: Math.min(now, s.akhir + 20 * 3600e3) };
           }
         }
+      }
+      // Chat internal: tanya stok antar toko, SCM, gudang, kru, kantor pusat
+      for (let i = 0; i < 1 + Math.round(r() * leads * 0.35); i++) {
+        const [bagian, naskah] = pilih(r, NASKAH_INTERNAL);
+        let at = dariWib(tanggal, "08:10") + Math.floor(r() * 500) * MENIT;
+        const p = naskah.map(([siapa, teks, jeda], k) => {
+          if (k) at += (jeda || 5) * (0.5 + r()) * MENIT;
+          return { id: `i${k}`, arah: siapa === "P" ? "masuk" : "keluar", tipe: "teks", teks, at: Math.round(at) };
+        });
+        simpan(t, r, p, orangInternal(r, t, bagian));
       }
       // Follow up yang dimulai toko
       for (let i = 0; i < Math.round(r() * 3); i++) {
@@ -219,11 +284,27 @@ export function buatContoh() {
     simpan(t, acak(`tunggu-${i}`), [{ id: "w1", arah: "masuk", tipe: "teks", teks, at: now - menit * MENIT }]);
   });
 
+  // Chat yang belum jelas customer atau internal: mesin tidak menebak, orang yang memastikan.
+  const cek = [
+    ["ARIFIN", 95, { nomor: "628000009101", nama: "Rio Sales Cat", namaWa: "Rio" }, "Siang Pak, bulan ini ada program baru untuk toko, boleh saya mampir?"],
+    ["HR", 130, { nomor: "628000009102", nama: "Fandi", namaWa: "Fandi" }, "Pak, surat jalan yang kemarin sudah ada?"],
+    ["TJ", 210, { nomor: "628000009103", nama: "Rangga", namaWa: "Rangga" }, "Cat putih yang pail di sana ada berapa?"],
+    ["KTP", 26 * 60, { nomor: "628000009104", nama: "Gudang Sentosa", namaWa: "Sentosa" }, "Kak, harga cat minyak per dus berapa ya?"],
+    ["PLAJU", 27 * 60, { nomor: "628000009105", nama: "Vino", namaWa: "Vino" }, "Permisi, apakah ada lowongan kerja di toko?"],
+  ];
+  cek.forEach(([kode, menit, k, teks], i) => {
+    const t = toko.find((x) => x.kode === kode);
+    const at = now - menit * MENIT;
+    const p = [{ id: "c1", arah: "masuk", tipe: "teks", teks, at }];
+    if (i !== 2) p.push({ id: "c2", arah: "keluar", tipe: "teks", teks: "Sebentar ya Pak, saya cek dulu", at: at + (6 + i) * MENIT });
+    simpan(t, acak(`cek-${i}`), p, { ...k, baru: true });
+  });
+
   const perangkat = {};
   for (const t of toko) {
     const milik = [...sesi.values()].filter((s) => s.toko === t.kode);
     perangkat[t.kode] = {
-      status: "tersambung", nomor: `62800111${String(1000 + t.urut)}`, nama: `Inti Warna ${t.pendek}`,
+      status: "tersambung", nomor: nomorToko(t), nama: `Inti Warna ${t.pendek}`,
       sejak: now - (12 + t.urut) * 24 * 3600e3, terakhirPesan: Math.max(...milik.map((s) => s.akhir)), galat: "",
     };
   }
@@ -256,5 +337,5 @@ export function buatContoh() {
   for (const s of [...sesi.values()].filter((x) => x.ditandaiAt).sort((a, b) => b.ditandaiAt - a.ditandaiAt).slice(0, 60)) {
     audit.push({ id: `a-${s.id}`, at: s.ditandaiAt, nama: s.ditandaiOleh, peran: "staff", aksi: "Tandai hasil", toko: s.toko, ringkas: `${s.nama}: ${s.hasil === "closing" ? "Closing" : s.hasil === "tidak" ? "Tidak closing" : "Bukan calon pembeli"}` });
   }
-  return { toko, setelan, sesi, chat, perangkat, pengguna, grup, laporan, audit };
+  return { toko, setelan, sesi, chat, perangkat, pengguna, grup, laporan, audit, internal, grupInternal, pilihanGrup: {} };
 }

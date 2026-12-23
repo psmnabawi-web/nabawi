@@ -78,3 +78,15 @@ jobs:
         run: node scripts/pasang-firebase.mjs
       - name: Periksa yang terpasang
         run: node scripts/cek-terpasang.mjs "${{ steps.pasang.outputs.alamat }}"
+      - name: Buka di browser sungguhan, laptop dan HP
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright-core@1
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/cek-browser.cjs "${{ steps.pasang.outputs.alamat }}" "$RUNNER_TEMP/layar"
+      - name: Simpan tangkapan layar (isinya hanya data contoh)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tangkapan-layar
+          path: ${{ runner.temp }}/layar
+          retention-days: 14
+          if-no-files-found: ignore

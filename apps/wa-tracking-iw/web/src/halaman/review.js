@@ -36,7 +36,7 @@ export const review = {
       const now = sekarang();
       const daftarToko = tokoKonteks();
       const kode = new Set(daftarToko.map((t) => t.kode));
-      const isi = semua.filter((s) => kode.has(s.toko) && !s.abaikan);
+      const isi = semua.filter((s) => kode.has(s.toko) && s.jenis === "customer");
       const sudah = isi.filter(adaReview).sort((a, b) => b.review.at - a.review.at);
       const prio = new Map();
       const belum = isi.filter((s) => leadSah(s) && !adaReview(s) && s.nKeluar + s.nMasuk > 0);
@@ -80,7 +80,7 @@ export const review = {
           })
           .join("")}</tbody></table></div></section>` : ""}
         <section class="kartu"><header class="kartu-kepala"><div><h2>Sudah direview</h2><p>${esc(judulKonteks())}, ${esc(teksRentang(rent))}</p></div>${sudah.length ? `<button class="btn btn-garis btn-kecil" data-excel>${ikon("unduh", 16)}Excel</button>` : ""}</header>
-          ${sudah.length ? `<div class="gulung"><table class="tbl susun"><thead><tr><th>Pelanggan</th><th>Kru</th><th class="ka">Skor</th><th>Catatan coaching</th><th>Reviewer</th><th>Hasil</th></tr></thead><tbody>${sudah
+          ${sudah.length ? `<div class="gulung"><table class="tbl susun"><thead><tr><th>Customer</th><th>Kru</th><th class="ka">Skor</th><th>Catatan coaching</th><th>Reviewer</th><th>Hasil</th></tr></thead><tbody>${sudah
             .slice(0, tampilSudah)
             .map((s) => `<tr data-buka="${esc(s.id)}"><td class="penuh"><button class="tautan-baris" data-id="${esc(s.id)}">${daftarToko.length > 1 ? titik(cariToko(s.toko)) : ""}<b>${esc(s.nama || "Tanpa nama")}</b></button><span class="kecil redup-teks bawah-nama">${tglPendek(s.tanggal)}${daftarToko.length > 1 ? `, ${esc(namaToko(s.toko))}` : ""}</span></td>
               <td data-l="Kru">${esc(kruReview(s))}</td><td class="ka" data-l="Skor"><b class="${s.review.skor < S.targetSkor ? "teks-bahaya" : ""}">${s.review.skor}</b></td><td class="penuh" data-l="Catatan coaching">${esc(s.review.catatan || "-")}</td><td data-l="Reviewer">${esc(s.review.oleh || "-")}</td><td data-l="Hasil">${hasilHtml(s)}</td></tr>`)
@@ -124,7 +124,7 @@ export const review = {
           try {
             const kode = new Set(tokoKonteks().map((t) => t.kode));
             const { excelReview } = await import("../excel.js");
-            await excelReview(semua.filter((s) => kode.has(s.toko) && adaReview(s)), { ...rentang(saringan), cakupan: judulKonteks() });
+            await excelReview(semua.filter((s) => kode.has(s.toko) && s.jenis === "customer" && adaReview(s)), { ...rentang(saringan), cakupan: judulKonteks() });
             toast("File Excel siap.", "ok");
           } catch (x) {
             toast(`Gagal membuat Excel: ${x.message}`, "galat");

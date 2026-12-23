@@ -1,8 +1,9 @@
-// Panel rincian satu sesi: isi chat, tandai hasil, review chat, dan riwayat pelanggan.
+// Panel rincian satu sesi: siapa yang chat, isi chat, tandai hasil, review chat, dan riwayat nomor itu.
 import { $, $$, angka, dialog, durasi, esc, ikon, inisial, jamTitik, kapanKalimat, kelasToko, pil, rupiah, salin, sibuk, tanya, tgl, tglPendek, toast } from "./ui.js";
-import { boleh, cariToko, dengar, namaToko, sekarang, st } from "./state.js";
-import { TANDA, dalamSla, hitungSesi, kruSesi, menungguBalasan, namaAlasan, namaWaktu, nomorTersembunyi, skorReview, suhuSesi, tampilNomor, tandaSesi, wib } from "../../shared/engine.mjs";
-import { HASIL, SUHU } from "../../shared/defaults.mjs";
+import { boleh, cariToko, dengar, kenali, sekarang, st } from "./state.js";
+import { TANDA, baruMenyapa, dalamSla, hitungSesi, kruSesi, menungguBalasan, namaAlasan, namaWaktu, nomorTersembunyi, skorReview, suhuSesi, tampilNomor, tandaSesi, wib } from "../../shared/engine.mjs";
+import { BAGIAN, HASIL, SUHU } from "../../shared/defaults.mjs";
+import { klikKenali, pilihBagian, tandaiNomor, tombolKenali } from "./tandai.js";
 
 const NAMA_TIPE = { foto: "Foto", video: "Video", suara: "Pesan suara", dokumen: "Dokumen", stiker: "Stiker", lokasi: "Lokasi", kontak: "Kontak", telepon: "Panggilan", katalog: "Katalog", pesanan: "Pesanan", lain: "Pesan lain" };
 
@@ -11,15 +12,18 @@ export const suhuHtml = (s) => {
   return `<span class="suhu"><i class="${k}"></i>${SUHU[k]}</span>`;
 };
 export function hasilHtml(s) {
-  if (s.abaikan) return pil("Diabaikan");
+  if (s.jenis === "internal") return pil(`Internal: ${BAGIAN[s.bagian] || BAGIAN.lain}`);
+  if (s.jenis === "cek") return pil("Perlu dicek", "awas");
   if (s.hasil === "closing") return pil("Closing", "baik");
   if (s.hasil === "tidak") return pil("Tidak closing");
   if (s.hasil === "bukan") return pil("Bukan calon pembeli");
-  return s.indikasi && s.lead ? pil("Sepertinya closing", "awas") : pil("Belum ditandai", "awas");
+  if (baruMenyapa(s)) return pil("Baru menyapa");
+  return s.indikasi && s.awalMasuk ? pil("Sepertinya closing", "awas") : pil("Belum ditandai", "awas");
 }
 /** Respon pertama yang mudah dibaca, dengan status target. */
 export function responHtml(s) {
-  if (!s.lead) return `<span class="redup-teks">Follow up toko</span>`;
+  if (s.jenis === "internal") return `<span class="redup-teks">Tidak dihitung</span>`;
+  if (!s.awalMasuk) return `<span class="redup-teks">Follow up toko</span>`;
   if (s.respon === null || s.respon === undefined) return s.menunggu ? `<span class="lama lewat">Belum dibalas</span>` : `<span class="redup-teks">Tidak perlu dibalas</span>`;
   return `<span class="lama ${dalamSla(s, st.setelan) === false ? "lewat" : ""}">${durasi(s.respon)}</span>`;
 }
@@ -31,6 +35,7 @@ export function tandaHtml(s, kecuali = []) {
     .map((k) => pil(TANDA[k], jenis[k] || ""))
     .join(" ");
 }
+const kenaliSatu = (s) => kenali([s])[0];
 const namaKru = (toko) => [...new Set(st.sesi.filter((s) => s.toko === toko).map(kruSesi).filter(Boolean))].sort();
 
 export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
@@ -41,30 +46,59 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
   const d = dialog({
     samping: true,
     kepala: `<div class="kepala-orang ${kelasToko(t)}"><i>${esc(inisial(s.nama || "?"))}</i><div><h2>${esc(s.nama || "Tanpa nama")}</h2><p>${esc(nomor)} · ${esc(t.nama)}</p></div></div>`,
-    isi: `<div class="rinci"><section id="r-fakta"></section><section id="r-chat"><div class="chat" tabindex="0" aria-label="Isi chat"><span class="hari">Memuat chat...</span></div>
+    isi: `<div class="rinci"><section id="r-siapa"></section><section id="r-fakta"></section><section id="r-chat"><div class="chat" tabindex="0" aria-label="Isi chat"><span class="hari">Memuat chat...</span></div>
       ${nomorTersembunyi(s.nomor) ? "" : `<div class="aksi" style="margin:0"><button class="btn btn-garis btn-kecil" data-salin>${ikon("salin", 16)}Salin nomor</button><a class="btn btn-garis btn-kecil" target="_blank" rel="noopener noreferrer" href="https://wa.me/${esc(s.nomor)}">${ikon("luar", 16)}Buka di WhatsApp</a></div>`}</section>
       <section id="r-hasil"></section><section id="r-review"></section><section id="r-riwayat" hidden></section>
-      <section id="r-abaikan"></section></div>`,
+      <section id="r-nomor"></section></div>`,
     saatTutup: () => lepas(),
   });
   const tombolSalin = $("[data-salin]", d.isi);
   if (tombolSalin) tombolSalin.onclick = () => salin(`+${s.nomor}`);
 
-  const terapkan = (baru) => {
-    s = { ...s, ...baru };
-    const i = st.sesi.findIndex((x) => x.id === s.id);
-    if (i >= 0) st.sesi[i] = { ...st.sesi[i], ...baru };
-    saatUbah && saatUbah(s);
+  const gambar = () => {
+    siapa();
     fakta();
     hasil();
     review();
-    abaikan();
   };
+  const terapkan = (baru) => {
+    // Hasil yang ditandai kru ikut menentukan customer atau bukan, jadi jenisnya dibaca ulang.
+    s = kenaliSatu({ ...s, ...baru });
+    const i = st.sesi.findIndex((x) => x.id === s.id);
+    if (i >= 0) st.sesi[i] = kenaliSatu({ ...st.sesi[i], ...baru });
+    saatUbah && saatUbah(s);
+    gambar();
+  };
+
+  /* ---------- customer atau internal ---------- */
+  function siapa() {
+    const atas = $("#r-siapa", d.isi);
+    const bawah = $("#r-nomor", d.isi);
+    const bisa = boleh("kenali");
+    const customer = s.jenis === "customer";
+    atas.hidden = customer;
+    bawah.hidden = !customer || !bisa;
+    if (s.jenis === "cek")
+      atas.innerHTML = `<div class="siapa">${ikon("cekOrang", 24)}<div><h3>Customer atau internal?</h3><p>${esc(s.sebabJenis)}. Belum dihitung leads sampai dipastikan. ${bisa ? "Cukup sekali, berlaku untuk nomor ini di semua toko." : "Kepala Toko yang memastikan. Bila ini memang calon pembeli, Anda juga bisa langsung menandai hasilnya di bawah."}</p>${bisa ? tombolKenali(s.id, { kecil: false }) : ""}</div></div>`;
+    else if (!customer)
+      atas.innerHTML = `<div class="siapa dalam">${ikon("internal", 24)}<div><h3>Internal, ${esc(BAGIAN[s.bagian] || BAGIAN.lain)}</h3><p>${esc(s.sebabJenis)}. Tidak dihitung leads, respon, dan konversi.</p>${bisa ? `<span class="kenali"><button class="btn btn-garis btn-kecil" data-kenali="customer" data-untuk="${esc(s.id)}">${ikon("customer", 16)}Ini customer</button><button class="btn btn-teks" data-ganti-bagian>Ganti bagian</button></span>` : ""}</div></div>`;
+    if (!bawah.hidden)
+      bawah.innerHTML = `${s.jenisManual ? `<p class="kecil redup-teks">${esc(s.sebabJenis)}.</p>` : ""}<div class="aksi" style="margin:0"><button class="btn btn-garis btn-kecil" data-kenali="internal" data-untuk="${esc(s.id)}">${ikon("internal", 16)}Nomor ini internal</button>${s.jenisManual ? `<button class="btn btn-teks" data-hapus-tanda>Hapus tanda customer</button>` : ""}</div>
+        <p class="kecil redup-teks">Untuk kru, SCM, gudang, toko lain, supplier, atau kurir. Semua chat dari nomor ini keluar dari hitungan leads.</p>`;
+  }
+  d.isi.addEventListener("click", (e) => {
+    if (klikKenali(e, () => s)) return;
+    if (e.target.closest("[data-ganti-bagian]")) pilihBagian(s);
+    const b = e.target.closest("[data-hapus-tanda]");
+    if (b) tandaiNomor(s, { jenis: "" }, b);
+  });
 
   /* ---------- fakta ---------- */
   function fakta() {
     const sla = dalamSla(s, st.setelan);
-    const ketSla = !s.lead ? "Dimulai toko, tidak dihitung" : sla === null ? "Belum dibalas" : sla ? `Sesuai, paling lama ${st.setelan.slaMenit} menit` : `Lewat dari ${st.setelan.slaMenit} menit`;
+    if (s.jenis === "internal")
+      return void ($("#r-fakta", d.isi).innerHTML = `<dl class="fakta"><div><dt>Mulai</dt><dd>${esc(tgl(s.tanggal))}, ${jamTitik(s.mulai)}</dd></div><div><dt>Dimulai</dt><dd>${s.awalMasuk ? "Nomor ini" : "Toko"}</dd></div><div><dt>Pesan masuk</dt><dd>${angka(s.nMasuk || 0)}</dd></div><div><dt>Pesan keluar</dt><dd>${angka(s.nKeluar || 0)}</dd></div></dl>`);
+    const ketSla = !s.awalMasuk ? "Dimulai toko, tidak dihitung" : s.jenis === "cek" ? "Belum dihitung" : sla === null ? "Belum dibalas" : sla ? `Sesuai, paling lama ${st.setelan.slaMenit} menit` : `Lewat dari ${st.setelan.slaMenit} menit`;
     const tanda = tandaHtml(s, ["tunggu", "lama"]);
     $("#r-fakta", d.isi).innerHTML = `<dl class="fakta">
       <div><dt>Mulai</dt><dd>${esc(tgl(s.tanggal))}, ${jamTitik(s.mulai)}</dd></div>
@@ -72,13 +106,14 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
       <div><dt>Target respon</dt><dd>${esc(ketSla)}</dd></div>
       <div><dt>Rata-rata balasan</dt><dd>${s.balasN ? durasi(s.balasTotal / s.balasN) : "-"}${s.balasN > 1 ? `<small class="kecil redup-teks" style="display:block;font-weight:400">Paling lama ${durasi(s.balasMaks)}</small>` : ""}</dd></div>
       <div><dt>Waktu masuk</dt><dd>${esc(namaWaktu(s.waktu, st.setelan))}</dd></div>
-      <div><dt>Pelanggan</dt><dd>${s.kontakBaru ? "Nomor baru" : "Pernah chat"}</dd></div>
+      <div><dt>Customer</dt><dd>${s.kontakBaru ? "Nomor baru" : "Pernah chat"}</dd></div>
       <div><dt>Suhu</dt><dd>${suhuHtml(s)}</dd></div>
       <div><dt>Hasil</dt><dd>${hasilHtml(s)}</dd></div></dl>
-      ${!s.dalamJam && s.lead ? `<p class="kecil redup-teks">Chat masuk di luar jam buka. Waktu respon baru dihitung sejak toko buka.</p>` : ""}
+      ${!s.dalamJam && s.awalMasuk ? `<p class="kecil redup-teks">Chat masuk di luar jam buka. Waktu respon baru dihitung sejak toko buka.</p>` : ""}
       ${s.alasanSuhu?.length || s.indikasiKet ? `<p class="kecil redup-teks">${s.alasanSuhu?.length ? `Label ${SUHU[s.suhu]} karena: ${esc(s.alasanSuhu.join(", "))}. ` : ""}${s.indikasiKet ? `Tanda closing dari ${esc(s.indikasiKet)}.` : ""}</p>` : ""}
+      ${baruMenyapa(s) ? `<p class="kecil redup-teks">Baru menyapa, belum ada yang ditanyakan. Dihitung leads begitu customer ini bertanya.</p>` : ""}
       ${tanda ? `<div class="deret">${tanda}</div>` : ""}
-      ${menungguBalasan(s, sekarang()) ? `<div class="peringatan">${ikon("balas", 20)}<p><b>Pelanggan menunggu balasan sejak ${kapanKalimat(s.menungguSejak, sekarang())}.</b> Balas lewat HP toko, aplikasi ini hanya membaca chat.</p></div>` : ""}`;
+      ${menungguBalasan(s, sekarang()) ? `<div class="peringatan">${ikon("balas", 20)}<p><b>${s.jenis === "cek" ? "Chat ini" : "Customer"} menunggu balasan sejak ${kapanKalimat(s.menungguSejak, sekarang())}.</b> Balas lewat HP toko, aplikasi ini hanya membaca chat.</p></div>` : ""}`;
   }
 
   /* ---------- isi chat ---------- */
@@ -118,7 +153,8 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
   /* ---------- tandai hasil ---------- */
   function hasil() {
     const el = $("#r-hasil", d.isi);
-    if (!boleh("tandai")) return void (el.hidden = true);
+    el.hidden = !boleh("tandai") || s.jenis === "internal";
+    if (el.hidden) return;
     const ringkas = s.hasil
       ? `<p class="redup-teks">${esc(HASIL[s.hasil])}${s.hasil === "tidak" ? `, ${esc(namaAlasan(s.alasan, st.setelan))}` : ""}${s.nilai ? `, ${rupiah(s.nilai)}` : ""}${s.kru ? `. Kru: ${esc(s.kru)}` : ""}${s.catatan ? `. ${esc(s.catatan)}` : ""}</p><p class="kecil redup-teks">Ditandai ${esc(s.ditandaiOleh || "-")}, ${s.ditandaiAt ? kapanKalimat(s.ditandaiAt, sekarang()) : "-"}</p>`
       : s.indikasi ? `<p class="redup-teks">Di chat ada kata yang biasanya berarti jadi beli. Pastikan lalu tandai.</p>` : "";
@@ -188,8 +224,8 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
   function review() {
     const el = $("#r-review", d.isi);
     const r = s.review;
-    const bisa = boleh("review") && s.nKeluar > 0 && s.hasil !== "bukan" && !s.abaikan;
-    if (!r && !bisa) return void (el.hidden = true);
+    const bisa = boleh("review") && s.nKeluar > 0 && s.hasil !== "bukan" && s.jenis === "customer";
+    if ((!r && !bisa) || s.jenis === "internal") return void (el.hidden = true);
     el.hidden = false;
     if (r && !suntingReview) {
       el.innerHTML = `<div class="kartu-kepala" style="margin:0"><div><h3>Review chat</h3><p>Oleh ${esc(r.oleh || "-")}, ${kapanKalimat(r.at, sekarang())}${kruSesi(s) ? `. Kru: ${esc(kruSesi(s))}` : ""}</p></div><span class="skor-besar">${angka(r.skor)}</span></div>
@@ -206,7 +242,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
       return;
     }
     const sla = dalamSla(s, st.setelan);
-    const otomatis = !s.lead ? "na" : sla ? "ya" : "tidak";
+    const otomatis = !s.awalMasuk ? "na" : sla ? "ya" : "tidak";
     const lama = r?.item || {};
     el.innerHTML = `<div class="kartu-kepala" style="margin:0"><div><h3>Review chat</h3><p>Jawab sesuai isi chat di atas.</p></div><span class="skor-besar" aria-live="polite">-</span></div>
       <form class="form" novalidate><div class="nilai-review">${st.setelan.review
@@ -214,7 +250,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
           const kunci = it.kode === "sla";
           const v = kunci ? otomatis : lama[it.kode];
           const op = [["ya", "Ya"], ["tidak", "Tidak"], ...(it.na || (kunci && otomatis === "na") ? [["na", "Tidak perlu"]] : [])];
-          return `<div><span>${esc(it.nama)}<small>${kunci ? `Otomatis dari data: ${!s.lead ? "sesi dimulai toko" : s.respon === null || s.respon === undefined ? "belum dibalas" : durasi(s.respon)}` : esc(it.ket)}</small></span>
+          return `<div><span>${esc(it.nama)}<small>${kunci ? `Otomatis dari data: ${!s.awalMasuk ? "sesi dimulai toko" : s.respon === null || s.respon === undefined ? "belum dibalas" : durasi(s.respon)}` : esc(it.ket)}</small></span>
             <span class="pilihan rapat" role="radiogroup" aria-label="${esc(it.nama)}">${op.map(([k, n]) => `<label><input type="radio" name="i-${esc(it.kode)}" value="${k}" ${v === k ? "checked" : ""} ${kunci && k !== otomatis ? "disabled" : ""}><span>${n}</span></label>`).join("")}</span></div>`;
         })
         .join("")}</div>
@@ -251,39 +287,28 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
     }
   }
 
-  /* ---------- riwayat dan abaikan ---------- */
+  /* ---------- riwayat ---------- */
   async function riwayat() {
     const el = $("#r-riwayat", d.isi);
     try {
-      const lain = await st.data.riwayatKontak(s);
+      const lain = kenali(await st.data.riwayatKontak(s));
       if (!lain.length || !document.contains(el)) return;
       el.hidden = false;
-      el.innerHTML = `<h3>Chat sebelumnya dari pelanggan ini</h3><div class="daftar">${lain.map((x) => `<button class="baris" data-id="${esc(x.id)}"><span class="b1"><b>${esc(tglPendek(x.tanggal))}, ${jamTitik(x.mulai)}</b></span><span class="b2">${esc(x.teksAkhir)}</span><span class="b3">${hasilHtml(x)}</span></button>`).join("")}</div>`;
+      el.innerHTML = `<h3>Chat sebelumnya dari nomor ini</h3><div class="daftar">${lain.map((x) => `<button class="baris" data-id="${esc(x.id)}"><span class="b1"><b>${esc(tglPendek(x.tanggal))}, ${jamTitik(x.mulai)}</b></span><span class="b2">${esc(x.teksAkhir)}</span><span class="b3">${hasilHtml(x)}</span></button>`).join("")}</div>`;
       $$("[data-id]", el).forEach((b) => (b.onclick = () => { const x = lain.find((y) => y.id === b.dataset.id); d.tutup(); bukaRincian(x, { saatUbah }); }));
     } catch {
       /* riwayat hanya pelengkap */
     }
   }
-  function abaikan() {
-    const el = $("#r-abaikan", d.isi);
-    if (!boleh("review")) return void (el.hidden = true);
-    el.innerHTML = s.abaikan
-      ? `<p class="redup-teks">Nomor ini diabaikan, jadi tidak masuk hitungan Leads.</p><div class="aksi" style="margin:0"><button class="btn btn-garis btn-kecil">Hitung lagi nomor ini</button></div>`
-      : `<div class="aksi" style="margin:0"><button class="btn btn-teks">Selalu abaikan nomor ini</button></div><p class="kecil redup-teks">Untuk nomor internal, supplier, atau kurir. Chat berikutnya dari nomor ini tidak dihitung.</p>`;
-    $("button", el).onclick = async () => {
-      if (!s.abaikan && !(await tanya(`Semua chat dari ${s.nama || "nomor ini"} di ${namaToko(s.toko)} tidak lagi dihitung sebagai Leads. Bisa dibatalkan kapan saja.`, { judul: "Abaikan nomor ini", ya: "Abaikan" }))) return;
-      try {
-        const baru = await st.data.abaikanNomor(s, !s.abaikan);
-        toast(baru.abaikan ? "Nomor diabaikan." : "Nomor dihitung lagi.", "ok");
-        terapkan(baru);
-      } catch (x) {
-        toast(`Gagal: ${x.message}`, "galat");
-      }
-    };
-  }
-
   // Bila ada chat baru saat panel terbuka, isi chat dan angkanya ikut diperbarui tanpa mengganggu isian.
   const lepas = dengar((apa) => {
+    if (apa === "dasar") {
+      // Isian yang sedang diketik tidak diganggu kecuali jenis nomor ini memang berubah.
+      const baru = kenaliSatu(s);
+      if (["jenis", "bagian", "sebabJenis"].every((k) => baru[k] === s[k])) return;
+      s = baru;
+      return gambar();
+    }
     if (apa !== "sesi") return;
     const baru = st.sesi.find((x) => x.id === s.id);
     if (baru && (baru.nMasuk || 0) + (baru.nKeluar || 0) !== jumlah && jumlah) {
@@ -292,11 +317,8 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
       chat();
     }
   });
-  fakta();
+  gambar();
   chat();
-  hasil();
-  review();
-  abaikan();
   riwayat();
   return d;
 }

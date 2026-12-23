@@ -1,6 +1,6 @@
 // Keadaan aplikasi yang dipakai semua halaman: pengguna, toko, setelan, konteks toko, dan warna aksen.
 import { SETELAN_AWAL } from "../../shared/defaults.mjs";
-import { tambahHari, hariIni } from "../../shared/engine.mjs";
+import { hariIni, kenaliSemua, tambahHari } from "../../shared/engine.mjs";
 import { kelasToko, teksDiAtas } from "./ui.js";
 
 export const st = {
@@ -8,8 +8,9 @@ export const st = {
   user: null,
   toko: [],
   setelan: structuredClone(SETELAN_AWAL),
+  internal: { isi: {}, customer: {}, tokoIw: {}, grup: {}, multi: {} }, // daftar nomor internal, kuncinya nomor
   konteks: "ALL", // "ALL" | "AREA:<nama>" | kode toko
-  sesi: [], // sesi 7 hari terakhir, selalu diperbarui
+  sesi: [], // sesi 7 hari terakhir, selalu diperbarui dan sudah dikenali jenisnya
   sesiSiap: false,
   dariLive: "",
   perangkat: {},
@@ -33,6 +34,7 @@ export const tanggalIni = () => hariIni(sekarang());
 const HAK = {
   tandai: ["admin", "manager", "leader", "staff"],
   review: ["admin", "manager", "leader"],
+  kenali: ["admin", "manager", "leader"], // memastikan sebuah nomor customer atau internal
   dashboard: ["admin", "manager", "leader"],
   tautkan: ["admin", "leader"],
   audit: ["admin", "manager", "leader"],
@@ -79,6 +81,11 @@ export function gantiKonteks(nilai) {
   pasangWarna();
   kabari("konteks");
 }
+
+/* ---------- customer atau internal ---------- */
+/** Pasang jenis ke setiap sesi memakai daftar nomor dan pengaturan terbaru. Tidak disimpan di database,
+ *  jadi begitu sebuah nomor ditandai, semua chat lamanya ikut pindah kelompok. */
+export const kenali = (sesi) => kenaliSemua(sesi, { ...st.internal, namaToko: Object.fromEntries(st.toko.map((t) => [t.kode, t.nama])) }, st.setelan);
 
 /* ---------- sesi yang selalu diperbarui ---------- */
 export const HARI_LIVE = 7;

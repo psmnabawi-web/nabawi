@@ -36,7 +36,7 @@ const masuk = await kirim("accounts:signInWithPassword", { email: `cek-${Date.no
 cek("Login kata sandi menyala", /INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|INVALID_PASSWORD/.test(masuk.error?.message || ""), masuk.error?.message);
 
 const dok = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents`;
-for (const k of ["wtSesi/x", "wtPengguna/x", "wtToko/ARIFIN", "wtAwal/admin", "wtRahasia/fonnte"]) {
+for (const k of ["wtSesi/x", "wtPengguna/x", "wtToko/ARIFIN", "wtInternal/manual", "wtAwal/admin", "wtRahasia/fonnte"]) {
   const r = await fetch(`${dok}/${k}`);
   cek(`Tanpa login, ${k.split("/")[0]} tertutup`, r.status === 403, `HTTP ${r.status}`);
 }

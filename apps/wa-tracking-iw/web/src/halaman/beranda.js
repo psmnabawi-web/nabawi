@@ -1,10 +1,11 @@
 // Beranda: yang harus dikerjakan sekarang. Gambar utamanya kartu warna, satu kartu untuk setiap toko.
 import { $, $$, angka, durasi, esc, ikon, kelasToko, kapan, kapanKalimat, kosong, lamanya, persen, titik } from "../ui.js";
 import { boleh, cariToko, gantiKonteks, judulKonteks, namaToko, sekarang, sesiKonteks, st, tanggalIni, tokoKonteks } from "../state.js";
-import { lamaMenunggu, menungguBalasan, perluDitandai, rekap } from "../../../shared/engine.mjs";
+import { lamaMenunggu, menungguBalasan, perluDitandai, rekap, samarkanNomor } from "../../../shared/engine.mjs";
 import { STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
 import { bukaRincian, suhuHtml } from "../rincian.js";
 import { bukaLeads } from "./leads.js";
+import { klikKenali, tombolKenali } from "../tandai.js";
 
 const BANYAK = 7;
 
@@ -22,12 +23,22 @@ const lewat = (s, now) => lamaMenunggu(s, now, cariToko(s.toko), st.setelan) > (
 const siapa = (s, banyak) => `<span class="b1">${banyak ? titik(cariToko(s.toko)) : ""}<b>${esc(s.nama || "Tanpa nama")}</b>${banyak ? `<span>${esc(namaToko(s.toko))}</span>` : ""}</span>`;
 function barisTunggu(s, now, banyak) {
   return `<button class="baris" data-id="${esc(s.id)}" data-kunci="t-${esc(s.id)}">${siapa(s, banyak)}
-    <span class="b2">${esc(s.teksAkhir)}</span><span class="b3"><span class="lama ${lewat(s, now) ? "lewat" : ""}">${lamanya(now - s.menungguSejak)}</span><span class="redup-teks">sejak ${kapanKalimat(s.menungguSejak, now)}</span></span></button>`;
+    <span class="b2">${s.jenis === "cek" ? "Perlu dicek, customer atau internal. " : ""}${esc(s.teksAkhir)}</span><span class="b3"><span class="lama ${lewat(s, now) ? "lewat" : ""}">${lamanya(now - s.menungguSejak)}</span><span class="redup-teks">sejak ${kapanKalimat(s.menungguSejak, now)}</span></span></button>`;
 }
 function barisTandai(s, now, banyak) {
   return `<button class="baris" data-id="${esc(s.id)}" data-kunci="d-${esc(s.id)}">${siapa(s, banyak)}
     <span class="b2">${s.indikasi ? "Sepertinya closing. " : ""}${esc(s.teksAkhir)}</span><span class="b3">${suhuHtml(s)}<span class="redup-teks" style="display:block">${kapan(s.akhir, now)}</span></span></button>`;
 }
+/** Satu baris untuk satu nomor, supaya cukup sekali memilih. */
+function barisCek(s, banyak) {
+  return `<div class="baris-cek"><button class="tautan-baris" data-id="${esc(s.id)}" data-kunci="c-${esc(s.id)}">${banyak ? titik(cariToko(s.toko)) : ""}<span><b>${esc(s.nama || "Tanpa nama")}</b><small>${esc(samarkanNomor(s.nomor))}${banyak ? `, ${esc(namaToko(s.toko))}` : ""}. ${esc(s.sebabJenis)}</small></span></button>${tombolKenali(s.id)}</div>`;
+}
+/** Semua chat hari ini masuk tepat satu kelompok, jadi angkanya bisa dicocokkan. */
+const pecahan = (r) =>
+  [[r.leads, "leads"], [r.sapa, "baru menyapa"], [r.followUp, "follow up toko"], [r.bukan, "bukan calon pembeli"], [r.cek, "perlu dicek"], [r.internal, "internal"]]
+    .filter(([n]) => n)
+    .map(([n, nama]) => `<b>${angka(n)}</b> ${nama}`)
+    .join(", ");
 
 export const beranda = {
   judul: "Beranda",
@@ -41,6 +52,7 @@ export const beranda = {
       const r = rekap(sesiHari, st.setelan, now);
       const tunggu = semua.filter((s) => menungguBalasan(s, now)).sort((a, b) => a.menungguSejak - b.menungguSejak);
       const tandai = semua.filter((s) => perluDitandai(s, st.setelan, now)).sort((a, b) => Number(!!b.indikasi) - Number(!!a.indikasi) || b.akhir - a.akhir);
+      const cek = boleh("kenali") ? [...new Map(semua.filter((s) => s.jenis === "cek").sort((a, b) => a.akhir - b.akhir).map((s) => [s.nomor, s])).values()].reverse() : [];
       const mati = daftar.filter((t) => putus(t.kode));
       const fokus = document.activeElement?.dataset?.kunci;
 
@@ -62,7 +74,7 @@ export const beranda = {
                const kosongan = belumTaut(t) && !semua.some((s) => s.toko === t.kode);
                return `<button class="chip ${kelasToko(t)}" data-toko="${esc(t.kode)}" data-kunci="k-${esc(t.kode)}" aria-label="Buka ${esc(t.nama)}, ${n} chat menunggu">
                  <span class="chip-warna">${putus(t.kode) ? `<span class="chip-putus">${ikon("putus", 14, 2.2)}${belumTaut(t) ? "Belum ditautkan" : "WA putus"}</span>` : ""}<strong>${n}</strong><small>${n ? "menunggu balasan" : kosongan ? "chat masuk" : "terbalas semua"}</small></span>
-                 <span class="chip-label"><b>${esc(t.pendek || t.nama)}</b><span>${p || x.sesi ? `<b>${angka(x.leads)}</b> leads hari ini<br>${x.slaPersen === null ? "belum ada yang dibalas" : `<b>${persen(x.slaPersen)}</b> dalam ${st.setelan.slaMenit} menit`}` : "Belum ada data hari ini<br>&nbsp;"}</span></span></button>`;
+                 <span class="chip-label"><b>${esc(t.pendek || t.nama)}</b><span>${p || x.semua ? `<b>${angka(x.leads)}</b> leads hari ini<br>${x.slaPersen === null ? "belum ada yang dibalas" : `<b>${persen(x.slaPersen)}</b> dalam ${st.setelan.slaMenit} menit`}` : "Belum ada data hari ini<br>&nbsp;"}</span></span></button>`;
              }).join("")}</div>`;
 
       const terputus = mati.filter((t) => !belumTaut(t));
@@ -76,7 +88,7 @@ export const beranda = {
         : "";
       const angkaHari =
         daftar.length === 1
-          ? `<dl class="angka-angka"><div><dt>Respon pertama hari ini</dt><dd>${durasi(r.responMedian)}</dd><small>Median, dihitung di jam buka</small></div><div><dt>Belum dibalas hari ini</dt><dd>${angka(r.tidakDibalas)}</dd><small>Dari ${angka(r.leads)} leads</small></div><div><dt>Hot hari ini</dt><dd>${angka(r.hot)}</dd><small>Sudah bicara pesan atau bayar</small></div><div><dt>Follow up dari toko</dt><dd>${angka(r.followUp)}</dd><small>${angka(r.followUpDibalas)} dibalas pelanggan</small></div></dl>`
+          ? `<dl class="angka-angka"><div><dt>Respon pertama hari ini</dt><dd>${durasi(r.responMedian)}</dd><small>Median, dihitung di jam buka</small></div><div><dt>Belum dibalas hari ini</dt><dd>${angka(r.tidakDibalas)}</dd><small>Dari ${angka(r.chat)} chat customer</small></div><div><dt>Hot hari ini</dt><dd>${angka(r.hot)}</dd><small>Sudah bicara pesan atau bayar</small></div><div><dt>Follow up dari toko</dt><dd>${angka(r.followUp)}</dd><small>${angka(r.followUpDibalas)} dibalas customer</small></div></dl>`
           : `<dl class="angka-angka"><div><dt>Leads hari ini</dt><dd>${angka(r.leads)}</dd><small>${esc(judulKonteks())}</small></div><div><dt>Respon pertama</dt><dd>${durasi(r.responMedian)}</dd><small>Median, dihitung di jam buka</small></div><div><dt>Dalam ${st.setelan.slaMenit} menit</dt><dd>${persen(r.slaPersen)}</dd><small>Target ${persen(st.setelan.targetSla)}</small></div><div><dt>Closing hari ini</dt><dd>${angka(r.closing)}</dd><small>${angka(r.belum)} leads belum ditandai</small></div></dl>`;
 
       el.innerHTML = `${kepala}${peringatan}
@@ -85,13 +97,20 @@ export const beranda = {
             ${tunggu.length ? `<div class="daftar">${tunggu.slice(0, BANYAK).map((s) => barisTunggu(s, now, daftar.length > 1)).join("")}</div>` : kosong("Tidak ada yang menunggu", "Chat baru muncul di sini begitu masuk.")}</section>
           <section class="kartu"><header class="kartu-kepala"><div><h2>Perlu ditandai</h2><p>Jadi beli atau tidak? Pilih satu, selesai</p></div>${tandai.length > BANYAK ? `<button class="btn btn-garis btn-kecil" data-semua="tandai">Lihat ${tandai.length}</button>` : ""}</header>
             ${tandai.length ? `<div class="daftar">${tandai.slice(0, BANYAK).map((s) => barisTandai(s, now, daftar.length > 1)).join("")}</div>` : kosong("Semua sudah ditandai", "Chat yang diam lebih dari 2 jam akan muncul di sini.".replace("2 jam", `${st.setelan.tandaiSetelahJam} jam`))}</section>
-        </div>${angkaHari}`;
+        </div>
+        ${cek.length ? `<section class="kartu" id="b-cek"><header class="kartu-kepala"><div><h2>Customer atau internal?</h2><p>${cek.length} nomor belum dihitung leads sampai dipastikan. Cukup sekali, berlaku di semua toko</p></div>${cek.length > BANYAK ? `<button class="btn btn-garis btn-kecil" data-semua-cek>Lihat ${cek.length}</button>` : ""}</header>
+          <div class="daftar">${cek.slice(0, BANYAK).map((s) => barisCek(s, daftar.length > 1)).join("")}</div></section>` : ""}
+        ${angkaHari}
+        ${r.semua ? `<p class="kecil redup-teks pecahan">${angka(r.semua)} chat hari ini: ${pecahan(r)}. Yang dihitung leads hanya customer yang bertanya.</p>` : ""}`;
 
       $$("[data-toko]", el).forEach((b) => (b.onclick = () => { gantiKonteks(b.dataset.toko); scrollTo({ top: 0 }); }));
       $$("[data-id]", el).forEach((b) => (b.onclick = () => bukaRincian(st.sesi.find((s) => s.id === b.dataset.id))));
       $$("[data-semua]", el).forEach((b) => (b.onclick = () => bukaLeads({ status: b.dataset.semua, periode: "7" })));
+      const semuaCek = $("[data-semua-cek]", el);
+      if (semuaCek) semuaCek.onclick = () => bukaLeads({ jenis: "cek", periode: "7" });
       if (fokus) $(`[data-kunci="${CSS.escape(fokus)}"]`, el)?.focus({ preventScroll: true });
     }
+    el.addEventListener("click", (e) => klikKenali(e, (id) => st.sesi.find((s) => s.id === id)));
     gambar();
     return { perbarui: gambar };
   },

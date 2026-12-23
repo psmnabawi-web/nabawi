@@ -20,6 +20,11 @@ export function durasi(detik) {
 const pct = (x) => (x === null || x === undefined ? "-" : `${Math.round(x * 100)}%`);
 const rp = (n) => `Rp ${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
 const jamTitik = (hhmm) => String(hhmm).replace(":", ".");
+/** Chat yang sengaja tidak masuk Leads, supaya angkanya bisa ditelusuri. */
+const tidakDihitung = (r) => {
+  const isi = [r.internal && `${r.internal} chat internal`, r.sapa && `${r.sapa} baru menyapa`, r.cek && `${r.cek} perlu dicek`, r.bukan && `${r.bukan} bukan calon pembeli`].filter(Boolean);
+  return isi.length ? `Tidak dihitung leads: ${isi.join(", ")}` : "";
+};
 const closing = (r, setelan) => `Closing: ${r.closing} (${pct(r.konversi)}), target ${pct(setelan.targetKonversi)}${r.nilai ? `, nilai ${rp(r.nilai)}` : ""}`;
 
 /** Sesi yang masuk laporan ini. blok kosong = satu hari penuh. */
@@ -42,10 +47,12 @@ export function teksLaporanToko({ toko, sesi, tanggal, setelan, now = Date.now()
   const r = rekap(isi, setelan, now);
   const baris = [`*Laporan WA ${toko.nama}*`, `${tanggalPanjang(tanggal)}${blok ? ` (${namaWaktu(blok, setelan)})` : ""}`, ""];
   if (putus) baris.push("WhatsApp toko sedang tidak tersambung, jadi angkanya bisa kurang. Kepala toko buka menu WhatsApp Toko di aplikasi.", "");
-  if (!r.sesi) baris.push("Belum ada chat pelanggan yang tercatat.");
+  if (!r.semua) baris.push("Belum ada chat yang tercatat.");
   else {
+    const lain = tidakDihitung(r);
     baris.push(
-      `Leads: ${r.leads}${r.kontakBaru ? ` (${r.kontakBaru} nomor baru)` : ""}`,
+      `Leads: ${r.leads} customer bertanya${r.kontakBaru ? ` (${r.kontakBaru} nomor baru)` : ""}`,
+      ...(lain ? [lain] : []),
       `Respon pertama: ${durasi(r.responMedian)} (median)`,
       `Dalam ${setelan.slaMenit} menit: ${pct(r.slaPersen)}${r.slaDasar ? ` (${r.slaOk} dari ${r.slaDasar} yang dibalas)` : ""}, target ${pct(setelan.targetSla)}`,
       `Tidak dibalas: ${r.tidakDibalas}`,
@@ -66,7 +73,9 @@ export function teksLaporanToko({ toko, sesi, tanggal, setelan, now = Date.now()
   }
   if (r.perluTandai) tugas.push(`Tandai hasil ${r.perluTandai} chat di aplikasi.`);
   const belumDiajak = isi.filter((s) => tandaSesi(s, setelan, now, toko).includes("ajak")).length;
-  if (belumDiajak) tugas.push(`Ajak beli ${belumDiajak} pelanggan Hot atau Warm yang belum ditawari kirim, nota, atau datang.`);
+  if (belumDiajak) tugas.push(`Ajak beli ${belumDiajak} customer Hot atau Warm yang belum ditawari kirim, nota, atau datang.`);
+  const nomorCek = new Set(isi.filter((s) => s.jenis === "cek").map((s) => s.nomor)).size;
+  if (nomorCek) tugas.push(`Pastikan ${nomorCek} nomor di menu Leads, bagian Perlu dicek: customer atau internal.`);
   if (tugas.length) baris.push("", "*Dikerjakan sekarang*", ...tugas.map((t, i) => `${i + 1}. ${t}`));
   const kru = rekapKru(isi, setelan, now);
   if (kru.daftar.length) {
@@ -85,6 +94,7 @@ export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, sete
   const semua = sesi.filter((s) => kode.has(s.toko));
   const isi = pilih(semua, tanggal, blok);
   const total = rekap(isi, setelan, now);
+  const lain = tidakDihitung(total);
   const per = kelompokkan(isi, (s) => s.toko);
   const tunggu = kelompokkan(semua.filter((s) => menungguBalasan(s, now)), (s) => s.toko);
   const nTunggu = [...tunggu.values()].reduce((a, b) => a + b.length, 0);
@@ -92,7 +102,8 @@ export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, sete
     "*Rekap WA Inti Warna*",
     `${tanggalPanjang(tanggal)}${blok ? ` (${namaWaktu(blok, setelan)})` : ""}`,
     "",
-    `Leads: ${total.leads}${total.kontakBaru ? ` (${total.kontakBaru} nomor baru)` : ""}`,
+    `Leads: ${total.leads} customer bertanya${total.kontakBaru ? ` (${total.kontakBaru} nomor baru)` : ""}`,
+    ...(lain ? [lain] : []),
     `Respon pertama: ${durasi(total.responMedian)} (median)`,
     `Dalam ${setelan.slaMenit} menit: ${pct(total.slaPersen)}, target ${pct(setelan.targetSla)}`,
     `Tidak dibalas: ${total.tidakDibalas}`,
@@ -107,7 +118,7 @@ export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, sete
     const r = rekap(per.get(t.kode) || [], setelan, now);
     const p = perangkat[t.kode];
     if (!p || p.status !== "tersambung") putus.push(t.pendek || t.nama);
-    if (!r.sesi) {
+    if (!r.semua) {
       baris.push(`${t.pendek || t.nama}: belum ada data`);
       continue;
     }

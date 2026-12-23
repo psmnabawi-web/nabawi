@@ -5,7 +5,7 @@ export const APP = {
   nama: "WA Tracking",
   klien: "Inti Warna",
   slogan: "Memberi Warna untuk Bahagia",
-  versi: "1.0.0",
+  versi: "1.1.0",
 };
 
 export const PERAN = {
@@ -47,6 +47,19 @@ export const HASIL = {
 
 export const SUHU = { hot: "Hot", warm: "Warm", cold: "Cold" };
 
+// Siapa yang chat. Hanya customer yang bisa menjadi Leads.
+export const JENIS = { customer: "Customer", cek: "Perlu dicek", internal: "Internal" };
+export const BAGIAN = {
+  kru: "Kru toko",
+  toko: "Toko IW lain",
+  scm: "SCM",
+  gudang: "Gudang",
+  pusat: "Kantor pusat",
+  supplier: "Supplier/Sales",
+  ekspedisi: "Ekspedisi",
+  lain: "Lainnya",
+};
+
 export const STATUS_PERANGKAT = {
   tersambung: "Tersambung",
   "tunggu-qr": "Menunggu scan QR",
@@ -72,6 +85,7 @@ export const SETELAN_AWAL = {
   targetReview: 5, // chat direview per toko per minggu
   retensiHari: 90,
   riwayatHari: 30,
+  batasBanyakToko: 3, // ASUMSI: nomor yang chat ke 3 toko atau lebih dalam 30 hari masuk "Perlu dicek"
 
   // Jam buka: 08.00-17.00 setiap hari. Bisa diatur per toko.
   jamBuka: "08:00",
@@ -96,9 +110,9 @@ export const SETELAN_AWAL = {
     "luas*", "rekomendasi*", "cocok*", "bocor*", "rembes*", "mengelupas", "lembab", "jamur*", "cat", "kuas", "roll", "thinner", "plamir", "dempul", "waterproof*",
     "alamat toko*", "lokasi toko*", "alamatnya", "lokasinya",
   ],
-  // Jawaban singkat pelanggan setelah kru mengajak beli: dibaca Hot.
+  // Jawaban singkat customer setelah kru mengajak beli: dibaca Hot.
   kataSetuju: ["iya", "iyaa", "ya", "yaa", "ok", "oke", "okay", "okey", "boleh", "bisa", "siap", "mau", "jadi", "gas", "lanjut", "deal", "sip", "baik"],
-  // Pelanggan memastikan sudah bayar atau barang sudah diterima.
+  // Customer memastikan sudah bayar atau barang sudah diterima.
   kataClosing: [
     "sudah transfer", "sudah saya transfer", "udah transfer", "sdh transfer", "sudah tf", "udah tf", "sdh tf", "sudah bayar", "udah bayar", "sudah dibayar",
     "bukti transfer", "bukti tf", "bukti bayar", "barang sudah sampai", "sudah sampai", "sudah diterima", "sudah terima", "sudah saya terima",
@@ -120,10 +134,36 @@ export const SETELAN_AWAL = {
     "halo", "hallo", "hai", "selamat datang", "selamat pagi", "selamat siang", "selamat sore", "selamat malam", "pagi", "siang", "sore", "malam",
     "assalamualaikum", "assalamu alaikum", "waalaikumsalam", "waalaikum salam", "wa alaikumsalam", "inti warna",
   ],
-  // Penutup pelanggan: tidak perlu dibalas lagi.
+  // Penutup customer: tidak perlu dibalas lagi.
   kataPenutup: [
     "ok", "oke", "okay", "okee", "baik", "siap", "sip", "noted", "terima kasih", "terimakasih", "makasih", "makasi", "mksh", "trims", "thanks", "thx", "tq", "thank you",
     "iya", "ya", "mantap", "sama sama", "amin", "aamiin",
+  ],
+
+  // Sapaan customer. Chat yang isinya hanya sapaan belum dihitung sebagai Leads, karena belum ada yang ditanyakan.
+  kataSapa: [
+    "p", "ping", "tes", "test", "halo", "hello", "hai", "hay", "hi", "hy", "hei", "hey", "permisi", "misi", "punten", "maaf", "maaf ganggu", "maaf mengganggu",
+    "selamat pagi", "selamat siang", "selamat sore", "selamat malam", "met pagi", "met siang", "met sore", "met malam", "pagi", "siang", "sore", "malam",
+    "assalamualaikum", "assalamu alaikum", "assalamualaikum wr wb", "assalamualaikum warahmatullahi wabarakatuh", "warahmatullahi wabarakatuh", "wr wb", "waalaikumsalam", "waalaikum salam",
+    "salam", "salam kenal", "ass", "aslm", "apa kabar", "admin", "toko", "inti warna", "uda", "uni", "da", "ni", "yuk", "mang", "tante", "bro", "sis", "koko", "cece",
+  ],
+
+  // Memisahkan customer dan internal. Semuanya ASUMSI dan bisa diubah admin.
+  // Nama kontak yang pasti orang dalam. Berlaku bila kru menyimpannya di HP toko, atau bila nama WhatsApp-nya menyebut Inti Warna.
+  kataNamaInternal: ["iw", "inti warna", "intiwarna", "scm", "supply chain", "kepala toko", "kepala gudang", "kru", "crew", "hcga", "head office", "kantor pusat"],
+  // Nama kontak yang mungkin bukan customer. Hanya masuk "Perlu dicek", tidak langsung dianggap internal.
+  kataNamaRagu: [
+    "gudang", "warehouse", "spv", "supervisor", "hrd", "finance", "accounting", "purchasing", "logistik", "kasir", "admin", "sales", "supplier", "distributor", "principal",
+    "ekspedisi", "expedisi", "expedition", "cargo", "kurir", "driver", "supir", "sopir", "nippon", "dulux", "avian", "jotun", "mowilex", "propan", "indaco", "danapaint",
+  ],
+  // Nama kontak yang menandakan customer, walaupun ada kata di dua daftar di atas.
+  kataNamaCustomer: ["cust", "customer", "costumer", "pelanggan", "plg", "konsumen", "langganan", "pembeli", "tukang", "kontraktor", "pemborong", "proyek", "project", "developer", "arsitek", "interior"],
+  // Isi chat yang biasanya bukan dari customer. Masuk "Perlu dicek".
+  kataInternal: [
+    "surat jalan*", "stok opname", "stock opname", "stokopname", "opname", "setoran", "mutasi stok", "mutasi stock", "mutasi barang", "transfer stok", "transfer stock", "retur gudang", "retur ke gudang",
+    "absen*", "lembur", "briefing", "laporan closing", "laporan harian", "laporan penjualan", "laporan stok", "tutup kasir", "buka kasir", "selisih stok", "selisih stock", "selisih kas", "kas kecil", "petty cash",
+    "reimburse*", "jadwal shift", "tukar shift", "ganti shift", "scm", "spv", "kepala gudang", "approval", "lowongan*", "loker", "lamaran kerja", "surat lamaran", "melamar", "penawaran kerjasama",
+    "penawaran kerja sama", "proposal", "sponsor*",
   ],
 
   // Alasan tidak closing. "Warna tidak bisa dibuat" khusus toko cat (ASUMSI).
@@ -131,7 +171,7 @@ export const SETELAN_AWAL = {
     { kode: "tanya", nama: "Hanya tanya info/harga", aktif: true },
     { kode: "stok", nama: "Stok kosong/tidak dijual", aktif: true },
     { kode: "harga", nama: "Harga tidak cocok", aktif: true },
-    { kode: "diam", nama: "Pelanggan tidak membalas lagi", aktif: true },
+    { kode: "diam", nama: "Customer tidak membalas lagi", aktif: true },
     { kode: "ongkir", nama: "Ongkir/jarak", aktif: true },
     { kode: "warna", nama: "Warna tidak bisa dibuat (tinting)", aktif: true },
     { kode: "lambat", nama: "Respon kami lambat", aktif: true },
@@ -153,15 +193,21 @@ export const SETELAN_AWAL = {
 };
 
 // Daftar kata yang bisa diubah admin di Pengaturan, urutan dan keterangannya.
+// kelompok "siapa" = memisahkan customer dan internal, "chat" = membaca isi chat customer.
 export const DAFTAR_KATA = [
-  { kunci: "kataHot", nama: "Hot: niat beli", ket: "Ditulis pelanggan. Bicara pesan, bayar, atau minta dikirim." },
-  { kunci: "kataWarm", nama: "Warm: bertanya produk", ket: "Ditulis pelanggan. Tanya harga, stok, warna, atau kebutuhan cat." },
-  { kunci: "kataSetuju", nama: "Setuju setelah diajak beli", ket: "Jawaban singkat pelanggan setelah kru mengajak beli. Dibaca Hot." },
-  { kunci: "kataClosing", nama: "Tanda closing dari pelanggan", ket: "Pelanggan bilang sudah bayar atau barang sudah diterima." },
-  { kunci: "kataClosingKru", nama: "Tanda closing dari kru", ket: "Kru bilang pembayaran masuk atau barang dikirim." },
-  { kunci: "kataAjakan", nama: "Ajakan beli dari kru", ket: "Kru menyebut total, rekening, nota, kirim, atau mengajak datang." },
-  { kunci: "kataSalam", nama: "Salam pembuka dari kru", ket: "Dicari di balasan pertama kru." },
-  { kunci: "kataPenutup", nama: "Penutup dari pelanggan", ket: "Chat seperti ini tidak dianggap menunggu balasan." },
+  { kunci: "kataNamaInternal", kelompok: "siapa", nama: "Nama kontak internal", ket: "Dicari di nama kontak yang disimpan di HP toko. Nomornya langsung masuk Internal, tidak dihitung Leads." },
+  { kunci: "kataNamaRagu", kelompok: "siapa", nama: "Nama kontak yang meragukan", ket: "Bisa supplier, sales, atau kurir. Masuk Perlu dicek sampai ada yang memastikan." },
+  { kunci: "kataNamaCustomer", kelompok: "siapa", nama: "Nama kontak customer", ket: "Nama dengan kata ini tetap customer, walaupun ada kata di dua daftar di atas." },
+  { kunci: "kataInternal", kelompok: "siapa", nama: "Isi chat yang bukan dari customer", ket: "Urusan stok, setoran, absen, lamaran kerja. Chatnya masuk Perlu dicek." },
+  { kunci: "kataSapa", kelompok: "siapa", nama: "Sapaan saja", ket: "Chat yang isinya hanya kata-kata ini belum dihitung Leads, karena customer belum bertanya." },
+  { kunci: "kataHot", kelompok: "chat", nama: "Hot: niat beli", ket: "Ditulis customer. Bicara pesan, bayar, atau minta dikirim." },
+  { kunci: "kataWarm", kelompok: "chat", nama: "Warm: bertanya produk", ket: "Ditulis customer. Tanya harga, stok, warna, atau kebutuhan cat." },
+  { kunci: "kataSetuju", kelompok: "chat", nama: "Setuju setelah diajak beli", ket: "Jawaban singkat customer setelah kru mengajak beli. Dibaca Hot." },
+  { kunci: "kataClosing", kelompok: "chat", nama: "Tanda closing dari customer", ket: "Customer bilang sudah bayar atau barang sudah diterima." },
+  { kunci: "kataClosingKru", kelompok: "chat", nama: "Tanda closing dari kru", ket: "Kru bilang pembayaran masuk atau barang dikirim." },
+  { kunci: "kataAjakan", kelompok: "chat", nama: "Ajakan beli dari kru", ket: "Kru menyebut total, rekening, nota, kirim, atau mengajak datang." },
+  { kunci: "kataSalam", kelompok: "chat", nama: "Salam pembuka dari kru", ket: "Dicari di balasan pertama kru." },
+  { kunci: "kataPenutup", kelompok: "chat", nama: "Penutup dari customer", ket: "Chat seperti ini tidak dianggap menunggu balasan." },
 ];
 
 export const LAPORAN_AWAL = {

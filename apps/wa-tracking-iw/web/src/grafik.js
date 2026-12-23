@@ -129,9 +129,10 @@ export function kolom(el, { data, tinggi = 210, format = String, nama, satuan = 
     const x = (i) => m.kiri + slot * i + (slot - lebar) / 2;
     const y = (v) => m.atas + h - (v / atas) * h;
     const puncak = data.findIndex((d) => d.nilai === maks);
-    // Nama pita ditulis di sisi yang jauh dari angka tertinggi supaya tidak bertumpuk.
+    // Nama pita ditulis di sisi dan ketinggian yang jauh dari angka tertinggi supaya tidak bertumpuk, juga di layar HP.
+    const pitaAtas = y(maks) - 6 > m.atas + 8;
     const pitaKanan = pita && puncak < (pita[0] + pita[1]) / 2;
-    const teksPita = pita ? `<text x="${m.kiri + slot * (pitaKanan ? pita[1] : pita[0]) + (pitaKanan ? -6 : 6)}" y="${m.atas + 14}" class="g-teks ${pitaKanan ? "g-ka" : ""}">${esc(namaPita)}</text>` : "";
+    const teksPita = pita ? `<text x="${m.kiri + slot * (pitaKanan ? pita[1] : pita[0]) + (pitaKanan ? -6 : 6)}" y="${pitaAtas ? m.atas - 6 : m.atas + 14}" class="g-teks ${pitaKanan ? "g-ka" : ""}">${esc(namaPita)}</text>` : "";
     const tiap = Math.ceil(data.length / Math.max(2, Math.floor(w / 52)));
     el.innerHTML = `<svg viewBox="0 0 ${W} ${tinggi}" width="${W}" height="${tinggi}" aria-hidden="true">
       ${pita ? `<rect x="${m.kiri + slot * pita[0]}" y="${m.atas}" width="${slot * (pita[1] - pita[0])}" height="${h}" class="g-pita"/>${teksPita}` : ""}

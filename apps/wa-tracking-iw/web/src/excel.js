@@ -2,8 +2,11 @@
 // jadi setiap angka bisa ditelusuri. Hasil rumus ikut disimpan supaya tetap terbaca di pratinjau HP.
 import { boleh, cariToko, namaToko, sekarang, st } from "./state.js";
 import { persen, simpanFile, tgl } from "./ui.js";
-import { HASIL, PERAN, SUHU } from "../../shared/defaults.mjs";
-import { dalamSla, daftarTanggal, kelompokkan, kruSesi, leadSah, namaAlasan, namaWaktu, rekap, rekapAlasan, rekapKru, rekapPoin, samarkanNomor, suhuSesi, tidakDibalas, wib } from "../../shared/engine.mjs";
+import { BAGIAN, HASIL, JENIS, PERAN, SUHU } from "../../shared/defaults.mjs";
+import {
+  baruMenyapa, chatCustomer, dalamSla, daftarTanggal, kelompokkan, kruSesi, leadSah, namaAlasan, namaWaktu, nomorSah, nomorTersembunyi, rapikanNomor, rekap, rekapAlasan, rekapInternal, rekapKru, rekapPoin,
+  samarkanNomor, suhuSesi, tebakBagian, tidakDibalas, wib,
+} from "../../shared/engine.mjs";
 import { durasi } from "../../shared/laporan.mjs";
 
 const NAVY = "FF04204C";
@@ -48,11 +51,15 @@ const cetak = { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWi
 const lembar = (wb, nama, beku = 1, x = 0) => wb.addWorksheet(nama, { views: [{ state: "frozen", ySplit: beku, xSplit: x }], pageSetup: cetak });
 
 /* ---------- Data Sesi ---------- */
+// Kelompok: setiap chat masuk tepat satu, jadi jumlahnya selalu sama dengan jumlah baris.
+const KELOMPOK = { leads: "Leads", sapa: "Baru menyapa", followUp: "Follow up toko", bukan: "Bukan calon pembeli", cek: "Perlu dicek", internal: "Internal" };
+const kelompokSesi = (s) => (s.jenis === "internal" ? KELOMPOK.internal : s.jenis === "cek" ? KELOMPOK.cek : s.hasil === "bukan" ? KELOMPOK.bukan : !s.awalMasuk ? KELOMPOK.followUp : baruMenyapa(s) ? KELOMPOK.sapa : KELOMPOK.leads);
 const KOLOM = [
-  ["Tanggal", 13], ["Jam masuk", 9], ["Toko", 15], ["Area", 10], ["Waktu", 14], ["Pelanggan", 22], ["Nomor", 17], ["Dimulai oleh", 12], ["Nomor baru", 9], ["Lead", 7],
+  ["Tanggal", 13], ["Jam masuk", 9], ["Toko", 15], ["Area", 10], ["Waktu", 14], ["Nama", 22], ["Nomor", 17], ["Jenis", 12], ["Kelompok", 19], ["Bagian internal", 15], ["Dimulai oleh", 12], ["Nomor baru", 9], ["Lead", 7],
   ["Suhu", 8], ["Hasil", 20], ["Nilai (Rp)", 14], ["Alasan tidak closing", 28], ["Status balasan", 19], ["Respon pertama (menit)", 12], ["Rata-rata balasan (menit)", 12], ["Balasan terlama (menit)", 12],
-  ["Pesan masuk", 9], ["Pesan keluar", 9], ["Diajak beli", 9], ["Ada salam", 9], ["Sepertinya closing", 12], ["Kru", 18], ["Skor review", 9], ["Catatan review", 30], ["Catatan hasil", 30], ["Chat terakhir", 42], ["ID", 34],
+  ["Pesan masuk", 9], ["Pesan keluar", 9], ["Diajak beli", 9], ["Ada salam", 9], ["Sepertinya closing", 12], ["Kru", 18], ["Skor review", 9], ["Catatan review", 30], ["Catatan hasil", 30], ["Chat terakhir", 42], ["Dasar jenis", 40], ["ID", 34],
 ];
+const kolomKe = (nama) => KOLOM.findIndex(([n]) => n === nama) + 1;
 const ya = (x) => (x ? "Ya" : "Tidak");
 function dataSesi(wb, sesi) {
   const ws = lembar(wb, "Data Sesi", 1, 6);
@@ -60,18 +67,20 @@ function dataSesi(wb, sesi) {
   for (const s of [...sesi].sort((a, b) => a.mulai - b.mulai)) {
     const w = wib(s.mulai);
     const lead = leadSah(s);
+    const chat = chatCustomer(s);
+    const internal = s.jenis === "internal";
     ws.addRow([
       tanggalXl(s.tanggal), (w.jam * 60 + w.menit) / 1440, namaToko(s.toko), cariToko(s.toko)?.area || "", namaWaktu(s.waktu, st.setelan), s.nama || "Tanpa nama", boleh("nomorPenuh") ? String(s.nomor || "") : samarkanNomor(s.nomor),
-      s.lead ? "Pelanggan" : "Toko", ya(s.kontakBaru), ya(lead), SUHU[suhuSesi(s)], HASIL[s.hasil || ""], s.hasil === "closing" ? Number(s.nilai) || 0 : 0, s.hasil === "tidak" ? namaAlasan(s.alasan, st.setelan) : "",
-      !lead ? "" : dalamSla(s, st.setelan) !== null ? "Dibalas" : tidakDibalas(s) ? "Tidak dibalas" : "Tidak perlu dibalas", lead ? menit(s.respon) : null, s.balasN ? menit(s.balasTotal / s.balasN) : null, s.balasN ? menit(s.balasMaks) : null,
-      s.nMasuk || 0, s.nKeluar || 0, ya(s.ajak), s.salam === true ? "Ya" : s.salam === false ? "Tidak" : "", ya(s.indikasi), kruSesi(s) || TANPA_KRU, s.review?.skor ?? null, s.review?.catatan || "", s.catatan || "", s.teksAkhir || "", s.id,
+      JENIS[s.jenis], kelompokSesi(s), internal ? BAGIAN[s.bagian] || BAGIAN.lain : "", !s.awalMasuk ? "Toko" : internal ? "Internal" : s.jenis === "cek" ? "Belum pasti" : "Customer", ya(s.kontakBaru), ya(lead), internal ? "" : SUHU[suhuSesi(s)], internal ? "" : HASIL[s.hasil || ""], s.hasil === "closing" ? Number(s.nilai) || 0 : 0, s.hasil === "tidak" ? namaAlasan(s.alasan, st.setelan) : "",
+      !chat ? "" : dalamSla(s, st.setelan) !== null ? "Dibalas" : tidakDibalas(s) ? "Tidak dibalas" : "Tidak perlu dibalas", chat ? menit(s.respon) : null, s.balasN ? menit(s.balasTotal / s.balasN) : null, s.balasN ? menit(s.balasMaks) : null,
+      s.nMasuk || 0, s.nKeluar || 0, ya(s.ajak), s.salam === true ? "Ya" : s.salam === false ? "Tidak" : "", ya(s.indikasi), kruSesi(s) || TANPA_KRU, s.review?.skor ?? null, s.review?.catatan || "", s.catatan || "", s.teksAkhir || "", s.sebabJenis || "", s.id,
     ]);
   }
   const akhir = Math.max(2, sesi.length + 1);
   ws.getColumn(1).numFmt = "dd mmm yyyy";
   ws.getColumn(2).numFmt = "hh:mm";
-  ws.getColumn(13).numFmt = "#,##0";
-  [16, 17, 18].forEach((k) => (ws.getColumn(k).numFmt = "0.00"));
+  ws.getColumn(kolomKe("Nilai (Rp)")).numFmt = "#,##0";
+  ["Respon pertama (menit)", "Rata-rata balasan (menit)", "Balasan terlama (menit)"].forEach((k) => (ws.getColumn(kolomKe(k)).numFmt = "0.00"));
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: akhir, column: KOLOM.length } };
   // Alamat rentang yang dipakai semua rumus.
   const R = Object.fromEntries(KOLOM.map(([n], i) => [n, `'Data Sesi'!$${huruf(i + 1)}$2:$${huruf(i + 1)}$${akhir}`]));
@@ -86,18 +95,20 @@ function parameter(wb, m) {
   kepalaTabel(ws, 1, [["Parameter", 38], ["Nilai", 26], ["Keterangan", 70]]);
   const isi = [
     ["Batas respon pertama (menit)", S.slaMenit, "Balasan pertama paling lama sekian menit, dihitung di jam buka"],
-    ["Target leads dalam batas waktu", S.targetSla, "ASUMSI, bisa diganti di menu Pengaturan"],
+    ["Target dibalas dalam batas waktu", S.targetSla, "ASUMSI, bisa diganti di menu Pengaturan"],
     ["Target konversi", S.targetKonversi, "ASUMSI, bisa diganti di menu Pengaturan"],
     ["Target skor review", S.targetSkor, "ASUMSI, bisa diganti di menu Pengaturan"],
-    ["Jeda percakapan baru (jam)", S.jedaSesiJam, "Pelanggan yang chat lagi setelah jeda ini dihitung leads baru"],
+    ["Jeda percakapan baru (jam)", S.jedaSesiJam, "Customer yang chat lagi setelah jeda ini dihitung leads baru"],
     ["Dari tanggal", tanggalXl(m.dari), ""],
     ["Sampai tanggal", tanggalXl(m.sampai), ""],
     ["Cakupan", m.cakupan || "Semua toko", m.status && m.status !== "Semua" ? `Status chat: ${m.status}` : ""],
     ["Dibuat oleh", st.user.nama, ""],
     ["Dibuat pada", waktuXl(sekarang()), "WIB"],
-    ["Leads", "", "Percakapan yang dimulai pelanggan, tidak termasuk Bukan calon pembeli"],
+    ["Leads", "", "Customer yang chat lebih dulu dan bertanya. Chat internal, yang baru menyapa, dan Bukan calon pembeli tidak dihitung"],
+    ["Internal", "", "Nomor WhatsApp toko IW, anggota grup internal, nama kontak internal, dan nomor yang ditandai di menu Nomor Internal"],
+    ["Perlu dicek", "", "Ada tanda bukan customer, tetapi belum dipastikan. Alasannya ada di kolom Dasar jenis"],
     ["Respon pertama", "", "Median, bukan rata-rata, supaya satu chat yang sangat lama tidak merusak angka"],
-    ["Dalam batas waktu", "", "Leads yang dibalas dalam batas waktu dibagi leads yang dibalas"],
+    ["Dalam batas waktu", "", "Chat customer yang dibalas dalam batas waktu dibagi semua chat customer yang dibalas, termasuk yang baru menyapa"],
     ["Prospek", "", "Leads berlabel Hot atau Warm"],
     ["Konversi", "", "Closing dibagi leads"],
   ];
@@ -115,19 +126,26 @@ function parameter(wb, m) {
 function rumus(R, syarat, jajar) {
   const k = syarat ? `${syarat},` : "";
   const L = `${R.Lead},"Ya"`;
+  const kelompok = (nama) => `COUNTIFS(${k}${R.Kelompok},"${nama}")`;
   return {
+    semua: `COUNTIFS(${k}${R.ID},"<>")`,
+    sapa: kelompok(KELOMPOK.sapa),
+    followUp: kelompok(KELOMPOK.followUp),
+    bukan: kelompok(KELOMPOK.bukan),
+    cek: kelompok(KELOMPOK.cek),
+    internal: kelompok(KELOMPOK.internal),
     leads: `COUNTIFS(${k}${L})`,
     baru: `COUNTIFS(${k}${L},${R["Nomor baru"]},"Ya")`,
-    dibalas: `COUNTIFS(${k}${L},${R["Status balasan"]},"Dibalas")`,
-    dalam: `COUNTIFS(${k}${L},${R["Status balasan"]},"Dibalas",${R["Respon pertama (menit)"]},"<="&${P.batas})`,
+    dibalas: `COUNTIFS(${k}${R["Status balasan"]},"Dibalas")`,
+    dalam: `COUNTIFS(${k}${R["Status balasan"]},"Dibalas",${R["Respon pertama (menit)"]},"<="&${P.batas})`,
     median: `IFERROR(MEDIAN(IF((${jajar ? `${jajar}*` : ""}(${R["Status balasan"]}="Dibalas")),${R["Respon pertama (menit)"]})),"")`,
-    tidak: `COUNTIFS(${k}${L},${R["Status balasan"]},"Tidak dibalas")`,
+    tidak: `COUNTIFS(${k}${R["Status balasan"]},"Tidak dibalas")`,
     prospek: `COUNTIFS(${k}${L},${R.Suhu},"Hot")+COUNTIFS(${k}${L},${R.Suhu},"Warm")`,
     closing: `COUNTIFS(${k}${L},${R.Hasil},"${HASIL.closing}")`,
     nilai: `SUMIFS(${R["Nilai (Rp)"]},${k}${L},${R.Hasil},"${HASIL.closing}")`,
     belum: `COUNTIFS(${k}${L},${R.Hasil},"${HASIL[""]}")`,
-    direview: `COUNTIFS(${k}${R["Skor review"]},">=0")`,
-    skor: syarat ? `IFERROR(AVERAGEIFS(${R["Skor review"]},${syarat}),"")` : `IFERROR(AVERAGE(${R["Skor review"]}),"")`,
+    direview: `COUNTIFS(${k}${R.Jenis},"${JENIS.customer}",${R["Skor review"]},">=0")`,
+    skor: `IFERROR(AVERAGEIFS(${R["Skor review"]},${k}${R.Jenis},"${JENIS.customer}"),"")`,
   };
 }
 const kosongBila = (x, d = 4) => (x === null || x === undefined || !Number.isFinite(x) ? "" : Math.round(x * 10 ** d) / 10 ** d);
@@ -135,7 +153,7 @@ function ringkasan(wb, nama, R, kunci, baris) {
   // kunci: [[judul, lebar, kolom Data Sesi]], baris: [{ nilai: [...], sesi }]
   const ws = lembar(wb, nama, 1, kunci.length);
   const n = kunci.length;
-  const H = [["Leads", 9], ["Nomor baru", 9], ["Dibalas", 9], ["Dalam batas waktu", 11], ["% dalam batas waktu", 12], ["Respon pertama, median (menit)", 14], ["Tidak dibalas", 10], ["Prospek", 9], ["Closing", 9], ["Konversi", 10], ["Nilai closing (Rp)", 17], ["Belum ditandai", 11], ["Direview", 9], ["Skor review", 9]];
+  const H = [["Leads", 9], ["Nomor baru", 9], ["Dibalas", 9], ["Dalam batas waktu", 11], ["% dalam batas waktu", 12], ["Respon pertama, median (menit)", 14], ["Tidak dibalas", 10], ["Prospek", 9], ["Closing", 9], ["Konversi", 10], ["Nilai closing (Rp)", 17], ["Belum ditandai", 11], ["Direview", 9], ["Skor review", 9], ["Semua chat", 9], ["Internal", 9], ["Perlu dicek", 9]];
   kepalaTabel(ws, 1, [...kunci.map(([j, l]) => [j, l]), ...H]);
   const K = (i) => huruf(n + i);
   const isi = (r, f, x) => {
@@ -157,6 +175,9 @@ function ringkasan(wb, nama, R, kunci, baris) {
     set(12, f.belum, x.belum);
     set(13, f.direview, x.direview);
     set(14, f.skor, kosongBila(x.skorReview, 2));
+    set(15, f.semua, x.semua);
+    set(16, f.internal, x.internal);
+    set(17, f.cek, x.cek);
   };
   baris.forEach((b, i) => {
     const r = i + 2;
@@ -170,7 +191,7 @@ function ringkasan(wb, nama, R, kunci, baris) {
   ws.getRow(akhir).font = F({ bold: true });
   for (let k = 1; k <= n + H.length; k++) ws.getCell(akhir, k).border = { top: { style: "thin", color: { argb: NAVY } } };
   for (let k = n + 1; k <= n + H.length; k++) ws.getCell(1, k).alignment = { vertical: "middle", horizontal: "right", wrapText: true };
-  [1, 2, 3, 4, 7, 8, 9, 12, 13].forEach((i) => (ws.getColumn(n + i).numFmt = "#,##0"));
+  [1, 2, 3, 4, 7, 8, 9, 12, 13, 15, 16, 17].forEach((i) => (ws.getColumn(n + i).numFmt = "#,##0"));
   ws.getColumn(n + 5).numFmt = "0%";
   ws.getColumn(n + 6).numFmt = "0.0";
   ws.getColumn(n + 10).numFmt = "0.0%";
@@ -195,10 +216,16 @@ function targetAktual(wb, R, sesi, m) {
   kepalaTabel(ws, 4, [["KPI", 34], ["Target", 16], ["Aktual", 18], ["Gap", 16], ["Status", 20], ["Cara membaca", 62]]);
   // [nama, rumus target, hasil target, rumus aktual, hasil aktual, format, arah (1 = makin tinggi makin baik, -1 = makin rendah), keterangan, array]
   const isi = [
-    ["Leads", "", "", f.leads, x.leads, "#,##0", 0, "Percakapan yang dimulai pelanggan"],
-    ["Nomor baru", "", "", f.baru, x.kontakBaru, "#,##0", 0, "Pelanggan yang baru pertama kali chat"],
+    ["Semua chat", "", "", f.semua, x.semua, "#,##0", 0, "Sama dengan jumlah enam baris di bawahnya"],
+    ["Internal, tidak dihitung", "", "", f.internal, x.internal, "#,##0", 0, "Kru, SCM, gudang, toko IW lain, supplier. Rinciannya di sheet Chat Internal"],
+    ["Perlu dicek, belum dihitung", "0", 0, f.cek, x.cek, "#,##0", -1, "Pilih customer atau internal di menu Leads, bagian Perlu dicek"],
+    ["Baru menyapa, belum dihitung", "", "", f.sapa, x.sapa, "#,##0", 0, "Customer yang baru menulis halo atau salam, belum bertanya"],
+    ["Follow up dari toko", "", "", f.followUp, x.followUp, "#,##0", 0, "Percakapan yang dimulai kru"],
+    ["Bukan calon pembeli", "", "", f.bukan, x.bukan, "#,##0", 0, "Ditandai kru, misalnya salah sambung atau lamaran kerja"],
+    ["Leads", "", "", f.leads, x.leads, "#,##0", 0, "Customer yang bertanya"],
+    ["Nomor baru", "", "", f.baru, x.kontakBaru, "#,##0", 0, "Customer yang baru pertama kali chat"],
     ["Respon pertama, median (menit)", P.batas, S.slaMenit, f.median, kosongBila(menit(x.responMedian), 2), "0.0", -1, "Dihitung hanya di jam buka", true],
-    ["Dibalas dalam batas waktu", P.sla, S.targetSla, `IFERROR(${f.dalam}/${f.dibalas},"")`, kosongBila(x.slaPersen, 6), "0%", 1, "Dari leads yang dibalas"],
+    ["Dibalas dalam batas waktu", P.sla, S.targetSla, `IFERROR(${f.dalam}/${f.dibalas},"")`, kosongBila(x.slaPersen, 6), "0%", 1, "Dari chat customer yang dibalas"],
     ["Tidak dibalas", "0", 0, f.tidak, x.tidakDibalas, "#,##0", -1, "Calon pembeli yang dibiarkan"],
     ["Prospek (Hot dan Warm)", "", "", f.prospek, x.prospek, "#,##0", 0, "Sudah bicara pesan, bayar, harga, atau stok"],
     ["Closing", "", "", f.closing, x.closing, "#,##0", 0, "Ditandai Closing (beli)"],
@@ -237,6 +264,28 @@ function targetAktual(wb, R, sesi, m) {
       { type: "expression", priority: 2, formulae: ['E5="Sesuai target"'], style: { font: { color: { argb: "FF00701C" }, bold: true } } },
     ],
   });
+}
+
+/* ---------- chat internal per bagian ---------- */
+function internalSheet(wb, R, sesi) {
+  const daftar = rekapInternal(sesi);
+  if (!daftar.length) return;
+  const ws = lembar(wb, "Chat Internal");
+  kepalaTabel(ws, 1, [["Bagian", 26], ["Chat", 10], ["Persen", 10], ["Dari kru ke nomor ini", 13], ["Dari nomor ini ke toko", 13]]);
+  const akhir = daftar.length + 1;
+  const milik = kelompokkan(sesi.filter((s) => s.jenis === "internal"), (s) => s.bagian || "lain");
+  const total = daftar.reduce((a, b) => a + b.n, 0);
+  daftar.forEach((b, i) => {
+    const r = i + 2;
+    const isi = milik.get(b.bagian);
+    const n = isi.filter((s) => s.awalMasuk).length;
+    ws.getCell(`A${r}`).value = BAGIAN[b.bagian] || BAGIAN.lain;
+    ws.getCell(`B${r}`).value = { formula: `COUNTIFS(${R["Bagian internal"]},$A${r})`, result: b.n };
+    ws.getCell(`C${r}`).value = { formula: `IFERROR(B${r}/SUM($B$2:$B$${akhir}),"")`, result: kosongBila(b.n / total, 6) };
+    ws.getCell(`D${r}`).value = { formula: `COUNTIFS(${R["Bagian internal"]},$A${r},${R["Dimulai oleh"]},"Toko")`, result: b.n - n };
+    ws.getCell(`E${r}`).value = { formula: `COUNTIFS(${R["Bagian internal"]},$A${r},${R["Dimulai oleh"]},"Internal")`, result: n };
+  });
+  ws.getColumn(3).numFmt = "0%";
 }
 
 /* ---------- per hari dan alasan ---------- */
@@ -289,7 +338,7 @@ function reviewSheet(wb, sesi) {
   const S = st.setelan;
   const poin = S.review;
   const ws = lembar(wb, "Review Chat", 1, 3);
-  const kolom = [["Tanggal", 13], ["Toko", 15], ["Pelanggan", 22], ["Kru", 18], ["Skor", 8], ...poin.map((p) => [p.nama, 13]), ["Catatan coaching", 44], ["Reviewer", 20], ["Direview pada", 18]];
+  const kolom = [["Tanggal", 13], ["Toko", 15], ["Customer", 22], ["Kru", 18], ["Skor", 8], ...poin.map((p) => [p.nama, 13]), ["Catatan coaching", 44], ["Reviewer", 20], ["Direview pada", 18]];
   kepalaTabel(ws, 1, kolom);
   const a = huruf(6), z = huruf(5 + poin.length);
   isi.forEach((s, i) => {
@@ -336,15 +385,16 @@ function actionPlan(wb, sesi, m) {
   const per = (m.toko || []).map((t) => ({ t, r: rekap(sesi.filter((s) => s.toko === t.kode), S, now) })).filter((x) => x.r.leads);
   const nama = (t) => t.pendek || t.nama;
   for (const { t, r } of per.filter((x) => x.r.slaPersen !== null && x.r.slaPersen < S.targetSla).sort((a, b) => a.r.slaPersen - b.r.slaPersen).slice(0, 3))
-    isi.push([`${nama(t)}: ${persen(r.slaPersen)} leads dibalas dalam ${S.slaMenit} menit, median ${durasi(r.responMedian)}`, "Tunjuk satu PIC HP toko di setiap waktu, termasuk saat istirahat", `Kepala Toko ${nama(t)}`, `${persen(S.targetSla)} dalam ${S.slaMenit} menit`, "% dalam batas waktu di sheet Per Toko"]);
+    isi.push([`${nama(t)}: ${persen(r.slaPersen)} chat customer dibalas dalam ${S.slaMenit} menit, median ${durasi(r.responMedian)}`, "Tunjuk satu PIC HP toko di setiap waktu, termasuk saat istirahat", `Kepala Toko ${nama(t)}`, `${persen(S.targetSla)} dalam ${S.slaMenit} menit`, "% dalam batas waktu di sheet Per Toko"]);
   const abai = per.filter((x) => x.r.tidakDibalas).sort((a, b) => b.r.tidakDibalas - a.r.tidakDibalas).slice(0, 2);
-  for (const { t, r } of abai) isi.push([`${nama(t)}: ${r.tidakDibalas} leads tidak dibalas`, "Cek daftar Menunggu balasan sebelum toko tutup, balas semuanya", `Kepala Toko ${nama(t)}`, "0 leads tidak dibalas", "Kolom Tidak dibalas di sheet Per Toko"]);
+  for (const { t, r } of abai) isi.push([`${nama(t)}: ${r.tidakDibalas} customer tidak dibalas`, "Cek daftar Menunggu balasan sebelum toko tutup, balas semuanya", `Kepala Toko ${nama(t)}`, "0 customer tidak dibalas", "Kolom Tidak dibalas di sheet Per Toko"]);
   const total = rekap(sesi, S, now);
   const alasan = rekapAlasan(sesi, S)[0];
   if (alasan) isi.push([`Alasan tidak closing terbanyak: ${alasan.nama} (${alasan.n} leads, ${persen(alasan.persen)})`, "Kumpulkan contoh chatnya, tentukan jawaban baku dan alternatif yang ditawarkan", "SPV Area", "Jumlah alasan ini turun di periode berikutnya", "Sheet Alasan Tidak Closing"]);
   const tanpa = total.prospek - total.prospekDiajak;
   if (tanpa > 0) isi.push([`${tanpa} leads Hot dan Warm tidak diajak beli`, "Setiap jawaban harga atau stok ditutup dengan ajakan: dikirim, dibuatkan nota, atau datang ke toko", "Kepala Toko", `${S.targetSkor}% prospek diajak beli`, "Kolom Diajak beli di Data Sesi"]);
   if (total.belum) isi.push([`${total.belum} leads belum ditandai hasilnya`, "Tandai hasil setiap chat sebelum pulang", "Kepala Toko", "0 leads belum ditandai", "Kolom Belum ditandai di sheet Per Toko"]);
+  if (total.cek) isi.push([`${total.cek} chat belum pasti customer atau internal`, "Buka menu Leads, bagian Perlu dicek, pilih Customer atau Internal untuk setiap nomor", "Kepala Toko", "0 chat perlu dicek", "Kolom Perlu dicek di sheet Per Toko"]);
   isi.forEach(([masalah, tindakan, pic, target, indikator], i) => ws.addRow([i + 1, masalah, "", tindakan, pic, target, null, indikator, "Belum mulai", ""]));
   for (let i = isi.length; i < isi.length + 8; i++) ws.addRow([i + 1, "", "", "", "", "", null, "", "", ""]);
   const akhir = isi.length + 9;
@@ -362,10 +412,8 @@ function actionPlan(wb, sesi, m) {
 /* ---------- yang dipanggil halaman ---------- */
 // Sheet dibuat Data Sesi lebih dulu karena rumus butuh rentangnya, lalu diurutkan supaya Ringkasan ada di depan.
 const urutkanLembar = (wb, urutan) => urutan.forEach((n, i) => { const ws = wb.getWorksheet(n); if (ws) ws.orderNo = i; });
-const bersih = (sesi) => sesi.filter((s) => !s.abaikan);
 
-export async function excelDashboard(semua, m) {
-  const sesi = bersih(semua);
+export async function excelDashboard(sesi, m) {
   const wb = await buku();
   const R = dataSesi(wb, sesi);
   parameter(wb, m);
@@ -376,10 +424,11 @@ export async function excelDashboard(semua, m) {
   if (kru.length) ringkasan(wb, "Per Kru", R, [["Kru", 20, "Kru"], ["Toko", 17, "Toko"]], [...kru.map((k) => ({ nilai: k.nilai, sesi: sesi.filter(k.cocok) })), ...m.toko.map((t) => ({ nilai: [TANPA_KRU, t.pendek || t.nama], sesi: sesi.filter((s) => s.toko === t.kode && !kruSesi(s)) })).filter((x) => x.sesi.length)]);
   perHari(wb, R, sesi, m);
   alasanSheet(wb, R, sesi);
-  const rv = reviewSheet(wb, sesi);
+  internalSheet(wb, R, sesi);
+  const rv = reviewSheet(wb, sesi.filter((s) => s.jenis === "customer"));
   if (rv) poinSheet(wb, rv);
   actionPlan(wb, sesi, m);
-  urutkanLembar(wb, ["Ringkasan", "Action Plan", "Per Toko", "Per Waktu", "Per Kru", "Per Hari", "Alasan Tidak Closing", "Poin Checklist", "Review Chat", "Data Sesi", "Parameter"]);
+  urutkanLembar(wb, ["Ringkasan", "Action Plan", "Per Toko", "Per Waktu", "Per Kru", "Per Hari", "Alasan Tidak Closing", "Chat Internal", "Poin Checklist", "Review Chat", "Data Sesi", "Parameter"]);
   await simpan(wb, namaFile("Dashboard", m));
 }
 export async function excelLeads(semua, m) {
@@ -387,7 +436,8 @@ export async function excelLeads(semua, m) {
   const R = dataSesi(wb, semua);
   parameter(wb, m);
   targetAktual(wb, R, semua, m);
-  urutkanLembar(wb, ["Ringkasan", "Data Sesi", "Parameter"]);
+  internalSheet(wb, R, semua);
+  urutkanLembar(wb, ["Ringkasan", "Chat Internal", "Data Sesi", "Parameter"]);
   await simpan(wb, namaFile("Leads dan Chat", m));
 }
 export async function excelReview(sesi, m) {
@@ -481,5 +531,97 @@ export async function bacaPengguna(file, toko) {
     }
     hasil.push(d);
   });
+  return hasil;
+}
+
+/* ---------- nomor internal ---------- */
+const KOLOM_INTERNAL = [["Nama", 30], ["Nomor WhatsApp", 22], ["Bagian", 20], ["Toko", 16]];
+const cap = (x) => (x.at ? waktuXl(x.at) : null);
+/** Semua nomor yang dianggap internal beserta sumbernya, dan nomor yang dipastikan customer untuk admin dan manajemen. */
+export async function excelInternal() {
+  const I = st.internal;
+  const wb = await buku();
+  const ws = lembar(wb, "Nomor Internal");
+  kepalaTabel(ws, 1, [...KOLOM_INTERNAL, ["Sumber", 40], ["Ditandai oleh", 24], ["Ditandai pada (WIB)", 20]]);
+  const kenal = new Map(st.sesi.filter((s) => s.jenis === "internal").map((s) => [s.nomor, s])); // nama dan bagian dari chat 7 hari terakhir
+  const isi = [
+    ...Object.entries(I.isi).map(([n, x]) => [x.nama || "", n, BAGIAN[x.bagian] || BAGIAN.lain, x.toko || "", "Ditandai orang", x.oleh || "", cap(x)]),
+    ...Object.entries(I.tokoIw).filter(([n]) => !I.isi[n]).map(([n, kode]) => [cariToko(kode)?.nama || kode, n, BAGIAN.toko, kode, "Otomatis: nomor WhatsApp toko", "", null]),
+    ...Object.entries(I.grup).filter(([n]) => !I.isi[n] && !I.tokoIw[n]).map(([n, grup]) => [kenal.get(n)?.nama || "", n, BAGIAN[kenal.get(n)?.bagian || tebakBagian(grup)] || BAGIAN.lain, "", `Otomatis: anggota grup ${grup}`, "", null]),
+  ];
+  isi.forEach((b) => ws.addRow(b));
+  ws.getColumn(2).numFmt = "@";
+  ws.getColumn(7).numFmt = "dd mmm yyyy hh:mm";
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(2, isi.length + 1), column: 7 } };
+  if (["admin", "manager"].includes(st.user.peran) && Object.keys(I.customer).length) {
+    const c = lembar(wb, "Dipastikan Customer");
+    kepalaTabel(c, 1, [["Nama", 30], ["Nomor WhatsApp", 22], ["Ditandai oleh", 24], ["Ditandai pada (WIB)", 20]]);
+    Object.entries(I.customer).forEach(([n, x]) => c.addRow([x.nama || "", n, x.oleh || "", cap(x)]));
+    c.getColumn(2).numFmt = "@";
+    c.getColumn(4).numFmt = "dd mmm yyyy hh:mm";
+  }
+  await simpan(wb, "WA Tracking IW - Nomor Internal");
+}
+const BARIS_IMPOR = 1000;
+export async function formatInternal(toko) {
+  const wb = await buku();
+  const ws = lembar(wb, "Nomor Internal");
+  kepalaTabel(ws, 1, KOLOM_INTERNAL);
+  const aktif = toko.filter((t) => t.aktif !== false);
+  const p = wb.addWorksheet("Petunjuk");
+  p.getColumn(1).width = 24;
+  p.getColumn(2).width = 80;
+  const isi = [
+    ["Nama", "Nama orang atau perusahaannya, contoh: Kepala Gudang"], ["Nomor WhatsApp", "Boleh diawali 0, 62, atau +62. Spasi dan tanda hubung tidak masalah"],
+    ["Bagian", `${Object.values(BAGIAN).join(", ")}. Kosong berarti Lainnya`], ["Toko", "Kode toko bila orangnya kru toko itu. Boleh kosong"], ["Batas", `Paling banyak ${BARIS_IMPOR} nomor dalam satu file. Nomor yang sudah ada diperbarui`], ["", ""], ["Kode toko", "Nama toko"],
+    ...aktif.map((t) => [t.kode, t.nama]),
+  ];
+  isi.forEach((b) => p.addRow(b));
+  p.getColumn(1).font = F({ bold: true });
+  p.getColumn(2).alignment = { wrapText: true };
+  const awalKode = isi.length - aktif.length + 1;
+  for (let r = 2; r <= BARIS_IMPOR + 1; r++) {
+    ws.getCell(`B${r}`).numFmt = "@";
+    ws.getCell(`C${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [`"${Object.values(BAGIAN).join(",")}"`], showErrorMessage: true, errorTitle: "Bagian", error: "Pilih dari daftar." };
+    if (aktif.length) ws.getCell(`D${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [`Petunjuk!$A$${awalKode}:$A$${isi.length}`], showErrorMessage: true, errorTitle: "Toko", error: "Pilih kode toko dari daftar." };
+  }
+  await simpan(wb, "WA Tracking IW - Format Impor Nomor Internal");
+}
+/** Baca file impor. Baris yang belum benar diberi keterangan salah dan tidak ikut disimpan. */
+export async function bacaInternal(file, toko) {
+  if (file.size > 2 * 1024 * 1024) throw new Error("Ukuran file lebih dari 2 MB.");
+  const wb = await buku();
+  await wb.xlsx.load(await file.arrayBuffer());
+  const ws = wb.getWorksheet("Nomor Internal") || wb.worksheets[0];
+  if (!ws) throw new Error("Tidak ada sheet di file ini.");
+  const judul = {};
+  ws.getRow(1).eachCell((c, i) => (judul[isiSel(c).toLowerCase()] = i));
+  const kurang = KOLOM_INTERNAL.slice(0, 2).map(([n]) => n).filter((n) => !judul[n.toLowerCase()]);
+  if (kurang.length) throw new Error(`Kolom ${kurang.join(" dan ")} tidak ada. Pakai Format Excel dari aplikasi.`);
+  const bagian = Object.fromEntries(Object.entries(BAGIAN).flatMap(([k, n]) => [[n.toLowerCase(), k], [k, k]]));
+  const sudah = new Map();
+  const hasil = [];
+  let lebih = false;
+  ws.eachRow((baris, no) => {
+    if (no === 1) return;
+    const v = (n) => (judul[n] ? isiSel(baris.getCell(judul[n])) : "");
+    const [nama, asli] = [v("nama").slice(0, 60), v("nomor whatsapp")];
+    if (!nama && !asli) return;
+    if (hasil.length >= BARIS_IMPOR) return void (lebih = true);
+    const tulisBagian = v("bagian").toLowerCase();
+    const tulisToko = v("toko").toLowerCase();
+    const t = tulisToko && toko.find((x) => [x.kode, x.nama, x.pendek].some((n) => (n || "").toLowerCase() === tulisToko));
+    // Daftar yang diunduh dari aplikasi bisa memuat nomor yang disembunyikan WhatsApp, disimpan sebagai "lid…".
+    const nomor = nomorTersembunyi(asli) ? asli : rapikanNomor(asli);
+    const d = { baris: no, nama, nomor, bagian: tulisBagian ? bagian[tulisBagian] || "" : "lain", toko: t ? t.kode : "", salah: "" };
+    if (!nama) d.salah = "Nama wajib diisi.";
+    else if (!nomorSah(nomor) && !/^lid\d{5,20}$/.test(nomor)) d.salah = `Nomor "${asli || "kosong"}" belum benar.`;
+    else if (sudah.has(nomor)) d.salah = `Nomor sama dengan baris ${sudah.get(nomor)}.`;
+    else if (!d.bagian) d.salah = `Bagian "${v("bagian")}" tidak dikenal.`;
+    else if (tulisToko && !t) d.salah = `Toko "${v("toko")}" tidak ada di daftar.`;
+    else sudah.set(nomor, no);
+    hasil.push(d);
+  });
+  if (lebih) throw new Error(`Paling banyak ${BARIS_IMPOR} nomor dalam satu file. Bagi menjadi beberapa file.`);
   return hasil;
 }

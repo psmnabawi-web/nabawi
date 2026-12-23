@@ -7,10 +7,10 @@ import {
   onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, updatePassword,
 } from "firebase/auth";
 import {
-  clearIndexedDbPersistence, collection, connectFirestoreEmulator, deleteDoc, doc, getDoc, getDocs, initializeFirestore, limit, memoryLocalCache, onSnapshot, orderBy,
+  clearIndexedDbPersistence, collection, connectFirestoreEmulator, deleteDoc, deleteField, doc, getDoc, getDocs, initializeFirestore, limit, memoryLocalCache, onSnapshot, orderBy,
   persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc, terminate, updateDoc, where, writeBatch,
 } from "firebase/firestore";
-import { DOMAIN_LOGIN, LAPORAN_AWAL, SETELAN_AWAL, TOKO_AWAL } from "../../../shared/defaults.mjs";
+import { BAGIAN, DOMAIN_LOGIN, LAPORAN_AWAL, SETELAN_AWAL, TOKO_AWAL } from "../../../shared/defaults.mjs";
 import { dariWib, skorReview, tambahHari } from "../../../shared/engine.mjs";
 
 const PESAN_KELUAR = "wa-iw:pesan-keluar";
@@ -168,7 +168,7 @@ export async function adaptorFirebase() {
   const keSesi = (d) => {
     const x = d.data({ serverTimestamps: "estimate" });
     return {
-      hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", abaikan: false, kontakBaru: false, nama: "", nomor: "", teksAkhir: "", alasanSuhu: [],
+      hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", kontakBaru: false, nama: "", namaWa: "", nomor: "", teksAkhir: "", alasanSuhu: [],
       ...x, id: d.id, ditandaiAt: ms(x.ditandaiAt), review: x.review ? { ...x.review, at: ms(x.review.at) } : null,
     };
   };
@@ -367,10 +367,16 @@ export async function adaptorFirebase() {
     },
 
     /* ---------- toko dan pengaturan ---------- */
+    /** Toko, pengaturan, dan daftar nomor internal. Halaman baru dibuka setelah ketiganya ada, supaya customer dan internal tidak sempat tertukar. */
     tontonDasar(fn) {
       let toko = null;
       let setelan = null;
-      const kirim = () => toko && setelan && fn({ toko, setelan });
+      let manual = null;
+      let otomatis = null;
+      const bercap = (x) => Object.fromEntries(Object.entries(x || {}).map(([n, v]) => [n, { ...v, at: ms(v.at) }]));
+      const kirim = () =>
+        toko && setelan && manual && otomatis &&
+        fn({ toko, setelan, internal: { isi: manual.isi, customer: manual.customer, tokoIw: otomatis.tokoIw || {}, grup: otomatis.grup || {}, multi: otomatis.multi || {} } });
       const a = tontonGabung([query(kol("wtToko"))], (d) => ({ area: "", pendek: "", jamBuka: "", jamTutup: "", ...d.data(), id: d.id, kode: d.id }), (x) => {
         toko = x;
         kirim();
@@ -384,10 +390,25 @@ export async function adaptorFirebase() {
         setelanKini = { ...SETELAN_AWAL, ...isi };
         kirim();
       });
-      return () => {
-        a();
-        b();
-      };
+      const nomor = (id, simpan) =>
+        onSnapshot(
+          dok("wtInternal", id),
+          (d) => {
+            if (!d.exists() && d.metadata.fromCache && navigator.onLine !== false) return;
+            simpan(d.data({ serverTimestamps: "estimate" }) || {});
+            kirim();
+          },
+          (e) => {
+            if (sedangKeluar) return;
+            console.error(e);
+            kait.galat(`Daftar nomor internal tidak bisa dibuka: ${pesanGalat(e)}`);
+            simpan({});
+            kirim();
+          },
+        );
+      const c = nomor("manual", (x) => (manual = { isi: bercap(x.isi), customer: bercap(x.customer) }));
+      const e = nomor("otomatis", (x) => (otomatis = x));
+      return () => [a, b, c, e].forEach((f) => f());
     },
     simpanSetelan: (setelan, ringkas) => tulis((b) => b.set(dok("wtSetelan", "app"), { ...setelan, ...olehku() }), "Ubah pengaturan", "", ringkas),
     async simpanToko(t, baru) {
@@ -433,17 +454,39 @@ export async function adaptorFirebase() {
       await tulis((b) => b.update(dok("wtSesi", s.id), { review: { ...review, at: serverTimestamp() }, kru: d.kru }), "Review chat", s.toko, `${s.nama || "Tanpa nama"}: skor ${review.skor}`);
       return { ...s, kru: d.kru, review: { ...review, at: Date.now() } };
     },
-    async abaikanNomor(s, ya) {
-      const semua = await baca(() => getDocs(query(kol("wtSesi"), where("toko", "==", s.toko), where("kontak", "==", s.kontak), orderBy("mulai", "desc"), limit(400))));
+
+    /* ---------- customer atau internal ---------- */
+    /** Satu tanda berlaku untuk nomor itu di semua toko. jenis: "internal", "customer", atau "" untuk menghapus tanda. */
+    async tandaiNomor({ nomor, nama = "", toko = "" }, { jenis, bagian = "lain", tokoAsal = "" }) {
+      const cap = { nama: String(nama).slice(0, 60), oleh: profil.nama, at: serverTimestamp() };
+      const isi = {
+        isi: { [nomor]: jenis === "internal" ? { ...cap, bagian, toko: tokoAsal } : deleteField() },
+        customer: { [nomor]: jenis === "customer" ? cap : deleteField() },
+        terakhir: nomor, ...olehku(), diubahUid: auth.currentUser.uid,
+      };
       await tulis(
-        (b) => {
-          b.set(dok("wtKontak", s.kontak), { toko: s.toko, nomor: s.nomor, abaikan: ya, ...olehku(), diubahUid: auth.currentUser.uid }, { merge: true });
-          semua.docs.filter((x) => !!x.data().abaikan !== ya).forEach((x) => b.update(x.ref, { abaikan: ya }));
-        },
-        ya ? "Abaikan nomor" : "Batal abaikan nomor", s.toko, `${s.nama || "Tanpa nama"} (…${String(s.nomor).slice(-4)})`,
+        (b) => b.set(dok("wtInternal", "manual"), isi, { merge: true }),
+        { internal: "Tandai internal", customer: "Tandai customer" }[jenis] || "Hapus tanda nomor", toko,
+        `${nama || "Tanpa nama"} (…${String(nomor).slice(-4)})${jenis === "internal" ? `: ${BAGIAN[bagian]}` : ""}`,
       );
-      return { ...s, abaikan: ya };
     },
+    /** Dari file Excel. Nomor yang sudah ada diperbarui, nomor lain tidak disentuh. */
+    async imporInternal(daftar) {
+      const isi = {
+        isi: Object.fromEntries(daftar.map((x) => [x.nomor, { nama: x.nama.slice(0, 60), bagian: x.bagian, toko: x.toko, oleh: profil.nama, at: serverTimestamp() }])),
+        customer: Object.fromEntries(daftar.map((x) => [x.nomor, deleteField()])),
+        terakhir: "impor", ...olehku(), diubahUid: auth.currentUser.uid,
+      };
+      await tulis((b) => b.set(dok("wtInternal", "manual"), isi, { merge: true }), "Impor nomor internal", "", `${daftar.length} nomor`);
+    },
+    /** Grup WhatsApp yang ditemukan penghubung di HP toko, dan pilihan admin untuk setiap grup. */
+    tontonGrupInternal(fn) {
+      const isi = { grup: null, pilihanGrup: null };
+      const kirim = () => isi.grup && isi.pilihanGrup && fn({ daftar: isi.grup.daftar || [], pilihan: isi.pilihanGrup.isi || {} });
+      const lepas = Object.keys(isi).map((k) => pantau(dok("wtInternal", k), (d) => { isi[k] = d.data() || {}; kirim(); }));
+      return () => lepas.forEach((f) => f());
+    },
+    pilihGrup: (g, ya) => tulis((b) => b.set(dok("wtInternal", "pilihanGrup"), { isi: { [g.id]: ya }, ...olehku() }, { merge: true }), "Ubah grup internal", "", `${g.nama}: ${ya ? "internal" : "bukan internal"}`),
 
     /* ---------- perangkat WhatsApp ---------- */
     tontonPerangkat(kode, fn) {

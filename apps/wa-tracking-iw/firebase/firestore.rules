@@ -2,11 +2,11 @@ rules_version = '2';
 // Aturan akses WA Tracking Inti Warna. Dipakai di project Firebase khusus Inti Warna.
 //
 // Peran:  admin    semua toko dan semua menu
-//         manager  toko sesuai cakupan: menandai hasil dan mereview chat (juga untuk SPV Area)
-//         leader   satu toko: menandai hasil, mereview, dan menautkan WhatsApp
+//         manager  toko sesuai cakupan: menandai hasil, mereview chat, menandai nomor internal (juga untuk SPV Area)
+//         leader   satu toko: menandai hasil, mereview, menandai nomor internal, dan menautkan WhatsApp
 //         staff    satu toko: menandai hasil
 //
-// Angka chat hanya ditulis penghubung (server). Dari aplikasi, orang hanya bisa mengubah hasil, review, dan tanda abaikan.
+// Angka chat hanya ditulis penghubung (server). Dari aplikasi, orang hanya bisa mengubah hasil, review, dan tanda customer atau internal.
 service cloud.firestore {
   match /databases/{database}/documents {
     function masuk() { return request.auth != null; }
@@ -131,8 +131,7 @@ service cloud.firestore {
       }
       allow read: if lihat(resource.data.toko);
       allow update: if (lihat(resource.data.toko) && hasilSah(request.resource.data))
-        || (pimpin(resource.data.toko) && reviewSah(request.resource.data))
-        || (pimpin(resource.data.toko) && berubah().hasOnly(['abaikan']) && request.resource.data.abaikan is bool);
+        || (pimpin(resource.data.toko) && reviewSah(request.resource.data));
       allow create, delete: if false;
     }
     match /wtChat/{id} {
@@ -140,18 +139,43 @@ service cloud.firestore {
       allow get: if aktif() && (resource == null || lihat(resource.data.toko));
       allow list, write: if false;
     }
+    // Catatan penghubung tentang nomor yang pernah chat. Tidak dibuka dari aplikasi.
     match /wtKontak/{id} {
-      function sah(d) {
-        return d.abaikan is bool && d.diubahUid == request.auth.uid && capDiubah(d);
+      allow read, write: if false;
+    }
+
+    /* ---------- customer atau internal ---------- */
+    // manual       tanda dari orang: isi = nomor internal, customer = nomor yang dipastikan customer. Satu tanda berlaku di semua toko.
+    // otomatis     nomor WhatsApp toko, anggota grup internal, dan nomor yang chat ke banyak toko. Hanya ditulis penghubung.
+    // grup         daftar grup WhatsApp yang ditemukan penghubung
+    // pilihanGrup  grup mana yang dianggap internal, dipilih admin
+    match /wtInternal/{id} {
+      function bagianSah(v) { return v in ['kru', 'toko', 'scm', 'gudang', 'pusat', 'supplier', 'ekspedisi', 'lain']; }
+      function lama(k) { return resource == null ? {} : resource.data.get(k, {}); }
+      function dasarSah(d) {
+        return d.keys().hasOnly(['isi', 'customer', 'terakhir', 'diubahAt', 'diubahOleh', 'diubahUid'])
+          && d.get('isi', {}) is map && d.get('isi', {}).size() <= 3000
+          && d.get('customer', {}) is map && d.get('customer', {}).size() <= 5000
+          && capDiubah(d) && d.diubahUid == request.auth.uid;
       }
-      allow get: if aktif() && (resource == null || lihat(resource.data.toko));
+      function internalSah(x) {
+        return x.keys().hasOnly(['nama', 'bagian', 'toko', 'oleh', 'at']) && teks(x.nama, 0, 60) && bagianSah(x.bagian)
+          && (x.toko == '' || kodeSah(x.toko)) && x.oleh == aku().nama && x.at == request.time;
+      }
+      // Satu penulisan hanya menyentuh satu nomor, dan nomor itu tidak bisa sekaligus internal dan customer.
+      function satuNomor(d) {
+        return d.terakhir is string && d.terakhir.matches('^([1-9][0-9]{8,14}|lid[0-9]{5,20})$')
+          && d.get('isi', {}).diff(lama('isi')).affectedKeys().hasOnly([d.terakhir])
+          && d.get('customer', {}).diff(lama('customer')).affectedKeys().hasOnly([d.terakhir])
+          && (!(d.terakhir in d.get('isi', {})) || (internalSah(d.isi[d.terakhir]) && !(d.terakhir in d.get('customer', {}))))
+          && (!(d.terakhir in d.get('customer', {})) || (d.customer[d.terakhir].keys().hasOnly(['nama', 'oleh', 'at']) && teks(d.customer[d.terakhir].nama, 0, 60) && d.customer[d.terakhir].oleh == aku().nama && d.customer[d.terakhir].at == request.time));
+      }
+      allow get: if (id in ['manual', 'otomatis'] && aktif()) || (id in ['grup', 'pilihanGrup'] && admin());
+      allow create, update: if (id == 'manual' && peran(['admin', 'manager', 'leader']) && dasarSah(request.resource.data) && satuNomor(request.resource.data))
+        || (id == 'manual' && admin() && dasarSah(request.resource.data) && request.resource.data.terakhir == 'impor')
+        || (id == 'pilihanGrup' && admin() && capDiubah(request.resource.data) && request.resource.data.keys().hasOnly(['isi', 'diubahAt', 'diubahOleh'])
+          && request.resource.data.isi is map && request.resource.data.isi.size() <= 1000);
       allow list, delete: if false;
-      allow create: if pimpin(request.resource.data.toko) && sah(request.resource.data)
-        && request.resource.data.keys().hasOnly(['toko', 'nomor', 'abaikan', 'diubahAt', 'diubahOleh', 'diubahUid'])
-        && teks(request.resource.data.nomor, 5, 40)
-        && id == request.resource.data.toko + '_' + request.resource.data.nomor;
-      allow update: if pimpin(resource.data.toko) && sah(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['abaikan', 'diubahAt', 'diubahOleh', 'diubahUid']);
     }
 
     /* ---------- perangkat WhatsApp ---------- */

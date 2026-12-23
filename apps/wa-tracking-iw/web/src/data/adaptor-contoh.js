@@ -2,7 +2,7 @@
 // Fungsinya sama persis dengan adaptor-firebase.js, jadi halaman tidak perlu tahu sedang memakai yang mana.
 import { buatContoh, sekarang } from "./contoh.js";
 import { hitungSesi, skorReview, hariIni } from "../../../shared/engine.mjs";
-import { LAPORAN_AWAL } from "../../../shared/defaults.mjs";
+import { BAGIAN, LAPORAN_AWAL } from "../../../shared/defaults.mjs";
 
 const jeda = (ms) => new Promise((r) => setTimeout(r, ms));
 const salinan = (x) => structuredClone(x);
@@ -36,8 +36,11 @@ export function adaptorContoh() {
     return [...db.sesi.values()].filter((s) => kode.has(s.toko) && s.tanggal >= dari && s.tanggal <= sampai).map((s) => ({ ...s }));
   };
 
-  // Chat baru masuk sesekali, supaya terlihat bahwa Beranda bergerak sendiri.
-  const PESAN = ["Kak, cat tembok warna abu muda ada?", "Kalau untuk pagar besi pakai cat apa ya?", "Bisa minta katalog warnanya kak", "Harga cat dasar yang pail berapa?", "Kak pesanan saya jadi dikirim jam berapa?"];
+  // Chat baru masuk sesekali, supaya terlihat bahwa Beranda bergerak sendiri. Yang kedua dari toko lain, jadi masuk Internal, bukan Leads.
+  const PESAN = [
+    ["Yusuf", "Kak, cat tembok warna abu muda ada?"], ["IW Ujung Batu", "Cat pagar besi hitam di sana ada stok?", "628001111006"], ["Hamzah", "Bisa minta katalog warnanya kak"],
+    ["Gita", "Harga cat dasar yang pail berapa?"], ["Prasetyo", "Kak pesanan saya jadi dikirim jam berapa?"],
+  ];
   let ke = 0;
   const denyut = setInterval(() => {
     if (!user || ke >= PESAN.length) return;
@@ -45,11 +48,11 @@ export function adaptorContoh() {
     const t = pilihan[(ke * 3 + 1) % pilihan.length];
     if (!t) return;
     const at = sekarang();
-    const nomor = `62800000900${ke}`;
+    const [nama, teks, nomor = `62800000900${ke}`] = PESAN[ke];
     const id = `${t.kode}_${nomor}_${at}`;
-    const pesan = [{ id: "n1", arah: "masuk", tipe: "teks", teks: PESAN[ke], at }];
+    const pesan = [{ id: "n1", arah: "masuk", tipe: "teks", teks, at }];
     db.chat.set(id, pesan);
-    db.sesi.set(id, { id, toko: t.kode, kontak: `${t.kode}_${nomor}`, nomor, nama: ["Yusuf", "Lestari", "Hamzah", "Gita", "Prasetyo"][ke], kontakBaru: true, hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", ditandaiAt: 0, review: null, ...hitungSesi(pesan, t, db.setelan) });
+    db.sesi.set(id, { id, toko: t.kode, kontak: `${t.kode}_${nomor}`, nomor, nama, namaWa: nama, kontakBaru: true, hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", ditandaiAt: 0, review: null, ...hitungSesi(pesan, t, db.setelan) });
     db.perangkat[t.kode].terakhirPesan = at;
     ke++;
     siar("sesi");
@@ -72,7 +75,7 @@ export function adaptorContoh() {
       db = buatContoh();
       ke = 0;
       user = db.pengguna.find((u) => u.uid === user.uid) || db.pengguna[0];
-      ["dasar", "sesi", "perangkat", "pengguna", "audit", "laporan"].forEach(siar);
+      ["dasar", "sesi", "perangkat", "pengguna", "audit", "laporan", "grupInternal"].forEach(siar);
       masuk({ ...user });
     },
     tutup: () => clearInterval(denyut),
@@ -83,7 +86,7 @@ export function adaptorContoh() {
       catat("Ganti kata sandi", "", "Kata sandi sendiri");
     },
 
-    tontonDasar: (fn) => tonton("dasar", () => fn({ toko: salinan(db.toko), setelan: salinan(db.setelan) })),
+    tontonDasar: (fn) => tonton("dasar", () => fn({ toko: salinan(db.toko), setelan: salinan(db.setelan), internal: salinan(db.internal) })),
     tontonSesi: (q, fn) => tonton("sesi", () => fn(saring(q))),
     async ambilSesi(q) {
       await jeda(120);
@@ -109,12 +112,36 @@ export function adaptorContoh() {
       catat("Review chat", s.toko, `${s.nama || "Tanpa nama"}: skor ${review.skor}`);
       return { ...baru };
     },
-    async abaikanNomor(s, ya) {
+
+    /** Satu tanda berlaku untuk nomor itu di semua toko. jenis: "internal", "customer", atau "" untuk menghapus tanda. */
+    async tandaiNomor({ nomor, nama = "", toko = "" }, { jenis, bagian = "lain", tokoAsal = "" }) {
       await jeda(150);
-      for (const x of db.sesi.values()) if (x.kontak === s.kontak) x.abaikan = ya;
-      siar("sesi");
-      catat(ya ? "Abaikan nomor" : "Batal abaikan nomor", s.toko, `${s.nama || "Tanpa nama"} (…${s.nomor.slice(-4)})`);
-      return { ...db.sesi.get(s.id) };
+      const cap = { nama, oleh: user.nama, at: sekarang() };
+      delete db.internal.isi[nomor];
+      delete db.internal.customer[nomor];
+      if (jenis === "internal") db.internal.isi[nomor] = { ...cap, bagian, toko: tokoAsal };
+      if (jenis === "customer") db.internal.customer[nomor] = cap;
+      siar("dasar");
+      catat({ internal: "Tandai internal", customer: "Tandai customer" }[jenis] || "Hapus tanda nomor", toko, `${nama || "Tanpa nama"} (…${nomor.slice(-4)})${jenis === "internal" ? `: ${BAGIAN[bagian]}` : ""}`);
+    },
+    async imporInternal(daftar) {
+      await jeda(300);
+      for (const x of daftar) {
+        delete db.internal.customer[x.nomor];
+        db.internal.isi[x.nomor] = { nama: x.nama, bagian: x.bagian, toko: x.toko, oleh: user.nama, at: sekarang() };
+      }
+      siar("dasar");
+      catat("Impor nomor internal", "", `${daftar.length} nomor`);
+    },
+    tontonGrupInternal: (fn) => tonton("grupInternal", () => fn({ daftar: db.grupInternal.map(({ nomor, ...g }) => ({ ...salinan(g), anggota: nomor.length + 3 })), pilihan: { ...db.pilihanGrup } })),
+    async pilihGrup(g, ya) {
+      await jeda(200);
+      db.pilihanGrup[g.id] = ya;
+      const dipakai = db.grupInternal.filter((x) => db.pilihanGrup[x.id] ?? x.otomatis);
+      db.internal.grup = Object.fromEntries(dipakai.flatMap((x) => x.nomor.map((n) => [n, x.nama])));
+      siar("grupInternal");
+      siar("dasar");
+      catat("Ubah grup internal", "", `${g.nama}: ${ya ? "internal" : "bukan internal"}`);
     },
 
     tontonPerangkat: (kode, fn) =>

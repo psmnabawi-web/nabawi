@@ -1,7 +1,7 @@
 // WA Tracking Inti Warna: kerangka aplikasi, navigasi, pilih toko, dan langganan data.
 import "./styles.css";
 import { $, $$, dialog, esc, ikon, inisial, kelasToko, kosong, toast } from "./ui.js";
-import { awalLive, bacaLokal, boleh, daftarArea, dengar, gantiKonteks, gelap, judulKonteks, kabari, pasangWarna, rapikanKonteks, sekarang, sesiKonteks, st, tokoKonteks, tokoKu } from "./state.js";
+import { awalLive, bacaLokal, boleh, daftarArea, dengar, gantiKonteks, gelap, judulKonteks, kabari, kenali, pasangWarna, rapikanKonteks, sekarang, sesiKonteks, st, tokoKonteks, tokoKu } from "./state.js";
 import { menungguBalasan } from "../../shared/engine.mjs";
 import { APP, PERAN, SETELAN_AWAL } from "../../shared/defaults.mjs";
 import { lupakan } from "./muat.js";
@@ -11,6 +11,7 @@ import { bukaLeads, leads } from "./halaman/leads.js";
 import { review } from "./halaman/review.js";
 import { dashboard } from "./halaman/dashboard.js";
 import { penghubungHidup, whatsapp } from "./halaman/whatsapp.js";
+import { nomor } from "./halaman/nomor.js";
 import { toko } from "./halaman/toko.js";
 import { pengguna } from "./halaman/pengguna.js";
 import { pengaturan } from "./halaman/pengaturan.js";
@@ -25,6 +26,7 @@ const MENU = [
   { kunci: "review", nama: "Review Chat", pendek: "Review", ikon: "review", isi: review },
   { kunci: "dashboard", nama: "Dashboard", ikon: "dashboard", isi: dashboard, hak: "dashboard" },
   { kunci: "whatsapp", nama: "WhatsApp Toko", pendek: "WhatsApp", ikon: "hp", isi: whatsapp },
+  { kunci: "nomor", nama: "Nomor Internal", ikon: "kontak", isi: nomor, hak: "kenali", kelola: true },
   { kunci: "toko", nama: "Toko", ikon: "toko", isi: toko, hak: "atur", kelola: true },
   { kunci: "pengguna", nama: "Pengguna", ikon: "orang", isi: pengguna, hak: "atur", kelola: true },
   { kunci: "pengaturan", nama: "Pengaturan", ikon: "atur", isi: pengaturan, hak: "atur", kelola: true },
@@ -219,7 +221,7 @@ function langganan() {
   if (!kode.length) return;
   lepasData.push(
     st.data.tontonSesi({ toko: kode, dari: st.dariLive, sampai: "9999-12-31" }, (sesi) => {
-      st.sesi = sesi;
+      st.sesi = kenali(sesi);
       st.sesiSiap = true;
       kabari("sesi");
     }),
@@ -253,9 +255,11 @@ function masuk(user) {
   berhenti();
   app.innerHTML = `<div class="boot"><img src="./brand/lambang.png" alt="" width="72" height="72"><p>Memuat data toko...</p></div>`;
   st.konteks = bacaLokal("konteks", "ALL");
-  lepasDasar = st.data.tontonDasar(({ toko: daftar, setelan }) => {
+  lepasDasar = st.data.tontonDasar(({ toko: daftar, setelan, internal }) => {
     st.toko = daftar;
     st.setelan = { ...structuredClone(SETELAN_AWAL), ...setelan };
+    st.internal = internal;
+    st.sesi = kenali(st.sesi);
     rapikanKonteks();
     pasangWarna();
     const kode = tokoKu().map((t) => t.kode).join();

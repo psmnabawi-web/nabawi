@@ -1,6 +1,6 @@
 // Ambil sesi untuk satu rentang tanggal. Tujuh hari terakhir selalu dari data yang bergerak sendiri,
 // hari yang lebih lama diambil sekali lalu diingat, supaya hemat kuota baca database.
-import { awalLive, sesiSiap, st, tokoKu } from "./state.js";
+import { awalLive, kenali, sesiSiap, st, tokoKu } from "./state.js";
 import { tambahHari } from "../../shared/engine.mjs";
 
 const ingatan = new Map(); // "toko|dari|sampai" -> { at, sesi }
@@ -22,7 +22,8 @@ export async function muatSesi({ dari, sampai }) {
     ingatan.set(kunci, lama);
     if (ingatan.size > 12) ingatan.delete(ingatan.keys().next().value);
   }
-  return [...lama.sesi, ...baru.filter((s) => s.tanggal >= live)];
+  // Dikenali setiap kali dibaca, jadi nomor yang baru ditandai internal langsung keluar dari hitungan lama juga.
+  return [...kenali(lama.sesi), ...baru.filter((s) => s.tanggal >= live)];
 }
 /** Setelah hasil atau review disimpan, perbarui juga salinan yang diingat. */
 export function segarkan(s) {

@@ -1,8 +1,8 @@
 // Pengaturan: target, jam buka, kata kunci label, alasan, checklist review, dan laporan ke grup WhatsApp.
 import { $, $$, esc, ikon, kapan, kepala, kosong, pil, sibuk, tanya, titik, toast } from "../ui.js";
 import { cariToko, sekarang, st, tanggalIni, tokoKu } from "../state.js";
-import { DAFTAR_KATA, LAPORAN_AWAL, POLA, SETELAN_AWAL } from "../../../shared/defaults.mjs";
-import { hitungSesi, keMenit, normalTeks, suhuPesan } from "../../../shared/engine.mjs";
+import { BAGIAN, DAFTAR_KATA, LAPORAN_AWAL, POLA, SETELAN_AWAL } from "../../../shared/defaults.mjs";
+import { hitungSesi, keMenit, kenaliSesi, leadSah, normalTeks, suhuPesan } from "../../../shared/engine.mjs";
 import { teksLaporanManajemen, teksLaporanToko } from "../../../shared/laporan.mjs";
 
 const TAB = [["target", "Target & waktu"], ["kata", "Kata kunci"], ["alasan", "Alasan tidak closing"], ["review", "Checklist review"], ["laporan", "Laporan grup"]];
@@ -11,8 +11,8 @@ let tabAktif = "target";
 // [kunci, nama, keterangan, satuan, minimal, maksimal, asumsi, persen]
 const ANGKA = [
   ["Kecepatan", [
-    ["slaMenit", "Target respon pertama", "Batas waktu balasan pertama ke pelanggan", "menit", 1, 240],
-    ["targetSla", "Target leads dalam batas waktu", "Persen leads yang harus dibalas dalam batas waktu itu", "%", 1, 100, true, true],
+    ["slaMenit", "Target respon pertama", "Batas waktu balasan pertama ke customer", "menit", 1, 240],
+    ["targetSla", "Target dibalas dalam batas waktu", "Persen chat customer yang harus dibalas dalam batas waktu itu", "%", 1, 100, true, true],
     ["menungguLamaMenit", "Tanda menunggu lama", "Chat diberi tanda merah setelah menunggu selama ini", "menit", 1, 600],
   ]],
   ["Penjualan", [
@@ -24,7 +24,8 @@ const ANGKA = [
     ["targetReview", "Jumlah chat direview", "Per toko setiap minggu", "chat", 1, 100],
   ]],
   ["Cara menghitung", [
-    ["jedaSesiJam", "Jeda percakapan baru", "Pelanggan yang chat lagi setelah jeda ini dihitung leads baru", "jam", 1, 72],
+    ["batasBanyakToko", "Nomor yang chat ke banyak toko", "Chat ke toko sebanyak ini dalam 30 hari masuk Perlu dicek, biasanya sales atau supplier", "toko", 2, 30, true],
+    ["jedaSesiJam", "Jeda percakapan baru", "Customer yang chat lagi setelah jeda ini dihitung leads baru", "jam", 1, 72],
     ["autoReplyDetik", "Balasan otomatis WhatsApp Business", "Balasan secepat ini dianggap otomatis, tidak dihitung sebagai respon", "detik", 0, 60],
     ["autoReplyMinKarakter", "Panjang balasan otomatis", "Balasan otomatis paling sedikit sepanjang ini", "huruf", 0, 200],
   ]],
@@ -131,24 +132,32 @@ export const pengaturan = {
     const pecah = (teks) => [...new Set(teks.split(/[,\n]/).map((x) => x.trim().toLowerCase().replace(/\s+/g, " ")).filter((x) => normalTeks(x)))].map((x) => x.slice(0, 40)).slice(0, 200);
     function kata() {
       const S = st.setelan;
-      isi().innerHTML = `<section class="kartu"><header class="kartu-kepala"><div><h2>Uji label</h2><p>Tempel contoh chat pelanggan untuk melihat label yang keluar, memakai kata di bawah walaupun belum disimpan</p></div></header>
-          <textarea class="inp" id="k-uji" rows="2" aria-label="Contoh chat pelanggan" placeholder="Contoh: kak cat tembok putih 2 pail bisa dikirim ke Panam?"></textarea><p id="k-hasil" class="uji" aria-live="polite">Hasil uji muncul di sini.</p></section>
-        <form class="form" novalidate><section class="kartu"><header class="kartu-kepala"><div><h2>Kata kunci ${asumsi}</h2><p>Pisahkan dengan koma. Tanda * berarti semua akhiran, misalnya harga* juga membaca harganya. Jumlah barang seperti 2 pail selalu dibaca Hot</p></div></header>
-          <div class="kolom-2">${DAFTAR_KATA.map((d) => `<label class="isian"><span>${esc(d.nama)}</span><small>${esc(d.ket)}</small><textarea class="inp" name="${d.kunci}" rows="4" spellcheck="false">${esc((S[d.kunci] || []).join(", "))}</textarea></label>`).join("")}</div></section>
+      const kelompok = (k) => `<div class="kolom-2">${DAFTAR_KATA.filter((d) => d.kelompok === k).map((d) => `<label class="isian"><span>${esc(d.nama)}</span><small>${esc(d.ket)}</small><textarea class="inp" name="${d.kunci}" rows="4" spellcheck="false">${esc((S[d.kunci] || []).join(", "))}</textarea></label>`).join("")}</div>`;
+      isi().innerHTML = `<section class="kartu"><header class="kartu-kepala"><div><h2>Uji dulu</h2><p>Tulis contoh nama kontak dan chat untuk melihat hasilnya, memakai kata di bawah walaupun belum disimpan</p></div></header>
+          <div class="form"><label class="isian"><span>Nama kontak di HP toko</span><input class="inp" id="k-nama" maxlength="60" autocomplete="off" placeholder="Contoh: Pak Budi, atau SCM Inti Warna"></label>
+          <label class="isian"><span>Isi chat</span><textarea class="inp" id="k-uji" rows="2" placeholder="Contoh: kak cat tembok putih 2 pail bisa dikirim ke Panam?"></textarea></label></div><div id="k-hasil" class="uji" aria-live="polite">Hasil uji muncul di sini.</div></section>
+        <form class="form" novalidate><section class="kartu"><header class="kartu-kepala"><div><h2>Customer atau internal ${asumsi}</h2><p>Pisahkan dengan koma. Nomor WhatsApp toko dan anggota grup internal dikenali sendiri, tidak perlu ditulis di sini</p></div></header>${kelompok("siapa")}</section>
+        <section class="kartu"><header class="kartu-kepala"><div><h2>Membaca isi chat ${asumsi}</h2><p>Tanda * berarti semua akhiran, misalnya harga* juga membaca harganya. Jumlah barang seperti 2 pail selalu dibaca Hot</p></div></header>${kelompok("chat")}</section>
         <div class="aksi" style="margin:0"><button type="button" class="btn btn-garis" data-awal>Kembalikan daftar awal</button><button class="btn btn-utama">Simpan kata kunci</button></div></form>${bagianHitungUlang}`;
       const f = $("form", el);
       const baca = () => Object.fromEntries(DAFTAR_KATA.map((d) => [d.kunci, pecah(f[d.kunci].value)]));
       const uji = () => {
         const teks = $("#k-uji", el).value.trim();
+        const nama = $("#k-nama", el).value.trim();
         const out = $("#k-hasil", el);
-        if (!teks) return void (out.textContent = "Hasil uji muncul di sini.");
+        if (!teks && !nama) return void (out.textContent = "Hasil uji muncul di sini.");
         const S2 = { ...st.setelan, ...baca() };
-        const p = { id: "1", arah: "masuk", tipe: "teks", teks, at: sekarang() };
+        const p = { id: "1", arah: "masuk", tipe: "teks", teks: teks || "Halo", at: sekarang() };
+        const s = { nomor: "uji", nama, namaWa: "", hasil: "", ...hitungSesi([p], null, S2) };
+        const k = kenaliSesi(s, {}, S2);
+        const lead = leadSah({ ...s, jenis: k.jenis });
+        const siapa = `<p>${k.jenis === "internal" ? `${pil(`Internal: ${BAGIAN[k.bagian]}`)} Tidak dihitung leads.` : k.jenis === "cek" ? `${pil("Perlu dicek", "awas")} Belum dihitung leads sampai dipastikan.` : lead ? `${pil("Leads", "baik")} Customer yang bertanya.` : `${pil("Customer")} ${teks ? "Baru menyapa, belum dihitung leads." : "Dihitung leads bila bertanya."}`} ${k.jenis === "customer" && !k.sebab.startsWith("Nama") ? "" : `${esc(k.sebab)}.`}</p>`;
+        if (!teks || k.jenis === "internal") return void (out.innerHTML = siapa);
         const h = suhuPesan(p, S2);
         const r = hitungSesi([p], null, S2);
-        out.innerHTML = `<span class="suhu"><i class="${h.suhu}"></i><b>${{ hot: "Hot", warm: "Warm", cold: "Cold" }[h.suhu]}</b></span> ${h.sebab ? `karena ada "${esc(h.sebab)}"` : "karena tidak ada kata kunci yang cocok"}.${r.indikasi ? ` Tanda closing: ${esc(r.indikasiKet)}.` : ""}${r.menunggu ? "" : " Dibaca sebagai penutup, tidak perlu dibalas."}`;
+        out.innerHTML = `${siapa}<p><span class="suhu"><i class="${h.suhu}"></i><b>${{ hot: "Hot", warm: "Warm", cold: "Cold" }[h.suhu]}</b></span> ${h.sebab ? `karena ada "${esc(h.sebab)}"` : "karena tidak ada kata kunci yang cocok"}.${r.indikasi ? ` Tanda closing: ${esc(r.indikasiKet)}.` : ""}${r.menunggu ? "" : " Dibaca sebagai penutup, tidak perlu dibalas."}</p>`;
       };
-      $("#k-uji", el).oninput = uji;
+      $("#k-uji", el).oninput = $("#k-nama", el).oninput = uji;
       f.oninput = () => { tandaKotor(); uji(); };
       $("[data-awal]", f).onclick = async () => {
         if (!(await tanya("Semua daftar kata kunci di layar diganti dengan daftar awal. Belum tersimpan sampai tombol Simpan ditekan.", { judul: "Kembalikan daftar awal", ya: "Kembalikan" }))) return;
@@ -249,7 +258,7 @@ export const pengaturan = {
             <label class="centang"><input type="checkbox" name="aktif" ${cfg.aktif ? "checked" : ""}><span><b>Kirim laporan ke grup secara otomatis</b></span></label>
             <div class="form-2" style="margin-top:12px"><label class="isian"><span>Jadwal</span><select class="inp" name="jadwal"><option value="harian" ${cfg.jadwal !== "waktu" ? "selected" : ""}>Sekali sehari</option><option value="waktu" ${cfg.jadwal === "waktu" ? "selected" : ""}>Setiap akhir pembagian waktu (${esc(st.setelan.waktu.map((w) => w.nama).join(", "))})</option></select></label>
             <label class="isian" data-jam><span>Jam kirim (WIB) ${asumsi}</span><input class="inp" type="time" name="jam" value="${esc(cfg.jam || LAPORAN_AWAL.jam)}"></label></div></section>
-          <section class="kartu"><header class="kartu-kepala"><div><h2>Grup tujuan</h2><p>Laporan grup hanya menampilkan 4 angka terakhir nomor pelanggan</p></div><button type="button" class="btn btn-garis btn-kecil" data-grup>${ikon("ulang", 16)}Ambil daftar grup</button></header>
+          <section class="kartu"><header class="kartu-kepala"><div><h2>Grup tujuan</h2><p>Laporan grup hanya menampilkan 4 angka terakhir nomor customer</p></div><button type="button" class="btn btn-garis btn-kecil" data-grup>${ikon("ulang", 16)}Ambil daftar grup</button></header>
             <div class="grup-tujuan"><div class="atur-baris"><span><b>Manajemen</b><small>Rekap semua toko</small></span>${pilihGrup("g-manajemen", cfg.grupManajemen, "Grup manajemen")}</div>
             ${toko.map((t) => `<div class="atur-baris"><span class="nama-toko">${titik(t)}<b>${esc(t.nama)}</b></span>${pilihGrup(`g-${t.kode}`, cfg.grupToko?.[t.kode], `Grup ${t.nama}`)}</div>`).join("")}</div></section>
           <div class="salah" role="alert"></div><div class="aksi" style="margin:0"><button class="btn btn-utama">Simpan laporan grup</button></div></form>

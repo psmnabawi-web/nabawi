@@ -42,7 +42,7 @@ function tautkan(t) {
       <label class="isian" id="t-nomor" hidden><span>Nomor WhatsApp toko</span><input class="inp" inputmode="tel" autocomplete="off" placeholder="0812 3456 7890" maxlength="20"><small>Kode hanya berlaku untuk nomor ini.</small></label>
       <div class="salah" role="alert"></div>
       <div class="aksi" id="t-lanjut" hidden style="margin:0"><button class="btn btn-utama">Minta kode</button></div>
-      <p class="kecil redup-teks">Yang dibaca: chat pelanggan 1 lawan 1, termasuk ${st.setelan.riwayatHari} hari terakhir. Chat grup dan status tidak dibaca. Aplikasi tidak mengirim pesan dari nomor toko dan tidak membuat centang biru.</p></div>`;
+      <p class="kecil redup-teks">Yang dibaca: chat 1 lawan 1, termasuk ${st.setelan.riwayatHari} hari terakhir, ditambah nama kontak dan daftar anggota grup untuk memisahkan customer dan internal. Isi chat grup dan status tidak dibaca. Aplikasi tidak mengirim pesan dari nomor toko dan tidak membuat centang biru.</p></div>`;
     $('[data-cara="qr"]', d.isi).onclick = () => mulai("qr");
     $('[data-cara="kode"]', d.isi).onclick = () => {
       $("#t-nomor", d.isi).hidden = $("#t-lanjut", d.isi).hidden = false;
@@ -94,7 +94,7 @@ export const whatsapp = {
     el.innerHTML = `${kepala("WhatsApp Toko", "Satu nomor untuk setiap toko, ditautkan sekali seperti WhatsApp Web. Aplikasi hanya membaca chat, tidak pernah mengirim pesan dari nomor toko.")}
       <div id="w-hub"></div><div class="perangkat" id="w-daftar"></div>
       <section class="kartu"><details class="definisi"><summary>Yang perlu diketahui sebelum menautkan</summary><ul class="butir">
-        <li>Chat pelanggan disimpan ${st.setelan.retensiHari} hari lalu isinya dihapus otomatis. Angkanya tetap ada.</li>
+        <li>Isi chat disimpan ${st.setelan.retensiHari} hari lalu isinya dihapus otomatis. Angkanya tetap ada.</li>
         <li>HP toko perlu online paling lama setiap 14 hari. Lewat dari itu WhatsApp memutus semua perangkat tertaut.</li>
         <li>Satu nomor WhatsApp bisa punya paling banyak 4 perangkat tertaut. Aplikasi ini memakai satu.</li>
         <li>Sambungan memakai jalur WhatsApp Web, bukan API resmi WhatsApp Business. WhatsApp bisa memutusnya sewaktu-waktu, jadi jangan pakai nomor ini untuk kirim pesan massal.</li></ul></details></section>`;
