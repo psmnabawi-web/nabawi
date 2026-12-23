@@ -46,6 +46,9 @@ function kepalaTabel(ws, baris, kolom) {
   const barisJudul = Math.max(...kolom.map(([judul, lebar]) => Math.min(4, Math.ceil((judul.length * 1.25) / lebar))));
   ws.getRow(baris).height = Math.max(24, 15 * barisJudul + 6);
 }
+/** Pilihan dari daftar untuk satu kolom. Dipasang sebagai satu rentang, karena bila per sel ExcelJS menulis rentang yang saling menumpuk. */
+const pilihanKolom = (ws, rentang, formula, judul = "", pesan = "Pilih dari daftar.") =>
+  ws.dataValidations.add(rentang, { type: "list", allowBlank: true, formulae: [formula], ...(judul ? { showErrorMessage: true, errorTitle: judul, error: pesan } : {}) });
 const huruf = (n) => (n > 26 ? String.fromCharCode(64 + Math.floor((n - 1) / 26)) : "") + String.fromCharCode(65 + ((n - 1) % 26));
 const cetak = { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 const lembar = (wb, nama, beku = 1, x = 0) => wb.addWorksheet(nama, { views: [{ state: "frozen", ySplit: beku, xSplit: x }], pageSetup: cetak });
@@ -398,8 +401,8 @@ function actionPlan(wb, sesi, m) {
   isi.forEach(([masalah, tindakan, pic, target, indikator], i) => ws.addRow([i + 1, masalah, "", tindakan, pic, target, null, indikator, "Belum mulai", ""]));
   for (let i = isi.length; i < isi.length + 8; i++) ws.addRow([i + 1, "", "", "", "", "", null, "", "", ""]);
   const akhir = isi.length + 9;
+  pilihanKolom(ws, `I2:I${akhir}`, '"Belum mulai,Berjalan,Selesai,Batal"');
   for (let r = 2; r <= akhir; r++) {
-    ws.getCell(`I${r}`).dataValidation = { type: "list", allowBlank: true, formulae: ['"Belum mulai,Berjalan,Selesai,Batal"'] };
     ws.getCell(`G${r}`).numFmt = "dd mmm yyyy";
     ws.getRow(r).eachCell({ includeEmpty: true }, (c) => { c.alignment = { wrapText: true, vertical: "top" }; c.border = { bottom: { style: "hair", color: { argb: "FFCBC6B7" } } }; });
   }
@@ -474,7 +477,7 @@ export async function formatPengguna(toko) {
   const wb = await buku();
   const ws = lembar(wb, "Pengguna");
   kepalaTabel(ws, 1, KOLOM_PENGGUNA);
-  for (let r = 2; r <= 201; r++) ws.getCell(`C${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [`"${Object.values(PERAN).join(",")}"`], showErrorMessage: true, errorTitle: "Peran", error: "Pilih dari daftar." };
+  pilihanKolom(ws, "C2:C201", `"${Object.values(PERAN).join(",")}"`, "Peran");
   ws.getColumn(2).numFmt = ws.getColumn(5).numFmt = "@";
   const p = wb.addWorksheet("Petunjuk");
   p.getColumn(1).width = 24;
@@ -580,11 +583,9 @@ export async function formatInternal(toko) {
   p.getColumn(1).font = F({ bold: true });
   p.getColumn(2).alignment = { wrapText: true };
   const awalKode = isi.length - aktif.length + 1;
-  for (let r = 2; r <= BARIS_IMPOR + 1; r++) {
-    ws.getCell(`B${r}`).numFmt = "@";
-    ws.getCell(`C${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [`"${Object.values(BAGIAN).join(",")}"`], showErrorMessage: true, errorTitle: "Bagian", error: "Pilih dari daftar." };
-    if (aktif.length) ws.getCell(`D${r}`).dataValidation = { type: "list", allowBlank: true, formulae: [`Petunjuk!$A$${awalKode}:$A$${isi.length}`], showErrorMessage: true, errorTitle: "Toko", error: "Pilih kode toko dari daftar." };
-  }
+  for (let r = 2; r <= BARIS_IMPOR + 1; r++) ws.getCell(`B${r}`).numFmt = "@";
+  pilihanKolom(ws, `C2:C${BARIS_IMPOR + 1}`, `"${Object.values(BAGIAN).join(",")}"`, "Bagian");
+  if (aktif.length) pilihanKolom(ws, `D2:D${BARIS_IMPOR + 1}`, `Petunjuk!$A$${awalKode}:$A$${isi.length}`, "Toko", "Pilih kode toko dari daftar.");
   await simpan(wb, "WA Tracking IW - Format Impor Nomor Internal");
 }
 /** Baca file impor. Baris yang belum benar diberi keterangan salah dan tidak ikut disimpan. */
