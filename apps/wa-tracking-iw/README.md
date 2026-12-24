@@ -1,0 +1,137 @@
+# WA Tracking Inti Warna
+
+Memantau chat WhatsApp setiap toko Inti Warna: siapa yang benar-benar customer, leads, waktu respon, chat yang menunggu balasan, hasil closing, review chat, dan dashboard. Setiap toko punya warna sendiri. Tambah satu toko berarti tambah satu warna.
+
+| Bagian | Isi |
+|---|---|
+| `shared/` | Pemisah customer dan internal, hitungan sesi, respon, label Hot/Warm/Cold, tanda closing, dan teks laporan. Dipakai web dan penghubung, jadi angkanya selalu sama |
+| `web/` | Aplikasi (Vite, tanpa framework). `npm run build` untuk versi asli, `npm run build:contoh` untuk versi dengan data karangan |
+| `connector/` | Penghubung WhatsApp: program yang menyala terus, membaca chat semua toko dan menulisnya ke database |
+| `firebase/` | Aturan akses, indeks, dan ujinya |
+| `scripts/` | Pemasangan ke Firebase dan pemeriksaan sesudahnya |
+| `test/` | Uji hitungan, uji alur di browser, dan uji pemasangan penghubung di mesin Linux |
+
+## Siapa yang dihitung leads
+
+Leads = customer yang chat lebih dulu **dan** bertanya, atau menyebut barang, harga, pesanan, atau toko. Setiap nomor dinilai dari atas ke bawah, berhenti di aturan pertama yang cocok (`kenaliSesi` di `shared/engine.mjs`):
+
+| Urutan | Tanda | Masuk ke |
+|---|---|---|
+| 1 | Ditandai orang di menu Leads atau Nomor Internal | Sesuai tandanya |
+| 2 | Nomor WhatsApp toko Inti Warna | Internal, Toko IW lain |
+| 3 | Anggota grup WhatsApp internal | Internal |
+| 4 | Kontak di HP toko memuat kata internal, misalnya SCM, Kru, Kepala Toko | Internal |
+| 5 | Kontak memuat kata yang meragukan, misalnya Gudang, Sales, Kurir | Perlu dicek |
+| 6 | Isi chat berisi urusan dalam, misalnya mutasi stok, setoran, shift, tukar faktur, lamaran kerja | Perlu dicek |
+| 7 | Yang menulis menyebut customer sebagai orang lain ("ada customer nanya jotun"), atau memperkenalkan diri dari supplier, kurir, atau gudang ("saya Rudi dari Avian") | Perlu dicek |
+| 8 | Nomor yang sama chat ke 3 toko atau lebih dalam 30 hari | Perlu dicek |
+| 9 | Nomor yang sama chat 10 kali atau lebih dalam 30 hari | Perlu dicek |
+| 10 | Selain itu | Customer |
+
+- **Internal** tidak dihitung leads, respon, atau konversi. **Perlu dicek** belum dihitung sampai ada yang memilih customer atau internal, cukup sekali untuk setiap nomor.
+- Customer yang baru menulis salam, atau hanya memberi kabar seperti "saya sudah di parkiran", masuk **Belum bertanya**, belum leads. Waktu balasnya tetap dinilai.
+- Pesan suara tidak bisa dibaca aplikasi. Chatnya dihitung leads bila jawaban kru membahas barang atau harga, atau bila kru menandai hasilnya.
+- Orang dalam yang bertanya persis seperti customer dari nomor pribadi yang belum dikenal ("stok catylac 5 kg ada berapa?") tidak bisa dibedakan dari isinya. Yang pasti adalah nomornya: daftarkan lewat grup WhatsApp internal, nama kontak di HP toko, atau impor Excel di Nomor Internal.
+- Grup dianggap internal bila berisi 2 nomor toko atau lebih, atau namanya memuat kata internal. Admin bisa mematikan atau menyalakannya. Isi chat grup tidak dibaca.
+- Jenis tidak disimpan di chat, tetapi dihitung saat dibuka. Jadi satu tanda langsung berlaku untuk semua toko dan semua chat lama.
+- Semua kata bisa diubah di Pengaturan, Kata kunci, dan batas 3 toko dan 10 kali di Pengaturan, Target & waktu. Angka dan daftar awalnya ASUMSI.
+- Daftar kata yang tidak diubah admin mengikuti daftar awal versi terbaru.
+
+## Memasang aplikasinya
+
+Push ke branch `claude/wa-tracking-iw`, atau jalankan workflow **Deploy WA Tracking IW**. Dari komputer sendiri:
+
+```bash
+cd apps/wa-tracking-iw
+npm --prefix web ci && npm --prefix web run build && npm --prefix web run build:contoh
+npm install --no-save firebase-tools@16.0.1
+FIREBASE_TOKEN="$(cat token-firebase.txt)" node scripts/pasang-firebase.mjs
+```
+
+Skrip hanya memakai project Firebase bernama "WA Tracking Inti Warna". Yang sudah ada dipakai lagi, data chat dan akun tidak disentuh.
+
+## Penghubung WhatsApp
+
+Satu program untuk semua toko. Setiap toko ditautkan satu kali, seperti WhatsApp Web: scan QR, atau ketik kode 8 huruf. Ada dua cara:
+
+- **Toko menautkan sendiri.** Admin menekan **Buat akun toko** di menu WhatsApp Toko, lalu meneruskan pesannya ke grup toko. Lihat Akun toko di bawah.
+- **Admin atau kepala toko** menekan Tautkan di menu WhatsApp Toko.
+
+- **Hanya membaca.** Tidak pernah mengirim pesan dari nomor toko, tidak menandai dibaca, dan tidak tampil online, jadi notifikasi di HP toko tetap muncul.
+- Isi chat grup tidak dibaca. Dari grup hanya diambil nama dan anggotanya, untuk mengenali nomor internal.
+- Foto dan pesan suara tidak diunduh. Yang dicatat hanya bahwa ada foto atau pesan suara.
+- Isi chat dihapus sendiri setelah 90 hari (Pengaturan). Angka dan hasilnya tetap ada.
+- HP toko perlu online paling lama setiap 14 hari, kalau tidak WhatsApp memutus tautannya.
+- Reset sandi, hapus pengguna, hitung ulang, dan laporan ke grup dijalankan oleh penghubung. Tanpa penghubung, tombolnya memberi tahu bahwa penghubung belum menyala.
+- WhatsApp tidak menyediakan jalur resmi untuk cara ini. Tautan bisa diputus sewaktu-waktu, dan nomor yang dipakai mengirim pesan massal tetap berisiko diblokir WhatsApp.
+
+### Akun toko
+
+Satu akun untuk semua toko, bisa dipakai di banyak HP sekaligus. Gunanya hanya menautkan WhatsApp, sesudah itu toko tidak perlu membuka aplikasi lagi.
+
+- Yang terbuka hanya nama toko dan status tautannya. Chat, leads, angka, nomor internal, dan pengaturan tertutup di database.
+- Toko yang sudah tersambung, atau sedang terputus sebentar, tidak bisa ditimpa atau diputus dari akun ini.
+- Setiap toko punya tautan sendiri, misalnya `#tautkan/ARIFIN`, jadi tidak perlu memilih dari daftar.
+- Sesudah tersambung, halamannya menampilkan nomornya dan bertanya "Benar ini nomor WhatsApp IW Arifin Ahmad?". Chatnya baru disimpan setelah dijawab benar, atau setelah 10 menit tanpa jawaban. Kalau dijawab salah toko, tautannya dilepas dan tidak ada chat yang tersimpan.
+- Kata sandinya dipakai bersama, jadi tidak diminta diganti saat pertama masuk. **Ganti kata sandi** mengeluarkan semua HP yang memakainya. WhatsApp yang sudah tersambung tetap tersambung.
+
+### Laporan ke grup WhatsApp
+
+Satu pesan berisi rekap semua toko, terkirim sendiri setiap hari jam 10.00 dan 14.00 WIB. Admin mengaturnya di Pengaturan, Laporan grup: tautkan nomor pengirim, pilih grup, Simpan.
+
+- Pengirimnya nomor WhatsApp lain yang khusus, bukan nomor toko, dan harus sudah menjadi anggota grup tujuan. Hanya admin yang bisa menautkannya.
+- Chat yang masuk ke nomor pengirim tidak disimpan dan tidak dihitung. Nomornya dianggap internal di semua toko.
+- Rekap semua toko tidak memuat nama atau nomor customer. Rupiah closing hanya ditulis bila dicentang.
+- Selama belum ada WhatsApp toko yang ditautkan, laporannya dilewati dan dicatat di Riwayat kirim.
+- Nomor pengirim sedang terputus: laporannya ditahan, lalu dikirim begitu tersambung, paling lambat 90 menit setelah jamnya.
+- Laporan yang sama selalu memakai tanda pengenal yang sama, jadi percobaan ulang tidak membuat pesan kembar di grup.
+- Cara lain tetap ada: nomor yang disambungkan di Fonnte.
+
+### Di Google Cloud (disarankan)
+
+Satu mesin `e2-micro` di project Firebase yang sama, dibuat oleh workflow **Penghubung WA Tracking IW**. Mesinnya berbayar, jadi ada dua syarat:
+
+1. `connector/deploy/mesin.json` berisi `"setuju": true`. Kalau `false`, workflow hanya memeriksa syarat dan menampilkan harga resmi Google.
+2. Pemilik memilih akun pembayaran di [halaman Google](https://console.cloud.google.com/billing/linkedaccount?project=wa-tracking-iw). Workflow menunggu paling lama 50 menit. Kalau lewat, jalankan ulang job `pasang`.
+
+- Tidak ada pintu masuk dari internet: jaringannya sendiri, tanpa aturan masuk dan tanpa kunci SSH.
+- Hak mesinnya hanya database, akun pengguna, dan catatan kerja di project ini.
+- Setiap push memasang versi baru sendiri dalam 2 menit. Versi yang tidak bisa menyala dikembalikan ke versi sebelumnya.
+- Tautan WhatsApp disimpan di cakram mesin, `/var/lib/wa-tracking-iw`. Bila mesinnya hilang, toko cukup menautkan lagi. Chat yang sudah tersimpan tidak ikut hilang.
+
+### Di komputer sendiri
+
+Komputernya harus menyala dan online terus. Perlu Node.js 22.13 atau lebih baru, dan berkas kunci dari Firebase Console, Project settings, Service accounts. Berkas itu rahasia dan tidak boleh masuk repo.
+
+```bash
+cd apps/wa-tracking-iw/connector
+npm ci --omit=dev --ignore-scripts
+FIREBASE_PROJECT=wa-tracking-iw KUNCI_FIREBASE=/lokasi/kunci.json DATA_DIR=/lokasi/data npm start
+```
+
+Hanya satu penghubung yang boleh menyala. Yang kedua menolak jalan selama yang pertama masih melapor.
+
+## Peran
+
+| Peran | Toko | Bisa apa |
+|---|---|---|
+| Admin | Semua | Semua menu, termasuk Toko, Pengguna, dan Pengaturan |
+| Manajemen, SPV Area | Semua atau pilihan | Melihat, menandai hasil, mereview, menandai customer atau internal |
+| Kepala Toko | Satu | Menandai hasil, mereview, menandai customer atau internal, menautkan WhatsApp |
+| Tim Toko | Satu | Menandai hasil. Tidak bisa menandai internal, supaya chat yang terlambat dibalas tidak bisa dikeluarkan dari hitungan |
+| Akun Toko | Semua, dipakai bersama | Hanya menautkan WhatsApp toko. Tidak bisa membuka chat, leads, atau angka |
+
+Hak akses dijaga di database (`firebase/firestore.rules`), bukan hanya di tampilan.
+
+## Menguji
+
+```bash
+node --test test/*.test.mjs                                   # hitungan
+npm --prefix connector ci && npm --prefix connector test      # penghubung, WhatsApp dan Google tiruan
+npm --prefix firebase ci
+npx firebase-tools@16.0.1 emulators:exec --only firestore --project demo-wa-iw "npm --prefix firebase test"          # aturan akses
+npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-web.mjs"         # alur di browser, butuh Playwright
+npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-penghubung.mjs"  # penghubung bersama aplikasinya, butuh Playwright
+```
+
+`test/uji-mesin.mjs` memasang penghubung di mesin Linux sungguhan lalu meminta QR ke server WhatsApp yang asli. Uji ini mengubah sistem, jadi hanya dijalankan di GitHub Actions.

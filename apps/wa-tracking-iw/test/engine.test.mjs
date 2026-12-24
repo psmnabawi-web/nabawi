@@ -1,0 +1,481 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { SETELAN_AWAL as S, TOKO_AWAL, setelanDisimpan } from "../shared/defaults.mjs";
+import * as E from "../shared/engine.mjs";
+import { daftarJam, durasi, jadwalKirim, kirimanBerikutnya, tanggalPanjang, teksLaporanManajemen, teksLaporanToko } from "../shared/laporan.mjs";
+import { CONTOH_CHAT } from "./bantu/contoh-chat.mjs";
+
+const toko = TOKO_AWAL[0];
+const T = (hhmm, tgl = "2026-12-22") => E.dariWib(tgl, hhmm);
+let n = 0;
+const masuk = (at, teks, tipe = "teks") => ({ id: `m${++n}`, arah: "masuk", tipe, teks, at });
+const keluar = (at, teks, tipe = "teks") => ({ id: `k${++n}`, arah: "keluar", tipe, teks, at });
+const hitung = (p, t = toko) => E.hitungSesi(E.urutkanPesan(p), t, S);
+
+test("waktu WIB tidak tergantung zona waktu perangkat", () => {
+  assert.deepEqual(E.wib(Date.UTC(2026, 11, 22, 17, 30)), { tanggal: "2026-12-23", jam: 0, menit: 30, hari: 3, hhmm: "00:30" });
+  assert.equal(E.dariWib("2026-12-23", "00:30"), Date.UTC(2026, 11, 22, 17, 30));
+  assert.equal(E.tambahHari("2026-12-31", 1), "2027-01-01");
+  assert.equal(E.selisihHari("2026-12-01", "2026-12-31"), 30);
+  assert.equal(E.daftarTanggal("2026-12-30", "2027-01-02").length, 4);
+});
+
+test("sesi baru hanya bila jeda lebih dari 12 jam", () => {
+  const p = [masuk(T("08:00"), "halo"), keluar(T("20:00"), "ya"), masuk(T("08:01", "2026-12-23"), "lagi")];
+  assert.equal(E.pecahSesi(p, S).length, 2);
+  assert.equal(E.pecahSesi([p[1], p[0]], S).length, 1, "urutan masuk tidak berpengaruh, jeda tepat 12 jam masih satu sesi");
+  assert.equal(E.pecahSesi([p[0], p[0]], S)[0].length, 1, "pesan ganda dibuang");
+});
+
+test("respon pertama dihitung dari chat pertama pelanggan ke balasan pertama kru", () => {
+  const r = hitung([masuk(T("09:00"), "ada cat jotun?"), masuk(T("09:02"), "yang putih"), keluar(T("09:04"), "Ada Pak"), keluar(T("09:05"), "mau berapa?")]);
+  assert.equal(r.respon, 240);
+  assert.equal(r.awalMasuk, true);
+  assert.equal(E.dalamSla(r, S), true);
+});
+
+test("batas SLA: tepat 5 menit masih masuk, 5 menit 1 detik tidak", () => {
+  const a = hitung([masuk(T("09:00"), "halo"), keluar(T("09:05"), "iya")]);
+  const b = hitung([masuk(T("09:00"), "halo"), keluar(T("09:05") + 1000, "iya")]);
+  assert.equal(E.dalamSla(a, S), true);
+  assert.equal(E.dalamSla(b, S), false);
+});
+
+test("balasan otomatis dilewati", () => {
+  const p = [masuk(T("09:00"), "halo"), keluar(T("09:00") + 2000, "Selamat datang di Inti Warna, mohon tunggu sebentar"), keluar(T("09:08"), "Siang Pak")];
+  const r = hitung(p);
+  assert.equal(r.otomatis, true);
+  assert.equal(r.respon, 480);
+  const hanya = hitung(p.slice(0, 2));
+  assert.equal(hanya.respon, null);
+  assert.equal(hanya.menunggu, true, "pelanggan yang baru dapat balasan otomatis tetap menunggu");
+  const pendek = hitung([masuk(T("09:00"), "halo"), keluar(T("09:00") + 3000, "Ada Pak")]);
+  assert.equal(pendek.respon, 3, "balasan pendek yang cepat dianggap balasan manusia");
+});
+
+test("waktu di luar jam buka tidak dihitung ke waktu respon", () => {
+  // Toko buka 08.00-17.00. Chat malam dibalas besok 08.10 = 10 menit.
+  const malam = hitung([masuk(T("22:15"), "halo"), keluar(T("08:10", "2026-12-23"), "pagi")]);
+  assert.equal(malam.respon, 600);
+  assert.equal(malam.waktu, "luar");
+  assert.equal(malam.dalamJam, false);
+  assert.equal(E.dalamSla(malam, S), false);
+  // Dibalas malam itu juga = 0 menit, dihitung sesuai target.
+  const rajin = hitung([masuk(T("22:15"), "halo"), keluar(T("22:40"), "malam Pak")]);
+  assert.equal(rajin.respon, 0);
+  assert.equal(E.dalamSla(rajin, S), true);
+  // Masuk 16.58, dibalas 08.02 besok = 2 menit sore + 2 menit pagi.
+  assert.equal(hitung([masuk(T("16:58"), "halo"), keluar(T("08:02", "2026-12-23"), "pagi")]).respon, 240);
+  assert.equal(E.detikBuka(T("09:00"), T("09:00", "2026-12-24"), toko, S), 2 * 9 * 3600, "dua hari buka penuh = 18 jam");
+  assert.equal(E.detikBuka(T("09:05"), T("09:00"), toko, S), 0);
+  for (const jam of ["07:59", "17:00", "22:15"]) assert.equal(hitung([masuk(T(jam), "halo")]).waktu, "luar", jam);
+  assert.equal(hitung([masuk(T("08:00"), "halo")]).waktu, "pagi");
+  assert.equal(hitung([masuk(T("12:00"), "halo")]).waktu, "siang");
+});
+
+test("jam buka 24 jam dan jam buka lewat tengah malam", () => {
+  const penuh = { ...toko, jamBuka: "00:00", jamTutup: "00:00" };
+  assert.equal(E.bukaPada(T("03:00"), penuh, S), true);
+  assert.equal(hitung([masuk(T("03:00"), "halo"), keluar(T("03:07"), "iya")], penuh).respon, 420);
+  const lewat = { ...toko, jamBuka: "20:00", jamTutup: "02:00" };
+  assert.equal(E.bukaPada(T("01:00"), lewat, S), true);
+  assert.equal(E.bukaPada(T("03:00"), lewat, S), false);
+  assert.equal(hitung([masuk(T("01:50"), "halo"), keluar(T("20:05"), "iya")], lewat).respon, 900);
+});
+
+test("jam buka khusus toko dipakai bila diisi", () => {
+  const malam = { ...toko, jamTutup: "21:00" };
+  const r = hitung([masuk(T("19:00"), "halo")], malam);
+  assert.equal(r.dalamJam, true);
+  assert.equal(r.waktu, "siang", "di luar blok tetapi masih buka ikut blok terakhir");
+});
+
+test("belum dibalas dihitung terpisah, bukan sebagai lewat target", () => {
+  const r = { toko: "ARIFIN", hasil: "", ...hitung([masuk(T("09:00"), "halo")]) };
+  assert.equal(E.dalamSla(r, S), null);
+  assert.equal(E.tidakDibalas(r), true);
+  assert.deepEqual(E.tandaSesi(r, S, T("09:04"), toko), ["tunggu"]);
+  assert.deepEqual(E.tandaSesi(r, S, T("09:15"), toko), ["lama"]);
+  assert.deepEqual(E.tandaSesi(r, S, T("09:01", "2026-12-24"), toko), ["tidak"], "lewat 48 jam tidak lagi menunggu, tetapi tetap tidak dibalas");
+  // Chat malam: pukul 08.05 baru dihitung menunggu 5 menit.
+  const malam = { toko: "ARIFIN", hasil: "", ...hitung([masuk(T("21:00"), "halo")]) };
+  assert.equal(E.lamaMenunggu(malam, T("08:05", "2026-12-23"), toko, S), 300);
+});
+
+test("menunggu balasan: penutup pelanggan tidak dihitung, jawaban atas pertanyaan kru dihitung", () => {
+  const dasar = [masuk(T("09:00"), "ada cat?"), keluar(T("09:01"), "Ada Pak, stok lengkap")];
+  assert.equal(hitung([...dasar, masuk(T("09:02"), "ok makasih kak")]).menunggu, false);
+  assert.equal(hitung([...dasar, masuk(T("09:02"), "🙏👍")]).menunggu, false);
+  assert.equal(hitung([...dasar, masuk(T("09:02"), "", "stiker")]).menunggu, false);
+  assert.equal(hitung([...dasar, masuk(T("09:02"), "yang 5 kg berapa")]).menunggu, true);
+  assert.equal(hitung([...dasar, masuk(T("09:02"), "", "foto")]).menunggu, true);
+  assert.equal(hitung([...dasar, masuk(T("09:02"), "kak?")]).menunggu, true, "panggilan bukan penutup");
+  assert.equal(hitung([...dasar, masuk(T("09:02"), "Pak")]).menunggu, true, "panggilan bukan penutup");
+  assert.equal(hitung([...dasar, masuk(T("09:02"), "?")]).menunggu, true);
+  const tanya = [masuk(T("09:00"), "ada cat?"), keluar(T("09:01"), "Ada, jadi ambil yang 20 kg Pak?")];
+  assert.equal(hitung([...tanya, masuk(T("09:02"), "iya")]).menunggu, true);
+  assert.equal(hitung([...tanya, masuk(T("09:02"), "nanti dulu ya, makasih")]).menunggu, true);
+  assert.equal(hitung([...tanya, masuk(T("09:02"), "makasih pak")]).menunggu, false);
+  const r = hitung([...dasar, masuk(T("09:03"), "berapa?"), masuk(T("09:04"), "kak?")]);
+  assert.equal(r.menungguSejak, T("09:03"));
+});
+
+test("suhu dan indikasi closing dari kata kunci", () => {
+  assert.equal(hitung([masuk(T("09:00"), "Halo kak")]).suhu, "cold");
+  assert.equal(hitung([masuk(T("09:00"), "harganya berapa ya")]).suhu, "warm");
+  assert.equal(hitung([masuk(T("09:00"), "Minta no rek, saya transfer")]).suhu, "hot");
+  assert.equal(hitung([masuk(T("09:00"), "pesanan")]).suhu, "warm", "kata utuh: pesanan bukan pesan, jadi bukan Hot");
+  assert.equal(hitung([masuk(T("09:00"), "catat ya")]).suhu, "cold", "kata utuh: catat bukan cat");
+  assert.equal(hitung([masuk(T("09:00"), "halo"), keluar(T("09:01"), "kirim ke mana?")]).suhu, "cold", "kata dari kru tidak menaikkan suhu");
+  assert.equal(hitung([masuk(T("09:00"), "sudah saya transfer ya")]).indikasi, true);
+});
+
+test("suhu: jumlah barang, lokasi, setuju setelah diajak, dan batal", () => {
+  assert.equal(hitung([masuk(T("09:00"), "saya perlu 3 pail")]).suhu, "hot");
+  assert.equal(hitung([masuk(T("09:00"), "harga 1 galon berapa")]).suhu, "warm", "jumlah di pertanyaan harga tetap Warm");
+  assert.equal(hitung([masuk(T("09:00"), "", "lokasi")]).suhu, "hot");
+  assert.equal(hitung([masuk(T("09:00"), "", "foto")]).suhu, "warm");
+  assert.equal(hitung([masuk(T("09:00"), "belum beli, tanya dulu")]).suhu, "cold");
+  assert.equal(hitung([masuk(T("09:00"), "ga jadi pesan ya kak, harganya mahal")]).suhu, "warm");
+  const ajak = [masuk(T("09:00"), "halo"), keluar(T("09:01"), "Ada Pak, mau dikirim?")];
+  const setuju = hitung([...ajak, masuk(T("09:02"), "boleh kak")]);
+  assert.equal(setuju.suhu, "hot");
+  assert.equal(setuju.ajak, true);
+  assert.equal(setuju.menunggu, true, "setuju harus dilanjutkan kru");
+  assert.deepEqual(setuju.alasanSuhu, ["setuju: boleh"]);
+  assert.equal(hitung([...ajak, masuk(T("09:02"), "ok makasih")]).suhu, "cold");
+  assert.equal(hitung([masuk(T("09:00"), "halo"), keluar(T("09:01"), "Ada Pak"), masuk(T("09:02"), "boleh")]).suhu, "cold", "tanpa ajakan, boleh bukan Hot");
+});
+
+test("salam, semua balasan, nama kru, dan indikasi closing", () => {
+  const r = E.hitungSesi(
+    E.urutkanPesan([masuk(T("09:00"), "harga cat?"), keluar(T("09:03"), "Selamat pagi, dengan Inti Warna. Kirim nota ya -Dewi"), masuk(T("09:10"), "oke saya pesan"), keluar(T("09:20"), "Pembayaran diterima Pak")]),
+    toko, S, { kru: ["Dewi", "Fajar"] },
+  );
+  assert.equal(r.salam, true);
+  assert.equal(r.respon, 180);
+  assert.equal(r.balasN, 2);
+  assert.equal(r.balasTotal, 180 + 600);
+  assert.equal(r.balasMaks, 600);
+  assert.equal(r.kruAuto, "Dewi");
+  assert.equal(r.indikasiKet, "kru: pembayaran diterima");
+  assert.equal(hitung([masuk(T("09:00"), "halo"), keluar(T("09:01"), "Ada")]).salam, false);
+  assert.equal(hitung([masuk(T("09:00"), "halo")]).salam, null);
+  assert.equal(E.kruDiPesan("siap kak ~ fajar", ["Dewi", "Fajar"]), "Fajar");
+  assert.equal(E.kruDiPesan("terima kasih (Dewi)", ["Dewi"]), "Dewi");
+  assert.equal(E.kruDiPesan("ok kak", ["Dewi"]), "");
+  // Keterangan per pesan untuk gelembung chat
+  const ket = [];
+  hitungKet([masuk(T("09:00"), "halo"), keluar(T("09:00") + 2000, "Selamat datang di Inti Warna, mohon tunggu sebentar"), keluar(T("09:04"), "Siang Pak")], ket);
+  assert.deepEqual(ket, [[false, null], [true, null], [false, 240]]);
+});
+function hitungKet(p, ket) {
+  E.hitungSesi(p, toko, S, { saatPesan: (_, k) => ket.push([k.otomatis, k.detik]) });
+}
+
+test("balasan otomatis dibandingkan dengan chat pertama yang belum dibalas", () => {
+  const r = hitung([masuk(T("09:00"), "halo"), masuk(T("09:06"), "ada orangnya?"), keluar(T("09:06") + 5000, "Selamat pagi Pak, maaf menunggu ya")]);
+  assert.equal(r.otomatis, false, "kru yang membalas 5 detik setelah chat kedua tetap kru");
+  assert.equal(r.respon, 365);
+});
+
+test("sesi yang dimulai toko bukan leads", () => {
+  const r = hitung([keluar(T("09:00"), "Pak, promo minggu ini"), masuk(T("09:30"), "berapa")]);
+  assert.equal(r.awalMasuk, false);
+  assert.equal(r.respon, null);
+  assert.equal(E.dalamSla(r, S), null);
+  const k = E.rekap([{ ...r, hasil: "" }], S, T("09:40"));
+  assert.equal(k.leads, 0);
+  assert.equal(k.followUp, 1);
+  assert.equal(k.followUpDibalas, 1);
+});
+
+test("rekap: konversi, SLA, median, bukan calon pembeli dikeluarkan", () => {
+  const buat = (hhmm, menit, ekstra = {}) => ({ toko: "ARIFIN", hasil: "", ...hitung([masuk(T(hhmm), "harga"), keluar(T(hhmm) + menit * 60000, "Ada")]), ...ekstra });
+  const list = [
+    buat("09:00", 2, { hasil: "closing", nilai: 1000000 }),
+    buat("09:10", 4, { hasil: "tidak", alasan: "stok" }),
+    buat("09:20", 10, { hasil: "tidak", alasan: "stok" }),
+    buat("09:30", 1, { hasil: "bukan" }),
+    buat("09:40", 3),
+    buat("09:50", 3, { jenis: "internal", bagian: "scm" }),
+  ];
+  const r = E.rekap(list, S, T("16:00"));
+  assert.equal(r.leads, 4);
+  assert.equal(r.bukan, 1);
+  assert.equal(r.closing, 1);
+  assert.equal(r.konversi, 0.25);
+  assert.equal(r.slaDasar, 4);
+  assert.equal(r.slaOk, 3);
+  assert.equal(r.responMedian, 210);
+  assert.equal(r.belum, 1);
+  assert.equal(r.perluTandai, 1);
+  assert.equal(r.nilai, 1000000);
+  assert.deepEqual(E.rekapAlasan(list, S).map((a) => [a.nama, a.n, a.persen]), [["Stok kosong/tidak dijual", 2, 1]]);
+  assert.equal(E.rekap([], S).slaPersen, null);
+});
+
+test("skor review mengabaikan Tidak perlu", () => {
+  const j = { salam: "ya", sla: "ya", gali: "tidak", info: "ya", hitung: "na", alternatif: "na", ajak: "tidak", tutup: "ya" };
+  assert.equal(E.skorReview(j, S), 67);
+  assert.equal(E.skorReview({}, S), null);
+  const r = E.rekapReview([{ kru: "Rina", review: { skor: 67, item: j } }, { kru: "Rina", review: { skor: 100, item: {} } }], (s) => s.kru, S);
+  assert.equal(r[0].skor, 84);
+});
+
+/* ---------- customer dan internal ---------- */
+
+const sesiKe = (nomor, nama, pesan, ekstra = {}) => ({ toko: "ARIFIN", hasil: "", nomor, nama, namaWa: "", ...hitung(pesan), ...ekstra });
+const tanyaCat = () => [masuk(T("09:00"), "ada cat tembok putih?")];
+const kosong = { isi: {}, customer: {}, tokoIw: {}, grup: {}, multi: {}, sering: {} };
+
+test("chat yang isinya hanya sapaan belum dihitung leads", () => {
+  for (const t of ["Halo kak", "halooo", "P", "Assalamualaikum", "assalamu'alaikum wr. wb.", "Selamat pagi admin", "permisi pak", "Halo Inti Warna", "kak?", "?", "🙏", "ok makasih kak", "Misi uda", "met siangg"])
+    assert.equal(E.hanyaSapaan({ tipe: "teks", teks: t }, S), true, t);
+  for (const t of ["mau tanya kak", "halo kak, ada cat jotun?", "harga berapa", "masih buka?", "2", "catnya sudah sampai", "pagi kak dulux putih ada"])
+    assert.equal(E.hanyaSapaan({ tipe: "teks", teks: t }, S), false, t);
+  assert.equal(E.hanyaSapaan({ tipe: "stiker" }, S), true);
+  for (const tipe of ["foto", "suara", "lokasi", "telepon", "katalog", "pesanan"]) assert.equal(E.hanyaSapaan({ tipe }, S), false, tipe);
+  const sapa = { toko: "ARIFIN", hasil: "", ...hitung([masuk(T("09:00"), "Halo kak"), keluar(T("09:03"), "Selamat pagi, ada yang bisa dibantu?")]) };
+  assert.equal(E.chatCustomer(sapa), true);
+  assert.equal(E.leadSah(sapa), false);
+  assert.equal(E.belumBertanya(sapa), true);
+  assert.equal(E.dalamSla(sapa, S), true, "respon tetap dinilai");
+  assert.equal(E.perluDitandai(sapa, S, T("20:00")), false, "tidak perlu ditandai");
+  assert.equal(E.leadSah({ ...sapa, hasil: "closing" }), true, "kalau kru menandai closing, tetap leads");
+  const lanjut = { toko: "ARIFIN", hasil: "", ...hitung([masuk(T("09:00"), "Halo kak"), keluar(T("09:03"), "Pagi"), masuk(T("09:05"), "ada cat minyak hitam?")]) };
+  assert.equal(E.leadSah(lanjut), true, "begitu bertanya langsung jadi leads");
+  const diam = { toko: "ARIFIN", hasil: "", ...hitung([masuk(T("09:00"), "Halo kak")]) };
+  assert.equal(E.tidakDibalas(diam), true, "sapaan yang tidak dibalas tetap terlihat");
+});
+
+test("leads harus bertanya, atau menyebut barang, harga, pesanan, atau toko", () => {
+  const lead = (...p) => E.leadSah({ toko: "ARIFIN", hasil: "", ...hitung(p) });
+  for (const t of ["yang 5 kg masih ada?", "bisa kredit ga", "kapan buka kak", "Kak jotun putih 2", "warna krem ready", "da, lai ado cat gading", "sudah sampai mana kak mobilnya", "berapo harga ember besak"]) assert.equal(lead(masuk(T("09:00"), t)), true, t);
+  for (const t of ["barangnya sudah jalan belum", "buka gak kak", "dapat bonus tidak ya"]) assert.equal(lead(masuk(T("09:00"), t)), true, t);
+  for (const t of ["mau tanya kak", "saya sudah di parkiran", "nanti saya kabari lagi ya kak", "oke pak saya tunggu", "belum kak", "kayaknya ga", "enggak pak"]) assert.equal(lead(masuk(T("09:00"), t)), false, t);
+  // Pesan suara tidak bisa dibaca aplikasi, jadi dilihat dari jawaban kru. Balasan otomatis tidak membuktikan apa pun.
+  const suara = masuk(T("09:00"), "", "suara");
+  assert.equal(lead(suara), false);
+  assert.equal(lead(suara, keluar(T("09:02"), "Ada Kak, yang galon 185 ribu")), true, "kru menjawab soal barang");
+  assert.equal(lead(suara, keluar(T("09:02"), "Siap Kak, ditunggu")), false);
+  assert.equal(lead(suara, keluar(T("09:00") + 3000, "Terima kasih sudah menghubungi kami. Tanyakan harga dan stok cat di sini, segera kami balas.")), false, "balasan otomatis");
+  assert.equal(lead(masuk(T("09:00"), "Halo"), keluar(T("09:02"), "Halo Kak, mau cari cat apa?")), false, "yang baru menyapa belum bertanya");
+});
+
+test("penutup dengan huruf berulang tetap penutup, panggilan tetap bukan", () => {
+  for (const t of ["okeee", "makasihhh kak", "siapp"]) assert.equal(E.pesanPenutup({ tipe: "teks", teks: t }, S), true, t);
+  for (const t of ["pak", "kak", "bu?"]) assert.equal(E.pesanPenutup({ tipe: "teks", teks: t }, S), false, t);
+});
+
+test("customer dan internal: tanda manual, nomor toko, dan grup lebih kuat dari nama", () => {
+  const kenal = (s, d) => E.kenaliSesi(s, { ...kosong, ...d }, S);
+  const s = sesiKe("628111", "Pak Rudi", tanyaCat());
+  assert.deepEqual(kenal(s, {}), { jenis: "customer", bagian: "", sebab: "Tidak ada tanda internal", manual: false });
+  assert.deepEqual(kenal(s, { isi: { 628111: { bagian: "scm", oleh: "Admin" } } }), { jenis: "internal", bagian: "scm", sebab: "Ditandai internal oleh Admin", manual: true });
+  assert.equal(kenal(s, { tokoIw: { 628111: "TJ" } }).bagian, "toko");
+  assert.equal(kenal(s, { tokoIw: { 628111: "TJ" } }).jenis, "internal");
+  const g = kenal(s, { grup: { 628111: "Koordinasi Gudang IW" } });
+  assert.deepEqual([g.jenis, g.bagian], ["internal", "gudang"]);
+  assert.equal(kenal(s, { grup: { 628111: "Koordinasi" } }).bagian, "lain");
+  // Orang selalu menang dari mesin.
+  assert.equal(kenal(s, { customer: { 628111: { oleh: "Kepala" } }, tokoIw: { 628111: "TJ" }, grup: { 628111: "Kru IW" } }).jenis, "customer");
+  assert.equal(kenal({ ...s, nama: "SCM Budi" }, { customer: { 628111: { oleh: "Kepala" } } }).jenis, "customer");
+});
+
+test("customer dan internal: nama kontak", () => {
+  const jenis = (nama, namaWa = "", ekstra = {}) => E.kenaliSesi(sesiKe("628222", nama, tanyaCat(), { namaWa, ...ekstra }), kosong, S);
+  for (const [nama, bagian] of [["SCM Budi", "scm"], ["Kepala Gudang", "gudang"], ["Rina IW", "kru"], ["Crew Plaju", "kru"], ["Admin IW Kertapati", "kru"], ["HRD Inti Warna", "pusat"]]) {
+    const k = jenis(nama);
+    assert.deepEqual([k.jenis, k.bagian], ["internal", bagian], nama);
+  }
+  // Nama yang ditulis orangnya sendiri di WhatsApp: hanya pasti bila menyebut Inti Warna.
+  assert.equal(jenis("Budi IW Arifin", "Budi IW Arifin").jenis, "internal");
+  assert.equal(jenis("Crew Event", "Crew Event").jenis, "cek");
+  assert.equal(jenis("Pak Budi", "SCM").jenis, "cek");
+  // Meragukan: masuk Perlu dicek, bukan langsung dibuang.
+  for (const nama of ["Sales Nippon", "Gudang Panam", "Kurir Lalamove", "SPV Area", "Admin Toko Jaya"]) assert.equal(jenis(nama).jenis, "cek", nama);
+  assert.equal(jenis("Sales Nippon").bagian, "supplier");
+  // Kata utuh dan nama customer.
+  for (const nama of ["Iwan", "Salesa", "Kruistin", "Pak Tukang Gudang", "Cust IW Budi", "Proyek Supervisor Hotel", ""]) assert.equal(jenis(nama).jenis, "customer", nama || "tanpa nama");
+  // Hasil yang sudah ditandai kru menghapus keraguan, tetapi tidak mengalahkan nama yang pasti.
+  assert.equal(jenis("Sales Nippon", "", { hasil: "closing" }).jenis, "customer");
+  assert.equal(jenis("Sales Nippon", "", { hasil: "bukan" }).jenis, "customer");
+  assert.equal(jenis("SCM Budi", "", { hasil: "closing" }).jenis, "internal");
+});
+
+test("customer dan internal: isi chat dan nomor yang chat ke banyak toko", () => {
+  const isi = (...p) => sesiKe("628333", "Andi", p);
+  const a = isi(masuk(T("09:00"), "Pak, surat jalannya sudah ada?"));
+  assert.equal(a.kataDalam, "surat jalan");
+  assert.deepEqual(E.kenaliSesi(a, kosong, S), { jenis: "cek", bagian: "", sebab: 'Isi chat memuat "surat jalan"', manual: false });
+  const b = isi(masuk(T("09:00"), "dulux putih ada berapa?"), keluar(T("09:01"), "ada 5, mau transfer stok ke sana?"));
+  assert.equal(E.kenaliSesi(b, kosong, S).jenis, "cek", "kata dari kru toko ikut dibaca");
+  assert.equal(E.kenaliSesi(isi(masuk(T("09:00"), "saya sudah transfer, barang dikirim kapan?")), kosong, S).jenis, "customer", "transfer pembayaran bukan transfer stok");
+  assert.equal(E.kenaliSesi(isi(masuk(T("09:00"), "kapan barang masuk lagi kak?")), kosong, S).jenis, "customer");
+  const c = sesiKe("628333", "Andi", tanyaCat());
+  assert.equal(E.kenaliSesi(c, { ...kosong, multi: { 628333: 2 } }, S).jenis, "customer");
+  assert.equal(E.kenaliSesi(c, { ...kosong, multi: { 628333: 4 } }, S).sebab, "Chat ke 4 toko IW dalam 30 hari");
+  assert.equal(E.kenaliSesi({ ...c, nama: "Andi Tukang" }, { ...kosong, multi: { 628333: 4 } }, S).jenis, "customer", "sudah disimpan sebagai customer");
+  assert.equal(E.kenaliSesi(c, { ...kosong, sering: { 628333: 9 } }, S).jenis, "customer");
+  assert.equal(E.kenaliSesi(c, { ...kosong, sering: { 628333: 12 } }, S).sebab, "Chat 12 kali dalam 30 hari");
+  assert.equal(E.kenaliSesi(c, { ...kosong, customer: { 628333: { oleh: "Kepala" } }, sering: { 628333: 12 } }, S).jenis, "customer", "sudah dipastikan orang");
+});
+
+test("isi chat: yang menulis bukan pembeli", () => {
+  for (const t of ["Kak ada customer nanya jotun 20L", "cust minta warna BM 2030", "pelanggannya nunggu di toko", "Saya Rudi dari Avian, mau mampir", "ini dari ekspedisi pak", "kami dari Shopee", "tolong absen dulu ya", "Pak mutasi stok sudah jalan"])
+    assert.notEqual(E.bukanPembeli(t, S), "", t);
+  for (const t of ["saya pelanggan lama", "customer saya minta warna putih", "promo untuk pelanggan baru ada?", "nomor customer service berapa", "ini cat dari Avian bagus ga", "saya mau dari nippon aja", "saya dari Panam, bisa antar?", "kami dari PT Karya mau minta penawaran cat", ""])
+    assert.equal(E.bukanPembeli(t, S), "", t);
+  assert.equal(E.kenaliSesi(sesiKe("628333", "", [masuk(T("09:00"), "Halo saya kurir, paketnya mau diantar")]), kosong, S).bagian, "ekspedisi", "bagiannya ditebak dari isinya");
+  // Kata yang juga biasa ditulis kru ke customer hanya dibaca dari pesan masuk.
+  const jawab = (t) => E.kenaliSesi(sesiKe("628333", "", [masuk(T("09:00"), "cat putih ada?"), keluar(T("09:01"), t)]), kosong, S).jenis;
+  for (const t of ["Maaf Kak, di sini kosong", "Surat jalannya ikut di mobil ya Kak", "Lagi ramai customer Kak, mohon ditunggu", "Kami menawarkan promo bulan ini"]) assert.equal(jawab(t), "customer", t);
+  assert.equal(jawab("ada 5, nanti sekalian stok opname ya"), "cek");
+});
+
+test("memisahkan dari isi chat saja: nomor tidak dikenal dan tanpa nama", () => {
+  const nilai = (kelompok) => {
+    const r = { leads: 0, cek: 0, lain: 0 };
+    for (const [i, t] of CONTOH_CHAT[kelompok].entries()) {
+      const [s] = E.kenaliSemua([sesiKe(`62899${1000 + i}`, "", [masuk(T("09:00"), t)])], kosong, S);
+      r[E.leadSah(s) ? "leads" : s.jenis === "cek" ? "cek" : "lain"]++;
+    }
+    return { ...r, n: CONTOH_CHAT[kelompok].length };
+  };
+  const c = nilai("customer");
+  const d = nilai("dalam");
+  const l = nilai("luar");
+  assert.ok(c.leads / c.n >= 0.93, `customer yang jadi leads: ${c.leads} dari ${c.n}`);
+  assert.ok(c.cek / c.n <= 0.03, `customer yang masuk Perlu dicek: ${c.cek} dari ${c.n}`);
+  assert.ok(d.leads / d.n <= 0.2, `orang dalam yang lolos jadi leads: ${d.leads} dari ${d.n}`);
+  assert.ok(l.leads / l.n <= 0.2, `supplier, kurir, dan lainnya yang lolos jadi leads: ${l.leads} dari ${l.n}`);
+});
+
+test("daftar kata yang belum diubah admin tidak ikut disimpan, supaya mengikuti daftar awal terbaru", () => {
+  assert.equal("kataHot" in setelanDisimpan(S), false);
+  assert.equal(setelanDisimpan(S).slaMenit, S.slaMenit);
+  const ubah = { ...S, kataHot: [...S.kataHot, "gas pol"] };
+  assert.deepEqual(setelanDisimpan(ubah).kataHot, ubah.kataHot);
+  assert.equal("kataWarm" in setelanDisimpan(ubah), false);
+  assert.deepEqual({ ...S, ...setelanDisimpan(ubah) }, ubah);
+});
+
+test("rekap: setiap chat masuk tepat satu kelompok, internal tidak pernah menjadi leads", () => {
+  const p = () => [masuk(T("09:00"), "harga cat?"), keluar(T("09:02"), "Ada")];
+  const daftar = E.kenaliSemua(
+    [
+      sesiKe("6281", "Pak Rudi", p()),
+      sesiKe("6282", "SCM Budi", p()),
+      sesiKe("6283", "IW Plaju", [keluar(T("09:00"), "stok putih ada?"), masuk(T("09:03"), "ada")]),
+      sesiKe("6284", "Sales Nippon", [masuk(T("09:00"), "ada promo pak")]),
+      sesiKe("6285", "", [masuk(T("09:00"), "Halo")]),
+      sesiKe("6286", "", p(), { hasil: "bukan" }),
+      sesiKe("6287", "Bu Sri", [keluar(T("09:00"), "Bu, catnya sudah datang"), masuk(T("09:30"), "oke")]),
+    ],
+    kosong, S,
+  );
+  const r = E.rekap(daftar, S, T("09:10"));
+  assert.deepEqual([r.semua, r.internal, r.cek, r.bukan, r.followUp, r.chat, r.leads, r.sapa], [7, 2, 1, 1, 1, 2, 1, 1]);
+  assert.equal(r.semua, r.internal + r.cek + r.bukan + r.followUp + r.chat);
+  assert.equal(r.chat, r.leads + r.sapa);
+  assert.equal(r.slaDasar, 1, "respon ke nomor internal tidak ikut dinilai");
+  assert.equal(r.menunggu, 2, "yang perlu dicek tetap harus dibalas, yang internal tidak");
+  assert.deepEqual(E.rekapInternal(daftar), [{ bagian: "scm", n: 1 }, { bagian: "kru", n: 1 }]);
+  assert.equal(E.sebaranRespon(daftar).reduce((a, b) => a + b.n, 0), 2);
+  assert.equal(E.rekapJam(daftar)[9].leads, 1);
+  assert.equal(E.rekapKru(daftar, S).tanpa, 1);
+  const t = teksLaporanToko({ toko, sesi: daftar, tanggal: "2026-12-22", setelan: S, now: T("09:10") });
+  assert.match(t, /Leads: 1 customer bertanya/);
+  assert.match(t, /Tidak dihitung leads: 2 chat internal, 1 belum bertanya, 1 perlu dicek, 1 bukan calon pembeli/);
+  assert.match(t, /Pastikan 1 nomor/);
+});
+
+test("nomor", () => {
+  assert.equal(E.rapikanNomor("0812-3456 7890"), "6281234567890");
+  assert.equal(E.rapikanNomor("+62 812 3456 7890"), "6281234567890");
+  assert.equal(E.rapikanNomor("81234567890"), "6281234567890");
+  assert.equal(E.nomorSah("6281234567890"), true);
+  assert.equal(E.nomorSah("0812"), false);
+  assert.equal(E.tampilNomor("6281234567890"), "+62 812-3456-7890");
+  assert.equal(E.samarkanNomor("6281234567890"), "…7890");
+});
+
+test("teks laporan", () => {
+  assert.equal(durasi(45), "45 dtk");
+  assert.equal(durasi(3600), "1 jam");
+  assert.equal(durasi(4800), "1 jam 20 mnt")
+  assert.equal(durasi(51 * 3600), "2 hari 3 jam");
+  assert.equal(durasi(null), "-");
+  assert.equal(tanggalPanjang("2026-12-23"), "Rabu, 23 Des 2026");
+  const s = { toko: "ARIFIN", hasil: "", nama: "Contoh", nomor: "628000000001", ...hitung([masuk(T("09:00"), "harga cat")]) };
+  const t = teksLaporanToko({ toko, sesi: [s], tanggal: "2026-12-22", setelan: S, now: T("17:15") });
+  assert.match(t, /Leads: 1 customer bertanya/);
+  assert.ok(!/Tidak dihitung/.test(t));
+  assert.match(t, /Balas 1 chat yang menunggu/);
+  assert.match(t, /…0001/);
+  assert.ok(!t.includes("628000000001"), "nomor lengkap tidak ikut terkirim ke grup");
+  const m = teksLaporanManajemen({ toko: TOKO_AWAL, sesi: [s], perangkat: { ARIFIN: { status: "tersambung" } }, tanggal: "2026-12-22", setelan: S, now: T("17:15") });
+  assert.match(m, /^\*Rekap WA Inti Warna\*\nSelasa, 22 Des 2026, sampai jam 17\.15\n/);
+  assert.match(m, /Leads: 1 customer bertanya\nDibalas dalam 5 menit: belum ada yang dibalas\nMenunggu balasan sekarang: 1 chat/);
+  assert.match(m, /\*Per toko\* \(persen = dibalas dalam 5 menit\)\nArifin: 1 leads, menunggu 1, closing 0\n/);
+  assert.match(m, /1\. Arifin: 1 chat menunggu/);
+  assert.match(m, /WhatsApp toko belum ditautkan: Tunas Jaya, /);
+  assert.ok(!/0001|Contoh/.test(m), "rekap semua toko tidak menulis nama atau nomor customer");
+  assert.match(teksLaporanToko({ toko, sesi: [], tanggal: "2026-12-22", setelan: S }), /Belum ada chat/);
+});
+
+test("rekap semua toko: dua toko, yang perlu dibantu, dan rupiah hanya bila diminta", () => {
+  const tj = TOKO_AWAL.find((t) => t.kode === "TJ");
+  const sesi = [
+    { toko: "ARIFIN", nama: "A", nomor: "628000000001", hasil: "closing", nilai: 1250000, ...hitung([masuk(T("09:00"), "harga cat"), keluar(T("09:02"), "Rp 250.000 kak")]) },
+    { toko: "TJ", nama: "B", nomor: "628000000002", hasil: "", nilai: 0, ...hitung([masuk(T("09:00"), "harga cat"), keluar(T("09:40"), "maaf baru balas kak")]) },
+    { toko: "TJ", nama: "C", nomor: "628000000003", hasil: "", nilai: 0, ...hitung([masuk(T("09:50"), "ada cat minyak?")]) },
+  ];
+  const perangkat = { ARIFIN: { status: "tersambung" }, TJ: { status: "dikeluarkan" }, ALFATIH: { status: "tersambung" } };
+  const isi = { toko: TOKO_AWAL, sesi, perangkat, tanggal: "2026-12-22", setelan: S, now: T("10:00") };
+  const m = teksLaporanManajemen(isi);
+  assert.match(m, /Selasa, 22 Des 2026, sampai jam 10\.00/);
+  assert.match(m, /Leads: 3 customer bertanya/);
+  assert.match(m, /Dibalas dalam 5 menit: 50% \(1 dari 2 yang dibalas\), target 80%/);
+  assert.match(m, /Arifin: 1 leads, 100%, closing 1/);
+  assert.match(m, new RegExp(`1\\. ${tj.pendek || tj.nama}: belum ada yang dibalas dalam 5 menit, 1 chat menunggu`));
+  assert.match(m, new RegExp(`WhatsApp toko terputus, angkanya bisa kurang: ${tj.pendek || tj.nama}`));
+  assert.ok(!/Rp/.test(m), "rupiah tidak ditulis untuk grup leader");
+  assert.match(teksLaporanManajemen({ ...isi, nilai: true }), /Closing: 1 \(33%\), target 30%, nilai Rp 1\.250\.000/);
+  // Rekap pagi ikut menulis hasil penuh hari sebelumnya, rekap siang tidak.
+  const besok = { ...isi, tanggal: "2026-12-23", now: T("10:00") + 24 * 3600e3 };
+  assert.match(teksLaporanManajemen(besok), /Belum ada chat yang tercatat\.[\s\S]*Kemarin: 3 leads, dalam 5 menit 50%, closing 1/);
+  assert.ok(!/Kemarin/.test(teksLaporanManajemen({ ...besok, now: T("14:00") + 24 * 3600e3 })));
+});
+
+test("jam kirim laporan", () => {
+  assert.deepEqual(daftarJam(["14:00", "10:00", "14:00", "", "25:00"]), ["10:00", "14:00"]);
+  assert.deepEqual(daftarJam("17:15"), ["17:15"], "pengaturan lama yang isinya satu jam tetap terbaca");
+  assert.deepEqual(daftarJam([]), ["10:00", "14:00"]);
+  assert.deepEqual(daftarJam(["08:00", "09:00", "10:00", "11:00", "12:00"]).length, 4);
+  const c = { jadwal: "harian", jam: ["10:00", "14:00"] };
+  assert.deepEqual(jadwalKirim(c, S, "2026-12-22").map((x) => [x.kunci, x.pada]), [["2026-12-22_10:00", T("10:00")], ["2026-12-22_14:00", T("14:00")]]);
+  assert.equal(kirimanBerikutnya(c, S, T("09:59")).pada, T("10:00"));
+  assert.equal(kirimanBerikutnya(c, S, T("10:00")).pada, T("14:00"));
+  assert.equal(kirimanBerikutnya(c, S, T("20:00")).pada, T("10:00") + 24 * 3600e3);
+  const perWaktu = jadwalKirim({ jadwal: "waktu" }, S, "2026-12-22");
+  assert.equal(perWaktu.length, S.waktu.length);
+  assert.equal(perWaktu[0].blok, S.waktu[0].kode);
+  assert.equal(kirimanBerikutnya({ jadwal: "waktu" }, { ...S, waktu: [] }, T("10:00")), undefined);
+});
+
+test("nomor pengirim laporan dianggap internal di semua toko", () => {
+  const s = { toko: "ARIFIN", nama: "Laporan", nomor: "628000000009", ...hitung([masuk(T("09:00"), "harga cat berapa")]) };
+  assert.equal(E.kenaliSesi(s, { pengirim: ["628000000009"] }, S).jenis, "internal");
+  assert.equal(E.kenaliSesi(s, { pengirim: [] }, S).jenis, "customer");
+});
+
+test("nama WhatsApp yang menyebut toko lain diingatkan, selain itu tidak", () => {
+  const cari = (nama, kode) => E.tokoLainDiNama(nama, TOKO_AWAL.find((t) => t.kode === kode), TOKO_AWAL)?.kode || "";
+  for (const [nama, kode, lain] of [
+    ["Inti Warna Harapan Raya", "ARIFIN", "HR"], ["INTIWARNA PLAJU", "KTP", "PLAJU"], ["Toko Cat Tunas-Jaya", "AF", "TJ"], ["Alfatih", "BW", "AF"],
+    // Nama yang menyebut tokonya sendiri, atau tidak menyebut toko mana pun, tidak diingatkan.
+    ["IW Arifin Ahmad", "ARIFIN", ""], ["Arifin dan Harapan Raya", "ARIFIN", ""], ["Inti Warna", "ARIFIN", ""], ["Toko Cat Jl. Raya", "HR", ""], ["Ahmad", "TJ", ""], ["", "TJ", ""], [undefined, "TJ", ""],
+  ]) assert.equal(cari(nama, kode), lain, `${nama} di ${kode}`);
+});

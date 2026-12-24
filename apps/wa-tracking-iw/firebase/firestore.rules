@@ -1,0 +1,281 @@
+rules_version = '2';
+// Aturan akses WA Tracking Inti Warna. Dipakai di project Firebase khusus Inti Warna.
+//
+// Peran:  admin    semua toko dan semua menu
+//         manager  toko sesuai cakupan: menandai hasil, mereview chat, menandai nomor internal (juga untuk SPV Area)
+//         leader   satu toko: menandai hasil, mereview, menandai nomor internal, dan menautkan WhatsApp
+//         staff    satu toko: menandai hasil
+//         penaut   akun toko: satu akun yang dipakai bersama di HP semua toko. Hanya menautkan WhatsApp toko yang belum tersambung.
+//                  Semua yang memakai aktif() tertutup untuk peran ini. Yang dibuka untuknya disebut satu per satu lewat nyala() dan akunToko().
+//
+// Angka chat hanya ditulis penghubung (server). Dari aplikasi, orang hanya bisa mengubah hasil, review, dan tanda customer atau internal.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function masuk() { return request.auth != null; }
+    function jalurku() { return /databases/$(database)/documents/wtPengguna/$(request.auth.uid); }
+    function aku() { return get(jalurku()).data; }
+    // Akun aktif yang sudah mengganti kata sandi awalnya. nyala = semua peran, aktif = orang, tidak termasuk akun toko.
+    function nyala() { return masuk() && exists(jalurku()) && aku().aktif == true && aku().gantiPassword == false; }
+    function aktif() { return nyala() && aku().peran != 'penaut'; }
+    function akunToko(kode) { return nyala() && aku().peran == 'penaut' && kodeSah(kode); }
+    function peran(daftar) { return aktif() && aku().peran in daftar; }
+    function admin() { return peran(['admin']); }
+    function semuaToko() { return aktif() && aku().toko == 'ALL'; }
+    function lihat(kode) { return aktif() && (aku().toko == 'ALL' || kode in aku().toko); }
+    function pimpin(kode) { return lihat(kode) && aku().peran in ['admin', 'manager', 'leader']; }
+    function bisaTaut(kode) { return lihat(kode) && aku().peran in ['admin', 'leader']; }
+
+    function teks(v, a, b) { return v is string && v.size() >= a && v.size() <= b; }
+    function angka(v, a, b) { return (v is int || v is float) && v >= a && v <= b; }
+    function jamSah(v) { return v is string && v.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
+    function kodeSah(v) { return v is string && v.matches('^[A-Z0-9]{2,10}$'); }
+    function grupSah(v) { return v is string && (v == '' || v.matches('^[0-9-]{8,40}@g[.]us$')); }
+    // Nama dan waktu perubahan tidak bisa dipalsukan.
+    function capDiubah(d) { return d.diubahAt == request.time && d.diubahOleh == aku().nama; }
+
+    /* ---------- pengguna ---------- */
+    match /wtPengguna/{uid} {
+      function sah(d) {
+        return d.keys().hasOnly(['nama', 'username', 'peran', 'toko', 'area', 'aktif', 'gantiPassword', 'masukTerakhir', 'dibuatAt', 'dibuatOleh', 'diubahAt', 'diubahOleh', 'sandiAt'])
+          && teks(d.nama, 1, 40)
+          && d.username is string && d.username.matches('^[a-z0-9][a-z0-9._-]{2,29}$')
+          && d.peran in ['admin', 'manager', 'leader', 'staff', 'penaut']
+          && cakupanSah(d)
+          && teks(d.area, 0, 24)
+          && d.aktif is bool
+          && d.gantiPassword is bool
+          && d.get('sandiAt', 0) is number;
+      }
+      function cakupanSah(d) {
+        return (d.toko == 'ALL' && d.peran in ['admin', 'manager'])
+          || (d.toko is list && d.peran == 'penaut' && d.toko.size() == 0)
+          || (d.toko is list && !(d.peran in ['admin', 'penaut']) && d.toko.size() >= 1 && d.toko.size() <= 60 && (d.peran == 'manager' || d.toko.size() == 1));
+      }
+      // Admin pertama, lewat tautan sekali pakai. Tautannya ditandai terpakai di penulisan yang sama.
+      function adminPertama() {
+        return get(/databases/$(database)/documents/wtAwal/admin).data.dipakai == false
+          && getAfter(/databases/$(database)/documents/wtAwal/admin).data.uid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/wtAwal/admin).data.dipakai == true;
+      }
+      allow get: if masuk() && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      allow create: if masuk() && sah(request.resource.data) && (
+        // Akun toko dipakai banyak HP sekaligus, jadi kata sandinya tidak diminta diganti oleh yang pertama masuk.
+        (admin() && request.resource.data.gantiPassword == (request.resource.data.peran != 'penaut'))
+        || (request.auth.uid == uid && request.resource.data.peran == 'admin' && adminPertama()));
+      allow update: if masuk() && (
+        // Admin mengubah akun. Akunnya sendiri tidak bisa diturunkan atau dimatikan, supaya selalu ada admin.
+        (admin() && sah(request.resource.data) && capDiubah(request.resource.data)
+          && request.resource.data.username == resource.data.username
+          && request.resource.data.gantiPassword == resource.data.gantiPassword
+          // Kata sandi akun toko diketahui banyak orang: akunnya tidak bisa diubah menjadi peran lain, dan sebaliknya.
+          && (request.resource.data.peran == 'penaut') == (resource.data.peran == 'penaut')
+          && (uid != request.auth.uid || (request.resource.data.peran == 'admin' && request.resource.data.aktif == true)))
+        // Pemilik akun: hanya mencatat waktu masuk dan selesai mengganti kata sandi awal.
+        || (request.auth.uid == uid && resource.data.aktif == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gantiPassword', 'masukTerakhir'])
+          && (request.resource.data.gantiPassword == false || request.resource.data.gantiPassword == resource.data.gantiPassword)));
+      allow delete: if false;
+    }
+    match /wtAwal/{id} {
+      allow read, create, delete: if false;
+      allow update: if masuk() && id == 'admin' && resource.data.dipakai == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kode', 'uid', 'dipakai', 'at'])
+        && request.resource.data.dipakai == true
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.at == request.time
+        && teks(request.resource.data.kode, 16, 80)
+        && hashing.sha256(request.resource.data.kode).toHexString().lower() == resource.data.hash;
+    }
+
+    /* ---------- toko dan pengaturan ---------- */
+    match /wtToko/{kode} {
+      function sah(d) {
+        return d.keys().hasOnly(['kode', 'nama', 'pendek', 'area', 'warna', 'urut', 'aktif', 'jamBuka', 'jamTutup', 'diubahAt', 'diubahOleh'])
+          && d.kode == kode && kodeSah(kode)
+          && teks(d.nama, 1, 40) && teks(d.pendek, 0, 16) && teks(d.area, 0, 24)
+          && d.warna is string && d.warna.matches('^#[0-9A-Fa-f]{6}$')
+          && angka(d.urut, 1, 999) && d.aktif is bool
+          && ((d.jamBuka == '' && d.jamTutup == '') || (jamSah(d.jamBuka) && jamSah(d.jamTutup)));
+      }
+      allow read: if nyala();
+      allow create, update: if admin() && sah(request.resource.data) && capDiubah(request.resource.data);
+      allow delete: if admin();
+    }
+    match /wtSetelan/{id} {
+      function sah(d) {
+        return angka(d.slaMenit, 1, 240) && angka(d.targetSla, 0, 1) && angka(d.targetKonversi, 0, 1) && angka(d.targetSkor, 0, 100)
+          && angka(d.jedaSesiJam, 1, 72) && angka(d.retensiHari, 7, 400) && angka(d.riwayatHari, 0, 90)
+          && jamSah(d.jamBuka) && jamSah(d.jamTutup)
+          && d.waktu is list && d.waktu.size() <= 8
+          && d.alasan is list && d.alasan.size() >= 2 && d.alasan.size() <= 20
+          && d.review is list && d.review.size() >= 2 && d.review.size() <= 20;
+      }
+      allow read: if aktif();
+      allow create, update: if admin() && id == 'app' && sah(request.resource.data) && capDiubah(request.resource.data);
+      allow delete: if false;
+    }
+
+    /* ---------- chat ---------- */
+    match /wtSesi/{id} {
+      function berubah() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function hasilSah(d) {
+        return berubah().hasOnly(['hasil', 'alasan', 'nilai', 'catatan', 'kru', 'suhuManual', 'ditandaiOleh', 'ditandaiUid', 'ditandaiAt'])
+          && d.hasil in ['', 'closing', 'tidak', 'bukan']
+          && teks(d.alasan, 0, 24) && (d.hasil == 'tidak') == (d.alasan != '')
+          && angka(d.nilai, 0, 999999999999) && (d.nilai == 0 || d.hasil == 'closing')
+          && teks(d.catatan, 0, 300) && teks(d.kru, 0, 40)
+          && d.suhuManual in ['', 'hot', 'warm', 'cold']
+          && d.ditandaiOleh == (d.hasil == '' ? '' : aku().nama)
+          && d.ditandaiUid == request.auth.uid && d.ditandaiAt == request.time;
+      }
+      function reviewSah(d) {
+        return berubah().hasOnly(['review', 'kru'])
+          && d.review.keys().hasOnly(['item', 'skor', 'catatan', 'oleh', 'uid', 'at'])
+          && d.review.item is map && d.review.item.size() <= 20
+          && (d.review.skor == null || angka(d.review.skor, 0, 100))
+          && teks(d.review.catatan, 0, 300)
+          && d.review.oleh == aku().nama && d.review.uid == request.auth.uid && d.review.at == request.time
+          && teks(d.kru, 1, 40);
+      }
+      allow read: if lihat(resource.data.toko);
+      allow update: if (lihat(resource.data.toko) && hasilSah(request.resource.data))
+        || (pimpin(resource.data.toko) && reviewSah(request.resource.data));
+      allow create, delete: if false;
+    }
+    match /wtChat/{id} {
+      // Isi chat yang sudah lewat masa simpan memang tidak ada lagi, jadi dokumen kosong boleh dibaca.
+      allow get: if aktif() && (resource == null || lihat(resource.data.toko));
+      allow list, write: if false;
+    }
+    // Catatan penghubung tentang nomor yang pernah chat. Tidak dibuka dari aplikasi.
+    match /wtKontak/{id} {
+      allow read, write: if false;
+    }
+
+    /* ---------- customer atau internal ---------- */
+    // manual       tanda dari orang: isi = nomor internal, customer = nomor yang dipastikan customer. Satu tanda berlaku di semua toko.
+    // otomatis     nomor WhatsApp toko, nomor pengirim laporan, anggota grup internal, dan nomor yang chat ke banyak toko. Hanya ditulis penghubung.
+    // grup         daftar grup WhatsApp yang ditemukan penghubung
+    // pilihanGrup  grup mana yang dianggap internal, dipilih admin
+    match /wtInternal/{id} {
+      function bagianSah(v) { return v in ['kru', 'toko', 'scm', 'gudang', 'pusat', 'supplier', 'ekspedisi', 'lain']; }
+      function lama(k) { return resource == null ? {} : resource.data.get(k, {}); }
+      function dasarSah(d) {
+        return d.keys().hasOnly(['isi', 'customer', 'terakhir', 'diubahAt', 'diubahOleh', 'diubahUid'])
+          && d.get('isi', {}) is map && d.get('isi', {}).size() <= 3000
+          && d.get('customer', {}) is map && d.get('customer', {}).size() <= 5000
+          && capDiubah(d) && d.diubahUid == request.auth.uid;
+      }
+      function internalSah(x) {
+        return x.keys().hasOnly(['nama', 'bagian', 'toko', 'oleh', 'at']) && teks(x.nama, 0, 60) && bagianSah(x.bagian)
+          && (x.toko == '' || kodeSah(x.toko)) && x.oleh == aku().nama && x.at == request.time;
+      }
+      // Satu penulisan hanya menyentuh satu nomor, dan nomor itu tidak bisa sekaligus internal dan customer.
+      function satuNomor(d) {
+        return d.terakhir is string && d.terakhir.matches('^([1-9][0-9]{8,14}|lid[0-9]{5,20})$')
+          && d.get('isi', {}).diff(lama('isi')).affectedKeys().hasOnly([d.terakhir])
+          && d.get('customer', {}).diff(lama('customer')).affectedKeys().hasOnly([d.terakhir])
+          && (!(d.terakhir in d.get('isi', {})) || (internalSah(d.isi[d.terakhir]) && !(d.terakhir in d.get('customer', {}))))
+          && (!(d.terakhir in d.get('customer', {})) || (d.customer[d.terakhir].keys().hasOnly(['nama', 'oleh', 'at']) && teks(d.customer[d.terakhir].nama, 0, 60) && d.customer[d.terakhir].oleh == aku().nama && d.customer[d.terakhir].at == request.time));
+      }
+      allow get: if (id in ['manual', 'otomatis'] && aktif()) || (id in ['grup', 'pilihanGrup'] && admin());
+      allow create, update: if (id == 'manual' && peran(['admin', 'manager', 'leader']) && dasarSah(request.resource.data) && satuNomor(request.resource.data))
+        || (id == 'manual' && admin() && dasarSah(request.resource.data) && request.resource.data.terakhir == 'impor')
+        || (id == 'pilihanGrup' && admin() && capDiubah(request.resource.data) && request.resource.data.keys().hasOnly(['isi', 'diubahAt', 'diubahOleh'])
+          && request.resource.data.isi is map && request.resource.data.isi.size() <= 1000);
+      allow list, delete: if false;
+    }
+
+    /* ---------- perangkat WhatsApp ---------- */
+    // Setiap toko satu nomor, ditambah _pengirim (nomor yang mengirim laporan ke grup, hanya diatur admin) dan _penghubung (tanda mesinnya menyala).
+    match /wtPerangkat/{id} {
+      allow get: if (id == '_penghubung' && nyala()) || lihat(id) || akunToko(id);
+      allow list: if semuaToko();
+      allow write: if false;
+    }
+    // QR dan kode tautan: siapa pun yang memegangnya bisa menautkan HP toko, jadi hanya admin, kepala toko itu, dan akun toko.
+    match /wtTaut/{kode} {
+      allow get: if bisaTaut(kode) || akunToko(kode);
+      allow list, write: if false;
+    }
+    match /wtPerintah/{id} {
+      function sah(d) {
+        return d.keys().hasOnly(['jenis', 'toko', 'nomor', 'sasaran', 'sandi', 'ke', 'grup', 'lewat', 'nilai', 'status', 'uid', 'nama', 'at'])
+          && d.status == 'baru' && d.uid == request.auth.uid && d.nama == aku().nama && d.at == request.time;
+      }
+      function perangkat(d) {
+        return d.jenis in ['taut-qr', 'taut-kode', 'batal-taut', 'sambung', 'putus']
+          && (d.toko == '_pengirim' ? admin() : (kodeSah(d.toko) && bisaTaut(d.toko)))
+          && d.keys().hasOnly(['jenis', 'toko', 'nomor', 'status', 'uid', 'nama', 'at'])
+          && (d.jenis == 'taut-kode' ? d.nomor.matches('^[1-9][0-9]{8,14}$') : !('nomor' in d));
+      }
+      // Akun toko tidak punya perintah putus. Toko yang sudah tersambung tidak bisa ditautkan ulang olehnya, itu dijaga penghubung.
+      function tautToko(d) {
+        return d.jenis in ['taut-qr', 'taut-kode', 'batal-taut', 'sambung', 'taut-benar', 'taut-salah']
+          && akunToko(d.toko)
+          && d.keys().hasOnly(['jenis', 'toko', 'nomor', 'status', 'uid', 'nama', 'at'])
+          && (d.jenis == 'taut-kode' ? d.nomor.matches('^[1-9][0-9]{8,14}$') : !('nomor' in d));
+      }
+      function khususAdmin(d) {
+        return admin() && d.toko == '' && (
+          (d.jenis == 'hitung-ulang' && d.keys().hasOnly(['jenis', 'toko', 'status', 'uid', 'nama', 'at']))
+          || (d.jenis == 'grup' && d.keys().hasOnly(['jenis', 'toko', 'lewat', 'status', 'uid', 'nama', 'at']) && d.get('lewat', 'nomor') in ['nomor', 'fonnte'])
+          || (d.jenis == 'tes-laporan' && d.keys().hasOnly(['jenis', 'toko', 'ke', 'grup', 'lewat', 'nilai', 'status', 'uid', 'nama', 'at']) && (d.ke == 'manajemen' || kodeSah(d.ke)) && d.grup != '' && grupSah(d.grup)
+            && d.get('lewat', 'nomor') in ['nomor', 'fonnte'] && d.get('nilai', false) is bool)
+          || (d.jenis == 'hapus-pengguna' && d.keys().hasOnly(['jenis', 'toko', 'sasaran', 'status', 'uid', 'nama', 'at']) && teks(d.sasaran, 8, 128) && d.sasaran != request.auth.uid)
+          || (d.jenis == 'sandi' && d.keys().hasOnly(['jenis', 'toko', 'sasaran', 'sandi', 'status', 'uid', 'nama', 'at']) && teks(d.sasaran, 8, 128) && teks(d.sandi, 8, 72)));
+      }
+      allow get: if masuk() && (resource == null || resource.data.uid == request.auth.uid);
+      allow create: if nyala() && sah(request.resource.data) && (perangkat(request.resource.data) || khususAdmin(request.resource.data) || tautToko(request.resource.data));
+      allow delete: if nyala() && resource.data.uid == request.auth.uid;
+      allow list, update: if false;
+    }
+
+    /* ---------- laporan grup ---------- */
+    match /wtLaporan/{id} {
+      // Jam kirim: satu sampai empat jam, atau satu teks seperti di versi lama.
+      function daftarJamSah(v) {
+        return jamSah(v) || (v is list && v.size() >= 1 && v.size() <= 4 && v.join(',').matches('^([01][0-9]|2[0-3]):[0-5][0-9](,([01][0-9]|2[0-3]):[0-5][0-9])*$'));
+      }
+      function sah(d) {
+        return d.keys().hasOnly(['aktif', 'lewat', 'jadwal', 'jam', 'grupManajemen', 'grupToko', 'nilai', 'tokenAda', 'diubahAt', 'diubahOleh'])
+          && (!('aktif' in d) || d.aktif is bool)
+          && (!('lewat' in d) || d.lewat in ['nomor', 'fonnte'])
+          && (!('jadwal' in d) || d.jadwal in ['harian', 'waktu'])
+          && (!('jam' in d) || daftarJamSah(d.jam))
+          && (!('nilai' in d) || d.nilai is bool)
+          && (!('grupManajemen' in d) || grupSah(d.grupManajemen))
+          && (!('grupToko' in d) || (d.grupToko is map && d.grupToko.size() <= 60))
+          && (!('tokenAda' in d) || d.tokenAda is bool);
+      }
+      allow read: if admin();
+      allow create, update: if admin() && id == 'config' && sah(request.resource.data);
+      allow delete: if false;
+    }
+    // Token Fonnte: bisa ditulis admin, tidak bisa dibaca siapa pun dari aplikasi.
+    match /wtRahasia/{id} {
+      allow read: if false;
+      allow create, update: if admin() && id == 'fonnte'
+        && request.resource.data.keys().hasOnly(['token', 'uid', 'at'])
+        && teks(request.resource.data.token, 8, 200)
+        && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time;
+      allow delete: if admin();
+    }
+
+    /* ---------- catatan aktivitas: hanya bisa ditambah ---------- */
+    match /wtAudit/{id} {
+      allow read: if peran(['admin', 'manager', 'leader']) && (aku().toko == 'ALL' || resource.data.toko in aku().toko);
+      allow create: if nyala()
+        && request.resource.data.keys().hasOnly(['at', 'uid', 'nama', 'peran', 'aksi', 'toko', 'ringkas'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.nama == aku().nama
+        && request.resource.data.peran == aku().peran
+        && request.resource.data.at == request.time
+        && teks(request.resource.data.aksi, 2, 40)
+        && teks(request.resource.data.ringkas, 0, 300)
+        && (request.resource.data.toko == '' || (teks(request.resource.data.toko, 2, 10) && (lihat(request.resource.data.toko) || akunToko(request.resource.data.toko))));
+      allow update, delete: if false;
+    }
+  }
+}
