@@ -463,6 +463,9 @@ export async function excelAudit(isi, m) {
 }
 
 /* ---------- pengguna ---------- */
+/** Peran untuk akun orang. Akun toko tidak dibuat lewat Excel. */
+const PERAN_ORANG = Object.entries(PERAN).filter(([k]) => k !== "penaut");
+const NAMA_PERAN = PERAN_ORANG.map(([, n]) => n);
 const KOLOM_PENGGUNA = [["Nama", 28], ["Username", 22], ["Peran", 16], ["Toko", 34], ["Kata sandi awal", 20]];
 export async function excelPengguna(daftar) {
   const wb = await buku();
@@ -477,13 +480,13 @@ export async function formatPengguna(toko) {
   const wb = await buku();
   const ws = lembar(wb, "Pengguna");
   kepalaTabel(ws, 1, KOLOM_PENGGUNA);
-  pilihanKolom(ws, "C2:C201", `"${Object.values(PERAN).join(",")}"`, "Peran");
+  pilihanKolom(ws, "C2:C201", `"${NAMA_PERAN.join(",")}"`, "Peran");
   ws.getColumn(2).numFmt = ws.getColumn(5).numFmt = "@";
   const p = wb.addWorksheet("Petunjuk");
   p.getColumn(1).width = 24;
   p.getColumn(2).width = 80;
   const isi = [
-    ["Nama", "Nama orangnya, contoh: Kepala Toko Plaju"], ["Username", "Huruf kecil, angka, titik, atau garis bawah, 3 sampai 30 karakter. Contoh: kt.plaju"], ["Peran", Object.values(PERAN).join(", ")],
+    ["Nama", "Nama orangnya, contoh: Kepala Toko Plaju"], ["Username", "Huruf kecil, angka, titik, atau garis bawah, 3 sampai 30 karakter. Contoh: kt.plaju"], ["Peran", NAMA_PERAN.join(", ")],
     ["Toko", "Kode toko. Lebih dari satu dipisah koma. Bisa juga nama area, atau SEMUA"], ["Kata sandi awal", "Minimal 8 karakter. Wajib diganti saat pertama masuk"], ["", ""], ["Kode toko", "Nama toko dan area"],
     ...toko.filter((t) => t.aktif !== false).map((t) => [t.kode, `${t.nama}${t.area ? `, ${t.area}` : ""}`]),
   ];
@@ -510,7 +513,7 @@ export async function bacaPengguna(file, toko) {
   const kurang = KOLOM_PENGGUNA.map(([n]) => n).filter((n) => !judul[n.toLowerCase()]);
   if (kurang.length) throw new Error(`Kolom ${kurang.join(", ")} tidak ada. Pakai Format Excel dari aplikasi.`);
   const aktif = toko.filter((t) => t.aktif !== false);
-  const peran = Object.fromEntries(Object.entries(PERAN).flatMap(([k, n]) => [[n.toLowerCase(), k], [k, k]]));
+  const peran = Object.fromEntries(PERAN_ORANG.flatMap(([k, n]) => [[n.toLowerCase(), k], [k, k]]));
   const hasil = [];
   ws.eachRow((baris, no) => {
     if (no === 1 || hasil.length >= 200) return;

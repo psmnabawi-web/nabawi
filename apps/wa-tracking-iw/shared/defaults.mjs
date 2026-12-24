@@ -5,7 +5,7 @@ export const APP = {
   nama: "WA Tracking",
   klien: "Inti Warna",
   slogan: "Memberi Warna untuk Bahagia",
-  versi: "1.3.0",
+  versi: "1.4.0",
 };
 
 export const PERAN = {
@@ -13,6 +13,7 @@ export const PERAN = {
   manager: "Manajemen",
   leader: "Kepala Toko",
   staff: "Tim Toko",
+  penaut: "Akun Toko",
 };
 
 export const KET_PERAN = {
@@ -20,7 +21,10 @@ export const KET_PERAN = {
   manager: "Melihat toko sesuai cakupan, menandai hasil, dan mereview chat. Tidak bisa menautkan WhatsApp atau mengubah pengaturan. Pakai peran ini untuk SPV Area",
   leader: "Tokonya sendiri. Bisa menautkan WhatsApp, menandai hasil, dan mereview chat",
   staff: "Tokonya sendiri. Bisa menandai hasil. Review chat hanya melihat, tanpa Dashboard",
+  penaut: "Satu akun untuk semua toko, bisa dipakai di banyak HP. Hanya menautkan WhatsApp toko, tidak bisa membuka chat, leads, dan angka",
 };
+/** Username akun toko. Sudah terisi waktu tautan toko dibuka, jadi tinggal mengetik kata sandinya. */
+export const USERNAME_TOKO = "toko.iw";
 
 // 10 toko aktif. Warna diambil dari pita warna Brand Guideline Inti Warna. Semuanya bisa diubah admin di menu Toko.
 export const TOKO_AWAL = [

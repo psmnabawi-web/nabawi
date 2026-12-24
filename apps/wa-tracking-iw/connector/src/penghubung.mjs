@@ -26,6 +26,7 @@ export const VERSI = JSON.parse(baca("../package.json")).version + (existsSync(b
 const MENIT = 60e3;
 const HARI = 24 * 3600e3;
 const LEPAS_GILIRAN = 5 * MENIT; // penghubung yang diam selama ini dianggap mati, dan mesin lain boleh menggantikannya
+const PASTIKAN = 10 * MENIT; // waktu yang diberikan ke toko untuk melihat nomornya benar, sebelum chatnya mulai dicatat
 const JEDA_CHAT_TERAKHIR = 10 * MENIT; // jam "chat terakhir" di aplikasi cukup diperbarui sesekali, supaya hemat kuota
 
 /** Tanda pengenal mesin ini, supaya dua penghubung tidak menulis ke data yang sama. */
@@ -41,7 +42,7 @@ function tandaMesin(folder) {
  * sambungan, panggilFonnte, dan waktu hanya diisi saat pengujian. saatMati dipanggil bila penghubung harus dinyalakan ulang dari awal.
  */
 export async function jalankan({ env = process.env, sambungan, panggilFonnte, catat = buatCatatan({ level: env.LOG_LEVEL || "info" }), waktu = {}, saatMati = () => {} } = {}) {
-  const w = { denyut: 2 * MENIT, menit: MENIT, ulangi: MENIT / 2, antarToko: 1500, internal: 4000, tulis: 3000, ...waktu };
+  const w = { denyut: 2 * MENIT, menit: MENIT, ulangi: MENIT / 2, antarToko: 1500, internal: 4000, tulis: 3000, pastikan: PASTIKAN, ...waktu };
   const folder = env.DATA_DIR || "data";
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const { db, auth } = sambungFirebase({ proyek: env.FIREBASE_PROJECT, kunci: env.KUNCI_FIREBASE });
@@ -111,9 +112,11 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
   };
   function aturStatus(kode, isi) {
     const lama = keadaan[kode] || {};
-    if (Object.entries(isi).every(([k, v]) => lama[k] === v)) return; // setiap tulisan dibaca semua layar yang terbuka
     const baru = { ...isi };
-    if (isi.status !== lama.status || (isi.nomor && isi.nomor !== lama.nomor)) baru.sejak = Date.now();
+    // Pertanyaan "benar toko ini?" hilang begitu statusnya berubah, dijawab, atau penghubung dinyalakan ulang.
+    if (lama.pastikanSampai && !isi.pastikanSampai) baru.pastikanSampai = 0;
+    if (Object.entries(baru).every(([k, v]) => lama[k] === v)) return; // setiap tulisan dibaca semua layar yang terbuka
+    if ((isi.status && isi.status !== lama.status) || (isi.nomor && isi.nomor !== lama.nomor)) baru.sejak = Date.now();
     keadaan[kode] = { ...lama, ...baru };
     tulisUrut(kode, () => gudang.tulisPerangkat(kode, baru), "status perangkat");
   }
@@ -169,12 +172,12 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
         for (const n of nomor) buku(kode).tandaiPernahChat(n);
         await alur.tandaiLama(kode, nomor);
       },
-      saatNomor: ({ nomor, lid }) => {
+      saatNomor: ({ nomor, lid, sementara }) => {
         const kunci = [nomor, lid].filter(Boolean);
         const lain = pemakaiNomor(kode, kunci);
         if (lain === KODE_PENGIRIM) return "Nomor ini dipakai untuk mengirim laporan ke grup. Pakai nomor WhatsApp milik toko.";
         if (lain) return `Nomor ini sudah dipakai ${namaToko(lain)}. Satu nomor hanya untuk satu toko.`;
-        internal.aturNomorToko(kode, kunci);
+        if (!sementara) internal.aturNomorToko(kode, kunci);
         return "";
       },
       saatGrup: (daftar) => internal.aturGrup(kode, daftar),
@@ -216,17 +219,27 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
   let sedangHitung = false;
   const akun = (uid) => db.collection("wtPengguna").doc(uid);
   const tidakAda = (e) => e.code === "auth/user-not-found";
-  async function tautkan(kode, nomorKode = "") {
-    if (alat(kode).hidup) throw new Tolak(`${sebutan(kode)} sudah tersambung. Putuskan dulu bila mau mengganti nomor.`);
-    await alat(kode).mulai({ tautBaru: true, nomorKode, riwayatHari: setelan.riwayatHari });
+  const bersama = (uid) => pengguna.get(uid)?.peran === "penaut"; // akun toko, dipakai di banyak HP sekaligus
+  async function tautkan(kode, { uid, nomor: nomorKode = "" }) {
+    const p = alat(kode);
+    if (p.hidup) throw new Tolak(bersama(uid) ? "WhatsApp toko ini sudah tersambung, tidak perlu ditautkan lagi." : `${sebutan(kode)} sudah tersambung. Putuskan dulu bila mau mengganti nomor.`);
+    // Tautan yang masih berlaku tetapi sedang terputus tidak boleh terbuang oleh orang yang salah pilih toko.
+    if (bersama(uid) && p.adaTautan() && !p.sedangTaut()) throw new Tolak("WhatsApp toko ini sudah pernah ditautkan dan sedang menyambung ulang. Pastikan HP toko menyala dan ada internet. Kalau nomornya diganti, minta admin menekan Putuskan dulu.");
+    await p.mulai({ tautBaru: true, nomorKode, riwayatHari: setelan.riwayatHari, tahan: bersama(uid) ? w.pastikan : 0 });
   }
   const perintah = new Perintah({
     db, catat,
     orang: (uid) => pengguna.get(uid),
     toko: (kode) => toko.get(kode),
     kerja: {
-      "taut-qr": ({ toko: k }) => bergiliran(k, () => tautkan(k)),
-      "taut-kode": ({ toko: k, nomor }) => bergiliran(k, () => tautkan(k, nomor)),
+      "taut-qr": ({ toko: k, uid }) => bergiliran(k, () => tautkan(k, { uid })),
+      "taut-kode": ({ toko: k, uid, nomor }) => bergiliran(k, () => tautkan(k, { uid, nomor })),
+      "taut-benar": ({ toko: k }) => bergiliran(k, () => alat(k).pastikan()),
+      "taut-salah": ({ toko: k }) =>
+        bergiliran(k, () => {
+          if (!alat(k).perluDipastikan()) throw new Tolak("WhatsApp toko ini sudah dipastikan. Kalau nomornya salah, minta admin menekan Putuskan di menu WhatsApp Toko.");
+          return alat(k).putuskan("belum");
+        }),
       "batal-taut": ({ toko: k }) => bergiliran(k, () => (alat(k).sedangTaut() && !alat(k).hidup ? alat(k).lepas("belum") : undefined)),
       sambung: ({ toko: k }) =>
         bergiliran(k, () => {
@@ -250,7 +263,8 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
         if (!pengguna.has(sasaran)) throw new Tolak("Akunnya tidak ditemukan.");
         await auth.updateUser(sasaran, { password: sandi }).catch((e) => Promise.reject(tidakAda(e) ? new Tolak("Akunnya tidak ditemukan.") : e));
         await auth.revokeRefreshTokens(sasaran);
-        await akun(sasaran).update({ gantiPassword: true, diubahAt: FieldValue.serverTimestamp(), diubahOleh: nama });
+        // Akun toko langsung dipakai lagi dengan kata sandi barunya. sandiAt membuat HP yang masih masuk keluar sendiri.
+        await akun(sasaran).update({ ...(bersama(sasaran) ? { sandiAt: Date.now() } : { gantiPassword: true }), diubahAt: FieldValue.serverTimestamp(), diubahOleh: nama });
       },
       "hapus-pengguna": async ({ sasaran }) => {
         if (!pengguna.has(sasaran)) throw new Tolak("Akunnya tidak ditemukan.");

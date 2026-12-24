@@ -20,6 +20,8 @@ const orang = {
   kep: { nama: "Kepala Uji", username: "kep.uji", peran: "leader", toko: ["ARIFIN"] },
   tim: { nama: "Tim Uji", username: "tim.uji", peran: "staff", toko: ["ARIFIN"] },
   lain: { nama: "Tim Lain", username: "lain.uji", peran: "staff", toko: ["TJ"] },
+  toko: { nama: "Akun Toko", username: "toko.iw", peran: "penaut", toko: [] },
+  tokoMati: { nama: "Akun Toko", username: "toko.lama", peran: "penaut", toko: [], aktif: false },
   mati: { nama: "Nonaktif", username: "mati.uji", peran: "leader", toko: ["ARIFIN"], aktif: false },
   baru: { nama: "Belum Ganti", username: "baru.uji", peran: "leader", toko: ["ARIFIN"], gantiPassword: true },
 };
@@ -67,7 +69,7 @@ const ulasan = (uid, x = {}) => ({ review: { item: { salam: "ya" }, skor: 100, c
 const audit = (uid, x = {}) => ({ at: T(), uid, nama: orang[uid].nama, peran: orang[uid].peran, aksi: "Uji", toko: "", ringkas: "", ...x });
 
 test("Tanpa login, akun tanpa profil, akun nonaktif, dan akun yang belum ganti sandi tidak bisa membaca apa pun", async () => {
-  for (const uid of [null, "asing", "mati", "baru"]) {
+  for (const uid of [null, "asing", "mati", "baru", "tokoMati"]) {
     const d = db(uid);
     for (const [k, id] of [["wtSesi", "A1"], ["wtChat", "A1"], ["wtToko", "ARIFIN"], ["wtSetelan", "app"], ["wtPerangkat", "ARIFIN"], ["wtPerangkat", "_penghubung"], ["wtTaut", "ARIFIN"], ["wtAwal", "admin"], ["wtRahasia", "fonnte"], ["wtLaporan", "config"], ["wtAudit", "a"], ["wtInternal", "manual"], ["wtInternal", "otomatis"], ["wtInternal", "grup"]])
       await assertFails(getDoc(doc(d, k, id)));
@@ -318,6 +320,65 @@ test("Perangkat, QR, dan perintah: menautkan hanya admin dan kepala toko itu", a
   await assertFails(deleteDoc(doc(db("tim"), "wtPerintah", "p1")));
   await assertSucceeds(deleteDoc(milik));
   await assertSucceeds(getDoc(milik)); // perintah yang sudah dihapus boleh dipantau tanpa galat
+});
+
+test("Akun toko: menautkan semua toko, tetapi chat, leads, angka, dan pengaturan tertutup", async () => {
+  const d = db("toko");
+  // Yang dibutuhkan halamannya.
+  await assertSucceeds(getDoc(doc(d, "wtPengguna", "toko")));
+  await assertSucceeds(updateDoc(doc(d, "wtPengguna", "toko"), { masukTerakhir: T() }));
+  await assertSucceeds(getDocs(collection(d, "wtToko")));
+  await assertSucceeds(getDoc(doc(d, "wtPerangkat", "_penghubung")));
+  for (const { kode } of TOKO_AWAL) for (const k of ["wtPerangkat", "wtTaut"]) await assertSucceeds(getDoc(doc(d, k, kode)));
+  // Selain itu tertutup, juga dokumen yang tidak ada, karena jawabannya sudah memberi tahu sesuatu.
+  for (const [k, id] of [["wtSesi", "A1"], ["wtSesi", "tidak-ada"], ["wtChat", "A1"], ["wtChat", "tidak-ada"], ["wtKontak", "ARIFIN_628000000111"], ["wtInternal", "manual"], ["wtInternal", "otomatis"], ["wtInternal", "grup"], ["wtInternal", "pilihanGrup"], ["wtSetelan", "app"], ["wtLaporan", "config"], ["wtLaporan", "status"], ["wtRahasia", "fonnte"], ["wtAwal", "admin"], ["wtAudit", "a"], ["wtPengguna", "adm"], ["wtPerangkat", "_pengirim"], ["wtTaut", "_pengirim"]])
+    await assertFails(getDoc(doc(d, k, id)));
+  for (const k of ["wtSesi", "wtChat", "wtKontak", "wtInternal", "wtSetelan", "wtPengguna", "wtPerangkat", "wtTaut", "wtPerintah", "wtLaporan", "wtAudit"]) {
+    await assertFails(getDocs(collection(d, k)));
+    await assertFails(getDocs(query(collection(d, k), where("toko", "==", "ARIFIN"))));
+  }
+  await assertFails(updateDoc(doc(d, "wtSesi", "A1"), hasil("toko")));
+  await assertFails(updateDoc(doc(d, "wtSesi", "A1"), ulasan("toko")));
+  await assertFails(setDoc(doc(d, "wtInternal", "manual"), { isi: {}, terakhir: "628000000111", diubahAt: T(), diubahOleh: "Akun Toko", diubahUid: "toko" }, { merge: true }));
+  await assertFails(updateDoc(doc(d, "wtToko", "ARIFIN"), { nama: "Diubah", diubahAt: T(), diubahOleh: "Akun Toko" }));
+  await assertFails(setDoc(doc(d, "wtPerangkat", "TJ"), { status: "tersambung" }));
+  await assertFails(setDoc(doc(d, "wtTaut", "TJ"), { qr: "palsu" }));
+
+  let n = 0;
+  const kirim = (uid, x) => setDoc(doc(db(uid), "wtPerintah", `q${++n}`), { toko: "", status: "baru", uid, nama: orang[uid].nama, at: T(), ...x });
+  for (const jenis of ["taut-qr", "batal-taut", "sambung", "taut-benar", "taut-salah"]) {
+    for (const toko of ["ARIFIN", "TJ"]) await assertSucceeds(kirim("toko", { jenis, toko }));
+    for (const toko of ["_pengirim", "_penghubung", ""]) await assertFails(kirim("toko", { jenis, toko }));
+    await assertFails(kirim("tokoMati", { jenis, toko: "TJ" }));
+  }
+  await assertSucceeds(kirim("toko", { jenis: "taut-kode", toko: "TJ", nomor: "6281234567890" }));
+  await assertFails(kirim("toko", { jenis: "taut-kode", toko: "TJ", nomor: "0812" }));
+  await assertFails(kirim("toko", { jenis: "taut-kode", toko: "TJ" }));
+  await assertFails(kirim("toko", { jenis: "taut-qr", toko: "TJ", nama: "Admin Uji" }));
+  await assertFails(kirim("toko", { jenis: "taut-qr", toko: "TJ", uid: "adm" }));
+  for (const x of [{ jenis: "putus", toko: "TJ" }, { jenis: "hitung-ulang" }, { jenis: "grup" }, { jenis: "hapus-pengguna", sasaran: "tim-uji-1234" }, { jenis: "sandi", sasaran: "tim-uji-1234", sandi: "sandi-uji-1" }, { jenis: "tes-laporan", ke: "manajemen", grup: "120363000000000000@g.us" }])
+    await assertFails(kirim("toko", x));
+  // Menjawab "benar toko ini?" hanya untuk sambungan yang dibuat akun toko.
+  for (const uid of ["adm", "kep"]) for (const jenis of ["taut-benar", "taut-salah"]) await assertFails(kirim(uid, { jenis, toko: "ARIFIN" }));
+
+  await assertSucceeds(setDoc(doc(d, "wtAudit", "k1"), audit("toko", { toko: "TJ", aksi: "Tautkan WhatsApp" })));
+  await assertFails(setDoc(doc(d, "wtAudit", "k2"), audit("toko", { nama: "Admin Uji" })));
+});
+
+test("Membuat dan mengubah akun toko: hanya admin, dan tidak bisa menjadi peran lain", async () => {
+  const isi = (x = {}) => ({ nama: "Akun Toko", username: "toko.iw", peran: "penaut", toko: [], area: "", aktif: true, gantiPassword: false, masukTerakhir: 0, dibuatAt: T(), dibuatOleh: "Admin Uji", ...x });
+  const ubah = (x = {}) => ({ diubahAt: T(), diubahOleh: "Admin Uji", ...x });
+  await assertSucceeds(setDoc(doc(db("adm"), "wtPengguna", "b1"), isi()));
+  for (const x of [{ gantiPassword: true }, { toko: "ALL" }, { toko: ["TJ"] }, { sandiAt: "kapan saja" }]) await assertFails(setDoc(doc(db("adm"), "wtPengguna", "b2"), isi(x)));
+  for (const uid of ["mnj", "kep", "tim", "toko", "asing"]) await assertFails(setDoc(doc(db(uid), "wtPengguna", "b3"), isi()));
+  // Kata sandinya diketahui banyak orang, jadi hak aksesnya tidak bisa dinaikkan. Begitu juga sebaliknya.
+  await assertFails(updateDoc(doc(db("adm"), "wtPengguna", "toko"), ubah({ peran: "admin", toko: "ALL" })));
+  await assertFails(updateDoc(doc(db("adm"), "wtPengguna", "toko"), ubah({ peran: "leader", toko: ["TJ"] })));
+  await assertFails(updateDoc(doc(db("adm"), "wtPengguna", "tim"), ubah({ peran: "penaut", toko: [] })));
+  await assertSucceeds(updateDoc(doc(db("adm"), "wtPengguna", "toko"), ubah({ nama: "Akun Toko IW", aktif: false })));
+  await assertFails(updateDoc(doc(db("toko"), "wtPengguna", "toko"), { masukTerakhir: T() })); // sudah dimatikan
+  await assertSucceeds(updateDoc(doc(db("adm"), "wtPengguna", "toko"), ubah({ aktif: true })));
+  for (const x of [{ peran: "admin", toko: "ALL" }, { toko: ["TJ"] }, { gantiPassword: true }, { sandiAt: 0 }, { nama: "Diganti" }]) await assertFails(updateDoc(doc(db("toko"), "wtPengguna", "toko"), x));
 });
 
 test("Laporan grup dan token: hanya admin, token tidak pernah bisa dibaca", async () => {

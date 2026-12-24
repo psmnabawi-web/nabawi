@@ -53,7 +53,8 @@ export class Perangkat {
    * saatPesan(daftar), saatLama(kumpulan nomor)   chat baru dan riwayat
    * saatStatus({ status, galat, … })              ditulis ke wtPerangkat
    * saatTaut({ qr } | { kode } | null)            ditulis ke wtTaut, hanya bisa dibuka admin dan kepala toko itu
-   * saatNomor({ nomor, lid, nama }) → pesan galat bila nomornya tidak boleh dipakai, saatGrup(daftar)
+   * saatNomor({ nomor, lid, sementara }) → pesan galat bila nomornya tidak boleh dipakai, saatGrup(daftar)
+   *                                       sementara = tokonya belum dipastikan, jadi baru diperiksa, belum dicatat sebagai nomor toko ini
    * bacaChat = false hanya untuk nomor pengirim laporan: chat dan kontaknya tidak diproses. opsiSambungan diteruskan ke sambunganAsli
    */
   constructor(kode, { folder, catat, buku, saatPesan, saatLama, saatStatus, saatTaut, saatNomor, saatGrup, sambungan = sambunganAsli, opsiSambungan = {}, bacaChat = true, hp = "HP toko", gunanya = "mulai mencatat chat", waktu = {} }) {
@@ -68,6 +69,7 @@ export class Perangkat {
     this.jam = {};
     this.berjalan = new Set(); // chat yang sedang diproses, ditunggu sebelum benar-benar berhenti
     this.riwayat = { isi: [], lama: new Set(), sejak: 0 };
+    this.tahan = null; // chat dari nomor yang tokonya belum dipastikan
   }
 
   adaTautan() {
@@ -92,9 +94,11 @@ export class Perangkat {
    * Mulai sambungan. Tidak menunggu sampai tersambung, karena QR bisa menunggu beberapa menit. Hasilnya dilaporkan lewat saatStatus.
    * nomorKode diisi bila tautannya memakai kode 8 huruf, bukan QR.
    * tautBaru = buang tautan lama dan mulai dari awal. Tanpa itu hanya melanjutkan tautan yang sudah ada, tidak pernah membuat QR sendiri.
+   * tahan = selama sekian milidetik setelah tersambung, chatnya ditahan di memori sampai ada yang memastikan tokonya benar. Lihat pastikan().
    */
-  async mulai({ tautBaru = false, nomorKode = "", riwayatHari = 30 } = {}) {
+  async mulai({ tautBaru = false, nomorKode = "", riwayatHari = 30, tahan = 0 } = {}) {
     await this.berhenti();
+    this.tahan = tautBaru && tahan ? { ms: tahan, sampai: 0, isi: [], lama: new Set() } : null;
     if (tautBaru) this.#hapusBerkas();
     else if (!this.adaTautan()) return;
     const urut = ++this.urut;
@@ -183,15 +187,36 @@ export class Perangkat {
     const lid = saya.lid ? kunciJid(jidNormalizedUser(saya.lid)) : "";
     this.sendiri = [nomor, lid].filter(Boolean);
     this.saatTaut(null);
-    const tolak = this.saatNomor({ nomor, lid, nama: saya.name || saya.verifiedName || "" });
+    const tolak = this.saatNomor({ nomor, lid, sementara: !!this.tahan });
     if (tolak) {
       this.catat.warn("nomor ini tidak boleh dipakai di sini, tautannya dilepas");
       return this.putuskan("belum", tolak);
     }
     this.catat.info("tersambung");
     this.hidup = true;
-    this.#lapor("tersambung", { nomor, nama: String(saya.name || saya.verifiedName || "").slice(0, 60) });
-    this.#jadwalGrup(this.waktu.grup, urut);
+    if (this.tahan && !this.tahan.sampai) {
+      this.tahan.sampai = Date.now() + this.tahan.ms;
+      this.#tunda("tahan", this.tahan.ms, () => this.pastikan());
+    }
+    this.#lapor("tersambung", { nomor, nama: String(saya.name || saya.verifiedName || "").slice(0, 60), ...(this.tahan ? { pastikanSampai: this.tahan.sampai } : {}) });
+    if (!this.tahan) this.#jadwalGrup(this.waktu.grup, urut);
+  }
+  /** Sudah tersambung, tetapi belum ada yang memastikan ini nomor toko yang benar. */
+  perluDipastikan() {
+    return !!this.tahan?.sampai;
+  }
+  /** Tokonya benar, atau waktunya habis tanpa ada yang keberatan: chat yang ditahan mulai dicatat. Tidak menunggu sampai semuanya tercatat. */
+  pastikan() {
+    const { tahan } = this;
+    if (!tahan?.sampai) return;
+    clearTimeout(this.jam.tahan);
+    this.tahan = null;
+    this.saatNomor({ nomor: this.sendiri[0], lid: this.sendiri[1] || "" });
+    this.saatStatus({ pastikanSampai: 0 });
+    const p = this.#serahkan(tahan.isi, tahan.lama).catch((e) => this.catat.error({ err: e.message }, "chat yang ditahan gagal dicatat"));
+    this.berjalan.add(p);
+    p.finally(() => this.berjalan.delete(p));
+    if (this.hidup) this.#jadwalGrup(this.waktu.grup, this.urut);
   }
 
   async #tertutup(galat, tertaut) {
@@ -235,7 +260,14 @@ export class Perangkat {
     }
     return hasil;
   }
-  async #serahkan(daftar) {
+  /** lama = nomor yang chatnya lebih tua dari masa baca. */
+  async #serahkan(daftar, lama = new Set()) {
+    if (this.tahan) {
+      this.tahan.isi = this.tahan.isi.concat(daftar);
+      for (const n of lama) this.tahan.lama.add(n);
+      return;
+    }
+    if (lama.size) await this.saatLama(lama);
     if (!daftar.length) return;
     await this.saatPesan(daftar);
     for (const n of new Set(daftar.map((x) => x.nomor))) this.buku.tandaiPernahChat(n);
@@ -259,9 +291,8 @@ export class Perangkat {
   async #prosesRiwayat() {
     const { isi, lama } = this.riwayat;
     this.riwayat = { isi: [], lama: new Set(), sejak: 0 };
-    if (lama.size) await this.saatLama(lama);
-    await this.#serahkan(isi);
-    this.catat.info({ pesan: isi.length }, "riwayat chat diproses");
+    await this.#serahkan(isi, lama);
+    this.catat.info({ pesan: isi.length, ...(this.tahan ? { ditahan: true } : {}) }, "riwayat chat diproses");
   }
 
   /* ---------- kontak dan grup ---------- */
@@ -313,7 +344,8 @@ export class Perangkat {
   }
 
   /* ---------- berhenti ---------- */
-  async berhenti() {
+  /** buang = nomor yang belum dipastikan dilepas lagi: chatnya tidak pernah dicatat. */
+  async berhenti({ buang = false } = {}) {
     const { sock, tutupAuth } = this;
     this.menutup = true;
     if (sock) {
@@ -322,7 +354,17 @@ export class Perangkat {
       await Promise.race([Promise.allSettled([...this.berjalan]), delay(10e3)]);
     }
     this.urut++;
+    if (this.tahan && buang) {
+      this.tahan = null;
+      this.riwayat = { isi: [], lama: new Set(), sejak: 0 };
+    }
     if (this.riwayat.isi.length || this.riwayat.lama.size) await this.#prosesRiwayat().catch((e) => this.catat.error({ err: e.message }, "riwayat"));
+    if (this.tahan) {
+      // Penghubung dimatikan sebelum ada jawaban. WhatsApp hanya sekali mengirim riwayat, jadi dicatat sekarang.
+      const { isi, lama } = this.tahan;
+      this.tahan = null;
+      await this.#serahkan(isi, lama).catch((e) => this.catat.error({ err: e.message }, "chat yang ditahan gagal dicatat"));
+    }
     for (const j of Object.values(this.jam)) clearTimeout(j);
     this.jagaPutus = false;
     this.sock = null;
@@ -348,7 +390,7 @@ export class Perangkat {
   }
   /** Buang tautan di mesin ini. Dipakai bila tautannya sudah tidak berlaku atau dibatalkan. */
   async lepas(status = "belum", galat = "") {
-    await this.berhenti();
+    await this.berhenti({ buang: true });
     this.#hapusBerkas();
     this.sendiri = [];
     this.saatTaut(null);

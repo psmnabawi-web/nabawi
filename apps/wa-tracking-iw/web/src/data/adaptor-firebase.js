@@ -126,6 +126,8 @@ export async function adaptorFirebase() {
         isiLama = isi;
         const x = kePengguna(d);
         if (x.aktif === false) return void keluarkan("Akun Anda tidak aktif. Hubungi admin.");
+        // Akun toko tidak pernah diminta mengganti kata sandi. HP yang masuk sebelum kata sandinya diganti admin harus masuk lagi.
+        if (x.sandiAt && Date.parse(u.metadata.lastSignInTime) + 1000 < x.sandiAt) return void keluarkan("Kata sandi akun ini sudah diganti admin. Masuk lagi dengan yang baru.");
         const lama = profil;
         profil = x;
         if (x.gantiPassword) {
@@ -425,6 +427,13 @@ export async function adaptorFirebase() {
         toko = x;
         kirim();
       });
+      if (profil.peran === "penaut") {
+        // Akun toko hanya boleh membaca daftar toko.
+        setelan = {};
+        manual = { isi: {}, customer: {} };
+        otomatis = {};
+        return a;
+      }
       const b = pantauDok(dok("wtSetelan", "app"), (x) => {
         const { diubahAt, diubahOleh, ...isi } = x || {};
         void diubahAt;
@@ -544,7 +553,8 @@ export async function adaptorFirebase() {
     async perintah(jenis, { toko = "", nomor = "" } = {}) {
       const hasil = await suruh(jenis, { toko, ...(nomor ? { nomor } : {}) }, jenis === "hitung-ulang" ? 9 * 60e3 : 30e3);
       const catat = {
-        "taut-qr": ["Tautkan WhatsApp", "Lewat QR"], "taut-kode": ["Tautkan WhatsApp", "Lewat kode"], sambung: ["Sambung ulang WhatsApp", "Diminta dari aplikasi"], putus: ["Putuskan WhatsApp", "Perangkat dilepas"], "hitung-ulang": ["Hitung ulang", `${hasil.n || 0} sesi`],
+        "taut-qr": ["Tautkan WhatsApp", "Lewat QR"], "taut-kode": ["Tautkan WhatsApp", "Lewat kode"], sambung: ["Sambung ulang WhatsApp", "Diminta dari aplikasi"], putus: ["Putuskan WhatsApp", "Perangkat dilepas"],
+        "taut-benar": ["Pastikan nomor toko", "Nomornya benar"], "taut-salah": ["Lepas tautan WhatsApp", "Salah pilih toko"], "hitung-ulang": ["Hitung ulang", `${hasil.n || 0} sesi`],
       }[jenis];
       const pengirim = toko === KODE_PENGIRIM;
       if (catat) setDoc(dok("wtAudit"), catatan(catat[0], pengirim ? "" : toko, pengirim ? `Nomor pengirim laporan. ${catat[1]}` : catat[1])).catch(() => {});
@@ -562,7 +572,7 @@ export async function adaptorFirebase() {
       try {
         u = (await createUserWithEmailAndPassword(auth2, surel(username), sandi)).user;
         await tulis(
-          (b) => b.set(dok("wtPengguna", u.uid), { nama, username, peran, toko, area: area || "", aktif: true, gantiPassword: true, masukTerakhir: 0, dibuatAt: serverTimestamp(), dibuatOleh: profil.nama }),
+          (b) => b.set(dok("wtPengguna", u.uid), { nama, username, peran, toko, area: area || "", aktif: true, gantiPassword: peran !== "penaut", masukTerakhir: 0, dibuatAt: serverTimestamp(), dibuatOleh: profil.nama }),
           "Tambah pengguna", "", `${nama} (${username})`,
         );
       } catch (e) {

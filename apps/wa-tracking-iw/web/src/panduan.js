@@ -33,7 +33,8 @@ const PANDUAN = {
     "Unduh Excel berisi rumus yang merujuk ke Data Sesi, jadi setiap angka bisa ditelusuri.",
   ]],
   whatsapp: ["WhatsApp Toko", "Menautkan nomor WhatsApp setiap toko, cukup sekali.", [
-    "Tekan Tautkan di toko yang belum tersambung, lalu pilih Scan QR atau Pakai kode.",
+    "Cara paling cepat: admin menekan Buat akun toko, lalu mengirim pesannya ke grup toko. Satu akun dipakai semua toko, dan hanya bisa menautkan WhatsApp.",
+    "Menautkan dari halaman ini: tekan Tautkan di toko yang belum tersambung, lalu pilih Scan QR atau Pakai kode.",
     "Di HP toko: buka WhatsApp, Perangkat tertaut, Tautkan perangkat, lalu pindai QR atau ketik kodenya.",
     "Simpan kontak kru, SCM, gudang, dan supplier di HP toko dengan nama yang jelas, misalnya SCM Andi. Aplikasi memakainya untuk memisahkan internal dari customer.",
     "Jangan keluarkan perangkat WA Tracking dari daftar Perangkat tertaut di HP toko.",
@@ -54,6 +55,7 @@ const PANDUAN = {
   ]],
   pengguna: ["Pengguna", "Akun login dan hak akses setiap orang.", [
     "Kepala Toko dan Tim Toko hanya melihat tokonya sendiri. Manajemen bisa semua toko atau satu area, cocok untuk SPV Area.",
+    "Akun Toko dipakai bersama oleh semua toko untuk menautkan WhatsApp saja. Chat, leads, dan angka tertutup untuk akun ini.",
     "Banyak orang sekaligus: unduh Format Excel, isi, lalu tekan Impor Excel. Aplikasi memeriksa setiap baris sebelum menambahkan.",
     "Kata sandi awal wajib diganti saat pertama masuk. Bila lupa, tekan Reset sandi.",
     "Orang yang keluar kerja: matikan akunnya atau hapus hari itu juga.",

@@ -8,17 +8,20 @@ import { Tolak, ms } from "./galat.mjs";
 const BASI = 2 * 60e3; // perintah yang tertahan lebih lama dari ini tidak dijalankan, orangnya sudah melihat pesan gagal
 const HARI = 24 * 3600e3;
 const PERANGKAT = new Set(["taut-qr", "taut-kode", "batal-taut", "sambung", "putus"]);
+// Akun toko dipakai bersama di HP semua toko, jadi tidak bisa memutus. taut-benar dan taut-salah hanya untuk sambungan yang baru dibuatnya.
+const AKUN_TOKO = new Set(["taut-qr", "taut-kode", "batal-taut", "sambung", "taut-benar", "taut-salah"]);
 const ADMIN = new Set(["hitung-ulang", "grup", "tes-laporan", "hapus-pengguna", "sandi"]);
 
 /** Alasan perintah ini ditolak, atau "" bila boleh. */
 export function periksa(p, orang, { toko, kini }) {
   if (kini - ms(p.at) > BASI) return "Perintah ini sudah terlalu lama menunggu. Ulangi dari aplikasi.";
   if (!orang || orang.aktif !== true || orang.gantiPassword !== false) return "Akun ini tidak aktif.";
-  if (PERANGKAT.has(p.jenis)) {
+  if (PERANGKAT.has(p.jenis) || AKUN_TOKO.has(p.jenis)) {
     if (p.toko === KODE_PENGIRIM) {
-      if (orang.peran !== "admin") return "Nomor pengirim laporan hanya bisa diatur admin.";
+      if (orang.peran !== "admin" || !PERANGKAT.has(p.jenis)) return "Nomor pengirim laporan hanya bisa diatur admin.";
     } else {
-      if (!["admin", "leader"].includes(orang.peran) || !(orang.toko === "ALL" || (orang.toko || []).includes(p.toko))) return "Akun ini tidak boleh mengatur WhatsApp toko ini.";
+      const boleh = orang.peran === "penaut" ? AKUN_TOKO.has(p.jenis) : PERANGKAT.has(p.jenis) && ["admin", "leader"].includes(orang.peran) && (orang.toko === "ALL" || (orang.toko || []).includes(p.toko));
+      if (!boleh) return "Akun ini tidak boleh mengatur WhatsApp toko ini.";
       const t = toko(p.toko);
       if (!t) return "Tokonya tidak ditemukan.";
       if (t.aktif === false && !["putus", "batal-taut"].includes(p.jenis)) return "Toko ini sedang tidak aktif. Aktifkan dulu di menu Toko.";

@@ -470,3 +470,12 @@ test("nomor pengirim laporan dianggap internal di semua toko", () => {
   assert.equal(E.kenaliSesi(s, { pengirim: ["628000000009"] }, S).jenis, "internal");
   assert.equal(E.kenaliSesi(s, { pengirim: [] }, S).jenis, "customer");
 });
+
+test("nama WhatsApp yang menyebut toko lain diingatkan, selain itu tidak", () => {
+  const cari = (nama, kode) => E.tokoLainDiNama(nama, TOKO_AWAL.find((t) => t.kode === kode), TOKO_AWAL)?.kode || "";
+  for (const [nama, kode, lain] of [
+    ["Inti Warna Harapan Raya", "ARIFIN", "HR"], ["INTIWARNA PLAJU", "KTP", "PLAJU"], ["Toko Cat Tunas-Jaya", "AF", "TJ"], ["Alfatih", "BW", "AF"],
+    // Nama yang menyebut tokonya sendiri, atau tidak menyebut toko mana pun, tidak diingatkan.
+    ["IW Arifin Ahmad", "ARIFIN", ""], ["Arifin dan Harapan Raya", "ARIFIN", ""], ["Inti Warna", "ARIFIN", ""], ["Toko Cat Jl. Raya", "HR", ""], ["Ahmad", "TJ", ""], ["", "TJ", ""], [undefined, "TJ", ""],
+  ]) assert.equal(cari(nama, kode), lain, `${nama} di ${kode}`);
+});

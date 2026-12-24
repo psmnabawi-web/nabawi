@@ -52,7 +52,10 @@ Skrip hanya memakai project Firebase bernama "WA Tracking Inti Warna". Yang suda
 
 ## Penghubung WhatsApp
 
-Satu program untuk semua toko. Setiap toko ditautkan satu kali dari menu **WhatsApp**, seperti WhatsApp Web: scan QR, atau ketik kode 8 huruf.
+Satu program untuk semua toko. Setiap toko ditautkan satu kali, seperti WhatsApp Web: scan QR, atau ketik kode 8 huruf. Ada dua cara:
+
+- **Toko menautkan sendiri.** Admin menekan **Buat akun toko** di menu WhatsApp Toko, lalu meneruskan pesannya ke grup toko. Lihat Akun toko di bawah.
+- **Admin atau kepala toko** menekan Tautkan di menu WhatsApp Toko.
 
 - **Hanya membaca.** Tidak pernah mengirim pesan dari nomor toko, tidak menandai dibaca, dan tidak tampil online, jadi notifikasi di HP toko tetap muncul.
 - Isi chat grup tidak dibaca. Dari grup hanya diambil nama dan anggotanya, untuk mengenali nomor internal.
@@ -61,6 +64,16 @@ Satu program untuk semua toko. Setiap toko ditautkan satu kali dari menu **Whats
 - HP toko perlu online paling lama setiap 14 hari, kalau tidak WhatsApp memutus tautannya.
 - Reset sandi, hapus pengguna, hitung ulang, dan laporan ke grup dijalankan oleh penghubung. Tanpa penghubung, tombolnya memberi tahu bahwa penghubung belum menyala.
 - WhatsApp tidak menyediakan jalur resmi untuk cara ini. Tautan bisa diputus sewaktu-waktu, dan nomor yang dipakai mengirim pesan massal tetap berisiko diblokir WhatsApp.
+
+### Akun toko
+
+Satu akun untuk semua toko, bisa dipakai di banyak HP sekaligus. Gunanya hanya menautkan WhatsApp, sesudah itu toko tidak perlu membuka aplikasi lagi.
+
+- Yang terbuka hanya nama toko dan status tautannya. Chat, leads, angka, nomor internal, dan pengaturan tertutup di database.
+- Toko yang sudah tersambung, atau sedang terputus sebentar, tidak bisa ditimpa atau diputus dari akun ini.
+- Setiap toko punya tautan sendiri, misalnya `#tautkan/ARIFIN`, jadi tidak perlu memilih dari daftar.
+- Sesudah tersambung, halamannya menampilkan nomornya dan bertanya "Benar ini nomor WhatsApp IW Arifin Ahmad?". Chatnya baru disimpan setelah dijawab benar, atau setelah 10 menit tanpa jawaban. Kalau dijawab salah toko, tautannya dilepas dan tidak ada chat yang tersimpan.
+- Kata sandinya dipakai bersama, jadi tidak diminta diganti saat pertama masuk. **Ganti kata sandi** mengeluarkan semua HP yang memakainya. WhatsApp yang sudah tersambung tetap tersambung.
 
 ### Laporan ke grup WhatsApp
 
@@ -106,6 +119,7 @@ Hanya satu penghubung yang boleh menyala. Yang kedua menolak jalan selama yang p
 | Manajemen, SPV Area | Semua atau pilihan | Melihat, menandai hasil, mereview, menandai customer atau internal |
 | Kepala Toko | Satu | Menandai hasil, mereview, menandai customer atau internal, menautkan WhatsApp |
 | Tim Toko | Satu | Menandai hasil. Tidak bisa menandai internal, supaya chat yang terlambat dibalas tidak bisa dikeluarkan dari hitungan |
+| Akun Toko | Semua, dipakai bersama | Hanya menautkan WhatsApp toko. Tidak bisa membuka chat, leads, atau angka |
 
 Hak akses dijaga di database (`firebase/firestore.rules`), bukan hanya di tampilan.
 

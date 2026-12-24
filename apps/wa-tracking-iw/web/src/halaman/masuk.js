@@ -1,7 +1,7 @@
 // Layar sebelum masuk: login, ganti kata sandi awal, dan pembuatan admin pertama (sekali saja).
 import { $, esc, sibuk } from "../ui.js";
 import { isianSandi, pasangLihat, periksaSandi } from "./akun.js";
-import { APP, POLA, TOKO_AWAL } from "../../../shared/defaults.mjs";
+import { APP, POLA, TOKO_AWAL, USERNAME_TOKO } from "../../../shared/defaults.mjs";
 
 function layar(el, isi) {
   el.innerHTML = `<div class="masuk"><div class="masuk-gambar" aria-hidden="true">${TOKO_AWAL.map((t) => `<i style="background:${t.warna}"></i>`).join("")}</div>
@@ -10,14 +10,15 @@ function layar(el, isi) {
 }
 const merek = (judul, ket) => `<span class="plat"><img src="./brand/logo-inti-warna.png" alt="Inti Warna"></span><div><h1>${esc(judul)}</h1><p class="redup-teks" style="margin-top:6px">${esc(ket)}</p></div>`;
 
-export function layarMasuk(el, { masuk, pesan = "" }) {
-  layar(el, `<form novalidate>${merek(APP.nama, "Masuk untuk melihat chat WhatsApp toko Anda")}
-    <label class="isian"><span>Username</span><input class="inp" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" required autofocus></label>
+/** menautkan = dibuka dari tautan yang dibagikan ke grup toko, jadi username akun toko sudah terisi dan tinggal kata sandinya. */
+export function layarMasuk(el, { masuk, pesan = "", menautkan = false }) {
+  layar(el, `<form novalidate>${merek(menautkan ? "Tautkan WhatsApp toko" : APP.nama, menautkan ? "Masuk dengan akun toko yang dibagikan di grup" : "Masuk untuk melihat chat WhatsApp toko Anda")}
+    <label class="isian"><span>Username</span><input class="inp" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" value="${menautkan ? USERNAME_TOKO : ""}" required></label>
     ${isianSandi("sandi", "Kata sandi", "current-password")}
     <div class="salah" role="alert">${esc(pesan)}</div><button class="btn btn-utama btn-penuh">Masuk</button>
-    <p class="kecil redup-teks">Belum punya akun? Minta admin menambahkannya di menu Pengguna. Lupa kata sandi? Minta admin menekan Reset sandi.</p></form>`);
+    <p class="kecil redup-teks">${menautkan ? "Kata sandinya ada di pesan yang sama dengan tautan ini. Tidak ketemu? Minta admin." : "Belum punya akun? Minta admin menambahkannya di menu Pengguna. Lupa kata sandi? Minta admin menekan Reset sandi."}</p></form>`);
   const f = $("form", el);
-  f.username.focus();
+  (menautkan ? f.sandi : f.username).focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const salah = $(".salah", f);

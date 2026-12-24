@@ -16,6 +16,23 @@ test("perintah perangkat: admin semua toko, kepala toko hanya tokonya", () => {
     for (const peran of ["staff", "manager"]) assert.match(cek({ jenis, toko: "ARIFIN" }, orang({ peran })), /tidak boleh/, `${jenis} ${peran}`);
   }
 });
+test("akun toko: menautkan semua toko, tidak bisa memutus dan tidak bisa menyentuh nomor pengirim", () => {
+  const bersama = orang({ peran: "penaut", toko: [] });
+  for (const jenis of ["taut-qr", "batal-taut", "sambung", "taut-benar", "taut-salah"]) {
+    for (const t of ["ARIFIN", "TJ"]) assert.equal(cek({ jenis, toko: t }, bersama), "", `${jenis} ${t}`);
+    assert.match(cek({ jenis, toko: "_pengirim" }, bersama), /hanya bisa diatur admin/, jenis);
+  }
+  assert.equal(cek({ jenis: "taut-kode", toko: "TJ", nomor: "6281234567890" }, bersama), "");
+  assert.match(cek({ jenis: "taut-kode", toko: "TJ", nomor: "0812" }, bersama), /Nomor/);
+  assert.match(cek({ jenis: "putus", toko: "TJ" }, bersama), /tidak boleh/);
+  assert.match(cek({ jenis: "taut-qr", toko: "TUTUP" }, bersama), /tidak aktif/);
+  assert.match(cek({ jenis: "taut-qr", toko: "XX" }, bersama), /tidak ditemukan/);
+  for (const p of [{ jenis: "hitung-ulang" }, { jenis: "grup" }, { jenis: "sandi", sasaran: "uid-orang-lain", sandi: "Sementara123" }, { jenis: "hapus-pengguna", sasaran: "uid-orang-lain" }]) assert.match(cek(p, bersama), /hanya untuk admin/, p.jenis);
+  for (const jenis of ["taut-benar", "taut-salah"]) {
+    for (const o of [admin, orang(), orang({ peran: "staff" })]) assert.match(cek({ jenis, toko: "ARIFIN" }, o), /tidak boleh/, `${jenis} ${o.peran}`);
+    assert.match(cek({ jenis, toko: "_pengirim" }, admin), /hanya bisa diatur admin/, jenis);
+  }
+});
 test("akun mati, akun dengan kata sandi awal, dan akun yang sudah dihapus ditolak", () => {
   for (const o of [undefined, orang({ aktif: false }), orang({ gantiPassword: true })]) assert.match(cek({ jenis: "sambung", toko: "ARIFIN" }, o), /tidak aktif/);
 });

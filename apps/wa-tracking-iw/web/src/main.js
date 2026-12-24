@@ -1,7 +1,7 @@
 // WA Tracking Inti Warna: kerangka aplikasi, navigasi, pilih toko, dan langganan data.
 import "./styles.css";
 import { $, $$, dialog, esc, ikon, inisial, kelasToko, kosong, toast } from "./ui.js";
-import { awalLive, bacaLokal, boleh, daftarArea, dengar, gantiKonteks, gelap, judulKonteks, kabari, kenali, pasangWarna, rapikanKonteks, sekarang, sesiKonteks, st, tokoKonteks, tokoKu } from "./state.js";
+import { akunToko, awalLive, bacaLokal, boleh, daftarArea, dengar, gantiKonteks, gelap, judulKonteks, kabari, kenali, pasangWarna, rapikanKonteks, sekarang, sesiKonteks, st, tokoKonteks, tokoKu } from "./state.js";
 import { menungguBalasan } from "../../shared/engine.mjs";
 import { APP, PERAN, SETELAN_AWAL } from "../../shared/defaults.mjs";
 import { lupakan } from "./muat.js";
@@ -11,6 +11,7 @@ import { bukaLeads, leads } from "./halaman/leads.js";
 import { review } from "./halaman/review.js";
 import { dashboard } from "./halaman/dashboard.js";
 import { penghubungHidup, whatsapp } from "./halaman/whatsapp.js";
+import { tautkanToko } from "./halaman/tautkan.js";
 import { nomor } from "./halaman/nomor.js";
 import { toko } from "./halaman/toko.js";
 import { pengguna } from "./halaman/pengguna.js";
@@ -33,7 +34,8 @@ const MENU = [
   { kunci: "audit", nama: "Catatan Aktivitas", ikon: "riwayat", isi: audit, hak: "audit", kelola: true },
   { kunci: "akun", nama: "Akun Saya", ikon: "akun", isi: akun, sembunyi: true },
 ];
-const menuKu = () => MENU.filter((m) => !m.hak || boleh(m.hak));
+const MENU_TOKO = [{ kunci: "tautkan", nama: "Tautkan WhatsApp", isi: tautkanToko }];
+const menuKu = () => (akunToko() ? MENU_TOKO : MENU.filter((m) => !m.hak || boleh(m.hak)));
 
 let aktif = null; // halaman yang sedang terbuka: { kunci, alat }
 let dasarSiap = false;
@@ -47,20 +49,41 @@ const jumlahPutus = () => tokoKonteks().filter((t) => putus(t.kode)).length;
 
 /* ---------- kerangka ---------- */
 const tautMenu = (m) => `<a href="#${m.kunci}" data-menu="${m.kunci}">${ikon(m.ikon, 20)}<span>${esc(m.nama)}</span><span class="lencana" data-lencana="${m.kunci}" hidden></span></a>`;
+const barisContoh = () =>
+  st.data.mode === "contoh"
+    ? `<div class="contoh"><span><b>Data contoh.</b> Semua isinya karangan.</span><label><span class="hanya-lebar">Lihat sebagai</span><select id="k-peran" aria-label="Lihat sebagai">${st.data.peranContoh().map((u) => `<option value="${esc(u.uid)}" ${u.uid === st.user.uid ? "selected" : ""}>${esc(u.nama)} (${esc(PERAN[u.peran])})</option>`).join("")}</select></label><button type="button" id="k-ulang">Ulang dari awal</button></div>`
+    : "";
+const barisLuring = () => `<div class="luring" id="k-luring" role="status" ${st.online ? "hidden" : ""}>${ikon("offline", 18)}<span>Tidak ada internet. Yang tampil adalah data terakhir.</span></div>`;
+function pasangContoh() {
+  if (st.data.mode !== "contoh") return;
+  $("#k-peran").onchange = (e) => st.data.gantiPeranContoh(e.target.value, masuk);
+  $("#k-ulang").onclick = () => { lupakan(); st.data.ulangContoh(masuk); };
+}
+/** Kerangka untuk akun toko: tanpa menu, karena yang dikerjakan hanya satu. */
+function bangunToko() {
+  app.innerHTML = `<div class="pita" aria-hidden="true"></div>
+    <div class="utama halaman-toko">${barisContoh()}${barisLuring()}
+      <header class="atas-toko"><span class="plat"><img src="./brand/logo-iw.png" alt="Inti Warna" width="640" height="240"></span>${st.data.mode === "contoh" ? "" : `<button class="btn btn-garis btn-kecil" id="k-keluar">${ikon("keluar", 16)}Keluar</button>`}</header>
+      <main class="isi" id="isi"></main></div>`;
+  const k = $("#k-keluar");
+  if (k) k.onclick = () => st.data.keluar();
+  pasangContoh();
+  gambarKerangka();
+}
 function bangun() {
+  if (akunToko()) return bangunToko();
   const punya = menuKu().filter((m) => !m.sembunyi);
   const kelola = punya.filter((m) => m.kelola);
   const bawah = ["beranda", "leads", "review", boleh("dashboard") ? "dashboard" : "whatsapp"].map((k) => MENU.find((m) => m.kunci === k));
-  const contoh = st.data.mode === "contoh";
   app.innerHTML = `<div class="pita" aria-hidden="true"></div>
     <div class="rangka">
-      <aside class="sisi"><div class="merek"><span><img src="./brand/lambang.png" alt=""></span><div><b>${esc(APP.nama)}</b><small>${esc(APP.klien)}</small></div></div>
+      <aside class="sisi"><div class="merek"><span class="plat"><img src="./brand/logo-iw.png" alt="${esc(APP.klien)}" width="640" height="240"></span><b>${esc(APP.nama)}</b></div>
         <nav class="nav" aria-label="Menu utama">${punya.filter((m) => !m.kelola).map(tautMenu).join("")}${kelola.length ? `<span class="judul-nav">Kelola</span>${kelola.map(tautMenu).join("")}` : ""}</nav>
         <a class="sisi-bawah" href="#whatsapp" id="k-hub"></a></aside>
       <div class="utama">
-        ${contoh ? `<div class="contoh"><span><b>Data contoh.</b> Semua isinya karangan.</span><label><span class="hanya-lebar">Lihat sebagai</span><select id="k-peran" aria-label="Lihat sebagai">${st.data.peranContoh().map((u) => `<option value="${esc(u.uid)}" ${u.uid === st.user.uid ? "selected" : ""}>${esc(u.nama)} (${esc(PERAN[u.peran])})</option>`).join("")}</select></label><button type="button" id="k-ulang">Ulang dari awal</button></div>` : ""}
-        <div class="luring" id="k-luring" role="status" ${st.online ? "hidden" : ""}>${ikon("offline", 18)}<span>Tidak ada internet. Yang tampil adalah data terakhir.</span></div>
-        <header class="atas"><button class="pilih-toko" id="k-toko"></button><div class="atas-kanan">
+        ${barisContoh()}
+        ${barisLuring()}
+        <header class="atas"><a class="merek-hp" href="#beranda" aria-label="${esc(APP.klien)}, ke Beranda"><img src="./brand/lambang.png" alt="" width="128" height="128"></a><button class="pilih-toko" id="k-toko"></button><div class="atas-kanan">
           ${diPratinjau() ? "" : `<button class="tbl-ikon hanya-lebar" id="k-tema"></button>`}
           <button class="tbl-ikon" id="k-lonceng">${ikon("lonceng", 22)}<span class="lencana" hidden></span></button>
           <a class="avatar" href="#akun" id="k-akun"></a></div></header>
@@ -73,20 +96,19 @@ function bangun() {
   $("#k-menu").onclick = menuHp;
   const tema = $("#k-tema");
   if (tema) tema.onclick = () => pasangTema(gelap() ? "light" : "dark");
-  if (contoh) {
-    $("#k-peran").onchange = (e) => st.data.gantiPeranContoh(e.target.value, masuk);
-    $("#k-ulang").onclick = () => { lupakan(); st.data.ulangContoh(masuk); };
-  }
+  pasangContoh();
   gambarKerangka();
 }
 function gambarKerangka() {
-  if (!$("#k-toko")) return;
+  if (!$("#k-luring")) return;
+  $("#k-luring").hidden = st.online;
   const daftar = tokoKu();
   const pilih = tokoKonteks();
   const sebagian = pilih.length < daftar.length;
   // Pita: satu warna untuk setiap toko. Toko yang sedang dibuka melebar.
   $(".pita").innerHTML = daftar.map((t) => `<i class="${kelasToko(t)}${sebagian && pilih.includes(t) ? " aktif" : ""}"></i>`).join("");
   const b = $("#k-toko");
+  if (!b) return; // kerangka akun toko tidak punya menu dan lencana
   b.innerHTML = `${ikon("toko", 20)}<span>${esc(judulKonteks())}</span>${daftar.length > 1 ? ikon("bawah", 18) : ""}`;
   b.disabled = daftar.length < 2;
   b.setAttribute("aria-label", daftar.length > 1 ? `Ganti toko, sekarang ${judulKonteks()}` : judulKonteks());
@@ -111,7 +133,6 @@ function gambarKerangka() {
   const hidup = penghubungHidup();
   const siap = pilih.length - mati;
   $("#k-hub").innerHTML = `<span class="hidup"><i class="sinyal ${hidup ? "" : "mati"}"></i>${hidup ? "Penghubung menyala" : "Penghubung tidak menyala"}</span><span>${siap} dari ${pilih.length} toko tersambung</span>`;
-  $("#k-luring").hidden = st.online;
   tandaiMenu();
 }
 function tandaiMenu() {
@@ -172,7 +193,9 @@ async function rute() {
   if (!st.user || !dasarSiap) return;
   const g = ++giliran;
   const [kunci, bagian = ""] = (location.hash.slice(1) || "beranda").split("/"); // misalnya #pengaturan/laporan
-  const m = menuKu().find((x) => x.kunci === kunci) || MENU[0];
+  const menu = menuKu();
+  // Tautan untuk toko yang dibuka admin atau kepala toko mengarah ke menu WhatsApp Toko miliknya.
+  const m = menu.find((x) => x.kunci === (kunci === "tautkan" && !akunToko() ? "whatsapp" : kunci)) || menu[0];
   if (aktif && aktif.kunci !== m.kunci && aktif.alat?.bolehPergi) {
     const izin = await aktif.alat.bolehPergi();
     if (g !== giliran) return;
@@ -216,15 +239,16 @@ function langganan() {
   kodeLama = kode.join();
   st.dariLive = awalLive();
   st.sesi = [];
-  st.sesiSiap = !kode.length;
+  st.sesiSiap = !kode.length || akunToko();
   st.perangkat = {};
   if (!kode.length) return;
-  lepasData.push(
-    st.data.tontonSesi({ toko: kode, dari: st.dariLive, sampai: "9999-12-31" }, (sesi) => {
+  if (!akunToko())
+    lepasData.push(st.data.tontonSesi({ toko: kode, dari: st.dariLive, sampai: "9999-12-31" }, (sesi) => {
       st.sesi = kenali(sesi);
       st.sesiSiap = true;
       kabari("sesi");
-    }),
+    }));
+  lepasData.push(
     st.data.tontonPerangkat(kode, ({ perangkat, penghubung }) => {
       if (perangkat) st.perangkat = perangkat;
       if (penghubung !== undefined) st.penghubung = penghubung;
@@ -273,7 +297,7 @@ function masuk(user) {
         if (!boleh("atur")) return;
       }
       rute();
-      sapaanPertama();
+      if (!akunToko()) sapaanPertama();
       return;
     }
     if (kode !== kodeLama) langganan();
@@ -286,7 +310,7 @@ function keluar(pesan = "") {
   const m = location.hash.match(/^#mulai-([A-Za-z0-9_-]{16,80})$/);
   if (m) return layarAdminPertama(app, { buat: (d) => st.data.buatAdminPertama({ ...d, kode: m[1] }) });
   document.title = `${APP.nama} ${APP.klien}`;
-  layarMasuk(app, { masuk: (u, s) => st.data.masuk(u, s), pesan });
+  layarMasuk(app, { masuk: (u, s) => st.data.masuk(u, s), pesan, menautkan: /^#tautkan/.test(location.hash) });
 }
 function sandiAwal(user) {
   berhenti();
@@ -309,7 +333,7 @@ dengar((apa) => {
   aktif?.alat?.perbarui?.(apa);
 });
 // Tautan admin pertama bisa ditempel di tab yang sudah menampilkan halaman login, jadi yang berubah hanya ujung alamatnya.
-addEventListener("hashchange", () => (!st.user && /^#mulai-/.test(location.hash) ? keluar() : rute()));
+addEventListener("hashchange", () => (!st.user && /^#(mulai-|tautkan)/.test(location.hash) ? keluar() : rute()));
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-panduan]")) bukaPanduan(aktif?.kunci || "beranda");
   if (e.target.closest("[data-muat-ulang]")) location.reload();

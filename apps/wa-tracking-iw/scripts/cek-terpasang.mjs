@@ -23,7 +23,7 @@ const js = utama.isi.match(/\.\/(assets\/index-[\w-]+\.js)/)?.[1];
 const skrip = await ambil(`/${js}`);
 cek("Program aplikasi terbuka", skrip.status === 200 && skrip.isi.length > 100e3, `HTTP ${skrip.status}`);
 cek("Program disimpan di browser supaya cepat", /max-age=31536000/.test(skrip.h.get("cache-control") || ""), skrip.h.get("cache-control"));
-for (const p of ["/brand/logo-inti-warna.png", "/brand/icon-192.png", "/manifest.webmanifest"]) cek(`File ${p}`, (await ambil(p)).status === 200);
+for (const p of ["/favicon.ico", "/brand/logo-inti-warna.png", "/brand/logo-iw.png", "/brand/bagikan.png", "/brand/icon-192.png", "/manifest.webmanifest"]) cek(`File ${p}`, (await ambil(p)).status === 200);
 const contoh = await ambil("/contoh/");
 cek("Versi data contoh terbuka", contoh.status === 200 && contoh.isi.includes("WA Tracking Inti Warna"), `HTTP ${contoh.status}`);
 

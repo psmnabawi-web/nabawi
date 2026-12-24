@@ -1,16 +1,18 @@
 // Pengguna: akun login setiap orang, perannya, dan toko yang boleh dilihat.
 import { $, $$, dialog, esc, ikon, inisial, kapanKalimat, kepala, kosong, pil, pilihFile, salin, sibuk, tanya, titik, toast } from "../ui.js";
 import { cariToko, daftarArea, namaToko, sekarang, st } from "../state.js";
+import { buatAkunToko, gantiSandiToko } from "../akun-toko.js";
 import { KET_PERAN, PERAN, POLA } from "../../../shared/defaults.mjs";
 
-const URUT = ["admin", "manager", "leader", "staff"];
+const URUT = ["admin", "manager", "leader", "staff"]; // akun toko dibuat lewat tombolnya sendiri, karena dipakai bersama dan tidak terikat ke satu toko
+const urutan = (peran) => [...URUT, "penaut"].indexOf(peran);
 const satuToko = (peran) => peran === "leader" || peran === "staff";
 export function sandiAcak() {
   const huruf = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const a = crypto.getRandomValues(new Uint32Array(10));
   return [...a].map((n) => huruf[n % huruf.length]).join("");
 }
-export const cakupan = (u) => (u.toko === "ALL" ? "Semua toko" : u.area ? `${u.area} (${(u.toko || []).length} toko)` : (u.toko || []).map(namaToko).join(", ") || "Belum ada toko");
+export const cakupan = (u) => (u.peran === "penaut" ? "Semua toko, hanya menautkan" : u.toko === "ALL" ? "Semua toko" : u.area ? `${u.area} (${(u.toko || []).length} toko)` : (u.toko || []).map(namaToko).join(", ") || "Belum ada toko");
 /** Periksa satu pengguna. Dipakai formulir dan impor Excel, jadi aturannya sama. */
 export function periksaPengguna(d, { baru = true, pakai = new Set() } = {}) {
   if (!d.nama) return "Nama wajib diisi.";
@@ -18,6 +20,7 @@ export function periksaPengguna(d, { baru = true, pakai = new Set() } = {}) {
   if (baru && !POLA.username.test(d.username)) return "Username 3 sampai 30 huruf kecil, angka, titik, atau garis bawah.";
   if (baru && pakai.has(d.username)) return `Username ${d.username} sudah dipakai.`;
   if (baru && String(d.sandi || "").length < 8) return "Kata sandi awal minimal 8 karakter.";
+  if (d.peran === "penaut") return baru ? "Akun toko dibuat lewat tombol Buat akun toko." : "";
   if (d.toko !== "ALL" && !(d.toko || []).length) return "Pilih minimal satu toko.";
   if (satuToko(d.peran) && (d.toko === "ALL" || d.toko.length !== 1)) return `${PERAN[d.peran]} hanya untuk satu toko.`;
   return "";
@@ -26,6 +29,7 @@ export function periksaPengguna(d, { baru = true, pakai = new Set() } = {}) {
 function sunting(u) {
   const baru = !u;
   const sendiri = u && u.uid === st.user.uid;
+  const bersama = u?.peran === "penaut";
   const t = u || { nama: "", username: "", peran: "staff", toko: [], area: "", aktif: true };
   const semua = st.toko.filter((x) => x.aktif !== false);
   const d = dialog({
@@ -35,7 +39,7 @@ function sunting(u) {
         <label class="isian"><span>Nama</span><input class="inp" name="nama" maxlength="40" value="${esc(t.nama)}" autocomplete="off" ${baru ? "autofocus" : ""}></label>
         <label class="isian"><span>Username</span><input class="inp" name="username" maxlength="30" value="${esc(t.username)}" autocomplete="off" autocapitalize="none" spellcheck="false" ${baru ? "" : "disabled"}><small>${baru ? "Huruf kecil, dipakai untuk masuk" : "Username tidak bisa diganti"}</small></label>
         ${baru ? `<label class="isian"><span>Kata sandi awal</span><input class="inp" name="sandi" autocomplete="new-password" value="${sandiAcak()}"><small>Berikan ke orangnya. Saat pertama masuk ia wajib menggantinya</small></label>` : ""}</div>
-      <div class="isian"><span>Peran</span><div class="pilihan tegak" role="radiogroup" aria-label="Peran">${URUT.map((k) => `<label><input type="radio" name="peran" value="${k}" ${t.peran === k ? "checked" : ""} ${sendiri && k !== t.peran ? "disabled" : ""}><span><b>${PERAN[k]}</b><small>${esc(KET_PERAN[k])}</small></span></label>`).join("")}</div></div>
+      <div class="isian"><span>Peran</span><div class="pilihan tegak" role="radiogroup" aria-label="Peran">${(bersama ? ["penaut"] : URUT).map((k) => `<label><input type="radio" name="peran" value="${k}" ${t.peran === k ? "checked" : ""} ${sendiri && k !== t.peran ? "disabled" : ""}><span><b>${PERAN[k]}</b><small>${esc(KET_PERAN[k])}</small></span></label>`).join("")}</div></div>
       <div class="isian" id="p-toko"></div>
       ${baru ? "" : `<label class="centang"><input type="checkbox" name="aktif" ${t.aktif !== false ? "checked" : ""} ${sendiri ? "disabled" : ""}><span><b>Akun aktif</b><br><span class="kecil redup-teks">Akun yang tidak aktif langsung tidak bisa membuka data</span></span></label>`}
       <div class="salah" role="alert"></div>
@@ -47,7 +51,7 @@ function sunting(u) {
   function gambarToko() {
     const peran = f.peran.value;
     const el = $("#p-toko", f);
-    if (peran === "admin") { el.hidden = true; return; }
+    if (peran === "admin" || peran === "penaut") { el.hidden = true; return; }
     el.hidden = false;
     const satu = satuToko(peran);
     if (satu && pilih.size > 1) pilih = new Set([[...pilih][0]]);
@@ -68,7 +72,7 @@ function sunting(u) {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const peran = f.peran.value;
-    const toko = peran === "admin" || (seluruh && !satuToko(peran)) ? "ALL" : [...pilih];
+    const toko = peran === "penaut" ? [] : peran === "admin" || (seluruh && !satuToko(peran)) ? "ALL" : [...pilih];
     const area = Array.isArray(toko) && toko.length > 1 ? daftarArea(semua).find((a) => { const x = semua.filter((y) => y.area === a).map((y) => y.kode); return x.length === toko.length && x.every((k) => toko.includes(k)); }) || "" : "";
     const x = { nama: f.nama.value.trim(), username: baru ? f.username.value.trim().toLowerCase() : t.username, peran, toko, area, aktif: baru || sendiri ? true : f.aktif.checked };
     if (baru) x.sandi = f.sandi.value.trim();
@@ -155,7 +159,8 @@ export const pengguna = {
     let cari = "";
     function gambar() {
       const now = sekarang();
-      const isi = daftar.filter((u) => `${u.nama} ${u.username} ${PERAN[u.peran]} ${cakupan(u)}`.toLowerCase().includes(cari)).sort((a, b) => URUT.indexOf(a.peran) - URUT.indexOf(b.peran) || a.nama.localeCompare(b.nama));
+      $("[data-akun-toko]", el).hidden = !siap || daftar.some((u) => u.peran === "penaut");
+      const isi = daftar.filter((u) => `${u.nama} ${u.username} ${PERAN[u.peran]} ${cakupan(u)}`.toLowerCase().includes(cari)).sort((a, b) => urutan(a.peran) - urutan(b.peran) || a.nama.localeCompare(b.nama));
       $("#p-isi", el).innerHTML = !siap
         ? kosong("Memuat pengguna...")
         : isi.length
@@ -167,7 +172,7 @@ export const pengguna = {
               .join("")}</tbody></table></div>`
           : kosong("Tidak ada pengguna yang cocok");
     }
-    el.innerHTML = `${kepala("Pengguna", "Setiap orang punya akun sendiri, jadi catatan aktivitas menunjuk ke orang yang tepat.", `<button class="btn btn-utama" data-tambah>${ikon("tambah", 18)}Tambah pengguna</button>`)}
+    el.innerHTML = `${kepala("Pengguna", "Setiap orang punya akun sendiri, jadi catatan aktivitas menunjuk ke orang yang tepat. Akun toko dipakai bersama, tetapi hanya bisa menautkan WhatsApp.", `<button class="btn btn-garis" data-akun-toko hidden>${ikon("tautan", 18)}Buat akun toko</button><button class="btn btn-utama" data-tambah>${ikon("tambah", 18)}Tambah pengguna</button>`)}
       <section class="kartu"><div class="saring"><label class="cari">${ikon("cari", 18)}<input class="inp" type="search" placeholder="Cari nama, peran, atau toko" aria-label="Cari pengguna" autocomplete="off"></label>
         <button class="btn btn-garis" data-format>${ikon("unduh", 18)}Format Excel</button><button class="btn btn-garis" data-impor>${ikon("unggah", 18)}Impor Excel</button><button class="btn btn-garis" data-ekspor>${ikon("unduh", 18)}Unduh daftar</button></div>
       <div id="p-isi" style="margin-top:12px"></div></section>`;
@@ -177,6 +182,7 @@ export const pengguna = {
       if (!b) return;
       const u = daftar.find((x) => x.uid === (b.dataset.ubah || b.dataset.reset || b.dataset.hapus));
       if ("tambah" in b.dataset) return sunting(null);
+      if ("akunToko" in b.dataset) return buatAkunToko();
       if (b.dataset.ubah) return sunting(u);
       if ("impor" in b.dataset) return impor(daftar);
       if ("format" in b.dataset || "ekspor" in b.dataset)
@@ -189,6 +195,7 @@ export const pengguna = {
             toast(`Gagal membuat Excel: ${x.message}`, "galat");
           }
         });
+      if (b.dataset.reset && u.peran === "penaut") return gantiSandiToko(u);
       if (b.dataset.reset) {
         const sandi = sandiAcak();
         if (!(await tanya(`${u.nama} keluar dari semua perangkat dan masuk lagi dengan kata sandi awal yang baru.`, { judul: "Reset kata sandi", ya: "Reset kata sandi" }))) return;

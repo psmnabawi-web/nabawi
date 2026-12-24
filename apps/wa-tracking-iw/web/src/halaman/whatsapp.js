@@ -1,7 +1,8 @@
 // WhatsApp Toko: menautkan nomor WhatsApp setiap toko, seperti WhatsApp Web, dan memantau sambungannya.
 import qrcode from "qrcode-generator";
-import { $, dialog, esc, ikon, kapanKalimat, kelasToko, kepala, kosong, lamanya, pil, sibuk, tanya, toast } from "../ui.js";
+import { $, dialog, esc, ikon, jamTitik, kapanKalimat, kelasToko, kepala, kosong, lamanya, pil, sibuk, tanya, toast } from "../ui.js";
 import { boleh, dengar, sekarang, st, tokoKonteks } from "../state.js";
+import { buatAkunToko, gantiSandiToko, petunjukToko } from "../akun-toko.js";
 import { nomorSah, rapikanNomor, tampilNomor } from "../../../shared/engine.mjs";
 import { STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
 
@@ -10,11 +11,11 @@ const status = (kode) => st.perangkat[kode]?.status || "belum";
 const BATAS_HIDUP = 6 * 60e3;
 export const penghubungHidup = () => !!st.penghubung?.at && sekarang() - st.penghubung.at < BATAS_HIDUP;
 
-const langkahQr = (hp) => [`Buka WhatsApp di ${hp}.`, "Pilih titik tiga (Android) atau Setelan (iPhone), lalu Perangkat tertaut.", "Ketuk Tautkan perangkat, lalu arahkan kamera ke QR ini."];
-const langkahKode = (hp) => [`Buka WhatsApp di ${hp}.`, "Pilih titik tiga (Android) atau Setelan (iPhone), lalu Perangkat tertaut.", "Ketuk Tautkan perangkat, pilih Tautkan dengan nomor telepon saja.", "Ketik kode di atas."];
-const langkah = (a) => `<ol class="langkah">${a.map((x) => `<li><span>${esc(x)}</span></li>`).join("")}</ol>`;
+export const langkahQr = (hp) => [`Buka WhatsApp di ${hp}.`, "Pilih titik tiga (Android) atau Setelan (iPhone), lalu Perangkat tertaut.", "Ketuk Tautkan perangkat, lalu arahkan kamera ke QR ini."];
+export const langkahKode = (hp) => [`Buka WhatsApp di ${hp}.`, "Pilih titik tiga (Android) atau Setelan (iPhone), lalu Perangkat tertaut.", "Ketuk Tautkan perangkat, pilih Tautkan dengan nomor telepon saja.", "Ketik kode di atas."];
+export const langkah = (a) => `<ol class="langkah">${a.map((x) => `<li><span>${esc(x)}</span></li>`).join("")}</ol>`;
 
-function gambarQr(teks) {
+export function gambarQr(teks) {
   const q = qrcode(0, "L");
   q.addData(teks);
   q.make();
@@ -108,7 +109,7 @@ export const whatsapp = {
   buka(el) {
     const bisa = boleh("tautkan");
     el.innerHTML = `${kepala("WhatsApp Toko", "Satu nomor untuk setiap toko, ditautkan sekali seperti WhatsApp Web. Aplikasi hanya membaca chat, tidak pernah mengirim pesan dari nomor toko.")}
-      <div id="w-hub"></div><div class="perangkat" id="w-daftar"></div>
+      <div id="w-hub"></div>${boleh("atur") ? `<section class="kartu" id="w-akun" hidden></section>` : ""}<div class="perangkat" id="w-daftar"></div>
       <section class="kartu"><details class="definisi"><summary>Yang perlu diketahui sebelum menautkan</summary><ul class="butir">
         <li>Isi chat disimpan ${st.setelan.retensiHari} hari lalu isinya dihapus otomatis. Angkanya tetap ada.</li>
         <li>HP toko perlu online paling lama setiap 14 hari. Lewat dari itu WhatsApp memutus semua perangkat tertaut.</li>
@@ -132,7 +133,8 @@ export const whatsapp = {
           const sepi = s === "tersambung" && p.terakhirPesan && now - p.terakhirPesan > 24 * 3600e3;
           const baris = [];
           if (p.nomor) baris.push(`<p><b>${esc(tampilNomor(p.nomor))}</b>${p.nama ? ` <span class="redup-teks">${esc(p.nama)}</span>` : ""}</p>`);
-          if (s === "tersambung") baris.push(`<p class="redup-teks">Tersambung ${p.sejak ? lamanya(now - p.sejak) : ""}. ${p.terakhirPesan ? `Chat terakhir ${kapanKalimat(p.terakhirPesan, now)}.` : "Belum ada chat masuk."}</p>`);
+          if (s === "tersambung" && p.pastikanSampai) baris.push(`<p class="redup-teks">Baru ditautkan dari HP toko. Chatnya mulai dicatat setelah toko memastikan nomornya, paling lambat ${jamTitik(p.pastikanSampai)}.</p>`);
+          else if (s === "tersambung") baris.push(`<p class="redup-teks">Tersambung ${p.sejak ? lamanya(now - p.sejak) : ""}. ${p.terakhirPesan ? `Chat terakhir ${kapanKalimat(p.terakhirPesan, now)}.` : "Belum ada chat masuk."}</p>`);
           else if (p.sejak && s !== "belum") baris.push(`<p class="redup-teks">Sejak ${kapanKalimat(p.sejak, now)}</p>`);
           if (sepi) baris.push(`<p class="teks-bahaya">Tidak ada chat lebih dari sehari. Periksa HP toko masih online.</p>`);
           if (p.galat && s !== "tersambung") baris.push(`<p class="teks-bahaya">${esc(p.galat)}</p>`);
@@ -152,7 +154,25 @@ export const whatsapp = {
         .join("");
       if (fokus) $(`[data-kunci="${CSS.escape(fokus)}"]`, el)?.focus({ preventScroll: true });
     }
+    /* Akun toko: toko menautkan WhatsApp-nya sendiri, tanpa akun satu per satu. */
+    let akun = null; // null = daftar penggunanya belum terbaca
+    function gambarAkun() {
+      const x = $("#w-akun", el);
+      if (!x || !akun) return;
+      x.hidden = false;
+      const u = akun[0];
+      x.innerHTML = u
+        ? `<header class="kartu-kepala boleh-turun"><div><h2>Toko menautkan sendiri</h2><p>Akun toko <b>${esc(u.username)}</b>, dipakai bersama oleh semua toko. ${u.aktif === false ? "Sedang dimatikan, nyalakan di menu Pengguna." : u.masukTerakhir ? `Terakhir dipakai ${kapanKalimat(u.masukTerakhir, sekarang())}.` : "Belum pernah dipakai."}</p></div>
+            <div class="deret"><button class="btn btn-garis btn-kecil" data-akun="petunjuk">${ikon("kirim", 16)}Petunjuk untuk toko</button><button class="btn btn-garis btn-kecil" data-akun="sandi">${ikon("kunci", 16)}Ganti kata sandi</button></div></header>`
+        : `<header class="kartu-kepala boleh-turun"><div><h2>Biar toko menautkan sendiri</h2><p>Buat satu akun untuk semua toko, lalu kirim pesannya ke grup toko. Akun ini hanya bisa menautkan WhatsApp, tidak bisa membuka chat, leads, dan angka.</p></div>
+            <button class="btn btn-utama" data-akun="buat">Buat akun toko</button></header>`;
+    }
+    const lepasAkun = boleh("atur") ? st.data.tontonPengguna((x) => { akun = x.filter((u) => u.peran === "penaut").sort((a, b) => (b.aktif !== false) - (a.aktif !== false)); gambarAkun(); }) : null;
     el.onclick = async (e) => {
+      const a = e.target.closest("[data-akun]")?.dataset.akun;
+      if (a === "buat") return buatAkunToko();
+      if (a === "petunjuk") return petunjukToko({ username: akun[0].username });
+      if (a === "sandi") return gantiSandiToko(akun[0]);
       const b = e.target.closest("[data-aksi]");
       if (!b) return;
       const t = tokoKonteks().find((x) => x.kode === b.dataset.kode);
@@ -169,6 +189,12 @@ export const whatsapp = {
       }
     };
     gambar();
-    return { perbarui: (apa) => ["perangkat", "konteks", "dasar", "waktu"].includes(apa) && gambar() };
+    return {
+      perbarui(apa) {
+        if (["perangkat", "konteks", "dasar", "waktu"].includes(apa)) gambar();
+        if (apa === "waktu") gambarAkun();
+      },
+      tutup: () => lepasAkun?.(),
+    };
   },
 };

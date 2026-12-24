@@ -761,4 +761,14 @@ export function tampilNomor(n) {
   }
   return `+${d}`;
 }
+/**
+ * Toko lain yang disebut di sebuah nama WhatsApp, padahal tokonya sendiri tidak disebut. Misalnya "Inti Warna Harapan Raya" di HP yang
+ * ditautkan sebagai Arifin. null = tidak ada tanda salah toko. Hanya untuk mengingatkan orang, tidak dipakai menolak.
+ */
+export function tokoLainDiNama(nama, toko, semua) {
+  const rapat = (s) => normalTeks(s).replace(/ /g, "");
+  const isi = rapat(nama);
+  const disebut = (t) => [t.pendek, t.nama].some((n) => rapat(n).length >= 4 && isi.includes(rapat(n)));
+  return disebut(toko) ? null : semua.find((t) => t.kode !== toko.kode && disebut(t)) || null;
+}
 export const samarkanNomor = (n) => (!n ? "-" : nomorTersembunyi(n) ? "nomor tersembunyi" : `…${String(n).slice(-4)}`);

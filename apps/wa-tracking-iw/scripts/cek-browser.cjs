@@ -28,9 +28,16 @@ const UKURAN = { laptop: { width: 1366, height: 820 }, hp: { width: 390, height:
     await p.waitForSelector('[name="username"]');
     cek(`${alat}: halaman masuk versi asli tampil`, (await p.locator('[name="sandi"]').count()) === 1);
     await p.screenshot({ path: `${folder}/${alat}-masuk.png` });
+    // Tautan yang dibagikan ke grup toko: halaman masuknya sudah berisi username akun toko.
+    await p.evaluate(() => (location.hash = "tautkan/ARIFIN"));
+    await p.locator("h1", { hasText: "Tautkan WhatsApp toko" }).waitFor();
+    cek(`${alat}: tautan toko membuka halaman masuk akun toko`, (await p.inputValue('[name="username"]')) === "toko.iw");
+    await p.screenshot({ path: `${folder}/${alat}-masuk-toko.png` });
 
     await p.goto(`${alamat}/contoh/`);
     await p.waitForSelector(".atas");
+    const logo = p.locator(alat === "hp" ? ".merek-hp img" : ".merek img");
+    cek(`${alat}: logo Inti Warna tampil di aplikasi`, (await logo.isVisible()) && (await logo.evaluate((i) => i.decode().then(() => i.naturalWidth))) > 0);
     const sapa = p.locator("#akar-modal .btn[data-tutup]").first();
     await sapa.waitFor({ timeout: 5000 }).catch(() => {});
     if (await sapa.count()) await sapa.click();
@@ -59,6 +66,17 @@ const UKURAN = { laptop: { width: 1366, height: 820 }, hp: { width: 390, height:
     await p.locator('#akar-modal [data-bagian="scm"]').click();
     await p.waitForFunction((n) => Number(document.querySelector('#isi [data-jumlah="cek"]').textContent.replace(/\D/g, "")) < n, awal.cek);
     cek(`${alat}: satu nomor ditandai SCM, langsung pindah ke internal`, (await jumlah("internal")) > awal.internal && (await jumlah("customer")) === awal.customer);
+
+    // Akun toko: hanya satu halaman, tanpa menu, semua toko bisa dipilih.
+    await p.selectOption("#k-peran", "u-toko");
+    await p.waitForSelector(".pilih-besar button");
+    cek(`${alat}: akun toko hanya melihat pilihan ${await p.locator(".pilih-besar button").count()} toko`, (await p.locator(".pilih-besar button").count()) === 10 && (await p.locator(".nav, .bawah, .atas").count()) === 0);
+    await p.screenshot({ path: `${folder}/${alat}-akun-toko.png` });
+    await p.locator(".pilih-besar button", { hasText: "Belum ditautkan" }).first().click();
+    await p.waitForSelector("#g-isi .btn-utama");
+    const lebihToko = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    cek(`${alat}: halaman menautkan tampil dan tidak melebar`, lebihToko <= 0, `lebih ${lebihToko} px`);
+    await p.screenshot({ path: `${folder}/${alat}-akun-toko-tautkan.png` });
 
     cek(`${alat}: tidak ada galat di browser`, !galat.length, galat.slice(0, 5).join(" | ").slice(0, 600));
     await konteks.close();

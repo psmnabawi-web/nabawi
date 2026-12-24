@@ -311,7 +311,7 @@ export function buatContoh() {
       sejak: now - (12 + t.urut) * 24 * 3600e3, terakhirPesan: Math.max(...milik.map((s) => s.akhir)), galat: "",
     };
   }
-  perangkat.PLAJU = { ...perangkat.PLAJU, status: "dikeluarkan", galat: "Perangkat dihapus dari HP toko. Tautkan ulang dengan QR.", sejak: now - 50 * MENIT };
+  perangkat.PLAJU = { ...perangkat.PLAJU, status: "dikeluarkan", galat: "Tautan dilepas dari HP toko atau oleh WhatsApp. Tautkan lagi untuk mulai mencatat chat.", sejak: now - 50 * MENIT };
   perangkat.KTP = { ...perangkat.KTP, status: "menyambung-ulang", galat: "Koneksi terputus, mencoba lagi otomatis.", sejak: now - 4 * MENIT };
 
   perangkat[KODE_PENGIRIM] = { status: "tersambung", nomor: "628001119999", nama: "Laporan Inti Warna", sejak: now - 6 * 24 * 3600e3, galat: "" };
@@ -321,6 +321,7 @@ export function buatContoh() {
     { uid: "u-mgr", nama: "Manajemen Contoh", username: "manajemen", peran: "manager", toko: "ALL", area: "", aktif: true, masukTerakhir: now - 5 * 3600e3 },
     { uid: "u-spv1", nama: "SPV Area 1 Contoh", username: "spv.area1", peran: "manager", toko: toko.filter((t) => t.area === "Area 1").map((t) => t.kode), area: "Area 1", aktif: true, masukTerakhir: now - 3 * 3600e3 },
     { uid: "u-spv2", nama: "SPV Area 2 Contoh", username: "spv.area2", peran: "manager", toko: toko.filter((t) => t.area === "Area 2").map((t) => t.kode), area: "Area 2", aktif: true, masukTerakhir: now - 26 * 3600e3 },
+    { uid: "u-toko", nama: "Akun Toko", username: "toko.iw", peran: "penaut", toko: [], area: "", aktif: true, masukTerakhir: now - 2 * 3600e3 },
     ...toko.map((t) => ({ uid: `u-l-${t.kode}`, nama: `Kepala Toko ${t.pendek}`, username: `kt.${t.kode.toLowerCase()}`, peran: "leader", toko: [t.kode], area: "", aktif: true, masukTerakhir: now - t.urut * 3600e3 })),
     ...toko.slice(0, 4).map((t) => ({ uid: `u-s-${t.kode}`, nama: `${KRU[t.kode][0]} (${t.pendek})`, username: `${KRU[t.kode][0].toLowerCase()}.${t.kode.toLowerCase()}`, peran: "staff", toko: [t.kode], area: "", aktif: t.kode !== "BW", masukTerakhir: now - t.urut * 7200e3 })),
   ];

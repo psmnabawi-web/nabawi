@@ -93,11 +93,11 @@ button { cursor: pointer; }
 .pita i.aktif { flex-grow: 6; }
 .rangka { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100%; padding-top: var(--pita); }
 .sisi { background: var(--navy); color: var(--navy-teks); position: sticky; top: var(--pita); height: calc(100vh - var(--pita)); display: flex; flex-direction: column; padding: 18px 12px 14px; overflow-y: auto; }
-.merek { display: flex; align-items: center; gap: 12px; padding: 0 8px 18px; }
-.merek span { background: #fff; border-radius: 12px; width: 46px; height: 46px; display: grid; place-items: center; flex: none; }
-.merek img { width: 34px; height: 34px; }
-.merek b { color: #fff; display: block; font-size: 17px; line-height: 1.2; }
-.merek small { font-size: 13px; }
+.merek { display: grid; gap: 10px; padding: 0 8px 18px; }
+.merek .plat { padding: 10px 14px; border-radius: 12px; }
+.merek img { display: block; width: 158px; height: auto; }
+.merek b { color: #fff; font-size: 17px; line-height: 1.2; }
+.merek-hp { display: none; }
 .nav { display: grid; gap: 2px; }
 .nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 10px; color: inherit; text-decoration: none; font-weight: 500; }
 .nav a:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
@@ -122,6 +122,26 @@ button { cursor: pointer; }
 .avatar { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--navy); color: #fff; font-weight: 600; font-size: 14px; flex: none; text-decoration: none; display: grid; place-items: center; }
 :root[data-theme="dark"] .avatar { background: var(--navy-2); }
 .isi { padding: 6px clamp(16px, 2.6vw, 36px) 48px; display: grid; gap: 20px; align-content: start; max-width: 1400px; width: 100%; }
+
+/* ---------- akun toko: satu halaman untuk menautkan WhatsApp ---------- */
+.kartu-kepala.boleh-turun { flex-wrap: wrap; align-items: center; margin: 0; } /* di HP tombolnya turun ke bawah teks */
+.kartu-kepala.boleh-turun > div:first-child { flex: 1 1 260px; min-width: 0; }
+.halaman-toko { padding-top: var(--pita); padding-bottom: 0; }
+.halaman-toko .isi { max-width: 660px; margin: 0 auto; gap: 16px; }
+.atas-toko { display: flex; justify-content: space-between; align-items: center; gap: 12px; max-width: 660px; width: 100%; margin: 0 auto; padding: 14px clamp(16px, 2.6vw, 36px) 12px; }
+.atas-toko .plat { justify-self: auto; border: 1px solid var(--garis); }
+.atas-toko img { display: block; width: 118px; height: auto; }
+.toko-besar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 14px; background: var(--toko); color: var(--toko-teks); border-radius: var(--r); padding: 16px 18px; box-shadow: inset 0 0 0 1px rgba(160, 175, 205, 0.4); }
+.toko-besar h1 { color: inherit; font-size: clamp(24px, 6.4vw, 30px); }
+.toko-besar small { font-size: 14px; }
+.toko-besar .btn { color: inherit; border-color: currentColor; }
+.toko-daftar.pilih-besar button { min-height: 100px; font-size: 16px; }
+.toko-daftar.pilih-besar button .ik { position: static; align-self: flex-end; margin: -2px -4px auto 0; } /* ikut alur, jadi tidak menimpa nama toko yang panjang */
+.nomor-besar { font-size: clamp(21px, 6vw, 26px); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.kosong.rapat { padding: 10px 0 0; }
+.kosong.rapat.putus .ik { color: var(--bahaya); }
+.kosong .nomor-besar { margin-top: 8px; }
+.tanya-toko { font-size: 17px; text-align: center; color: var(--ink); }
 .isi > * { max-width: 100%; }
 .bawah { display: none; }
 .contoh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; background: var(--awas-lembut); color: var(--ink-2); padding: 9px clamp(16px, 2.6vw, 36px); font-size: 13.5px; }
@@ -518,6 +538,10 @@ details.definisi dt { color: var(--ink); font-weight: 500; }
   .rangka { grid-template-columns: minmax(0, 1fr); }
   .sisi { display: none; }
   .utama { padding-bottom: 76px; }
+  .halaman-toko { padding-bottom: 0; }
+  /* Menu samping berganti menu bawah, jadi lambangnya pindah ke atas. */
+  .merek-hp { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 12px; background: #fff; border: 1px solid var(--garis); }
+  .merek-hp img { width: 34px; height: 34px; }
   .bawah { position: fixed; inset: auto 0 0; z-index: 40; background: var(--kartu); border-top: 1px solid var(--garis); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom, 0px); }
   .bawah a, .bawah button { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 62px; font-size: 13px; color: var(--redup); text-decoration: none; background: none; border: 0; position: relative; }
   .bawah [aria-current] { color: var(--ink); font-weight: 600; }
@@ -534,14 +558,22 @@ details.definisi dt { color: var(--ink); font-weight: 500; }
   .masuk-gambar { grid-template-columns: repeat(10, 1fr); }
   .masuk-isi { align-content: start; padding-top: 28px; }
 }
+@media (max-width: 400px) {
+  .atas .pilih-toko { padding: 0 10px 0 12px; gap: 6px; }
+  .atas .merek-hp { width: 40px; height: 44px; margin-right: 2px; }
+  .merek-hp img { width: 30px; height: 30px; }
+}
 @media (max-width: 640px) {
   .isi { gap: 16px; padding-bottom: 28px; }
   .atas { padding-block: 10px 8px; gap: 4px; }
+  .merek-hp { margin-right: 6px; }
   .contoh { padding-block: 7px; gap: 4px 12px; font-size: 13px; }
   .contoh > span { flex: 1 1 100%; }
   .contoh label { flex: 1; }
   .contoh select { width: 100%; }
   .pilih-toko { flex: 1; }
+  .kartu-kepala.boleh-turun > .btn, .kartu-kepala.boleh-turun > .deret, .kartu-kepala.boleh-turun > .deret .btn { flex: 1 1 100%; min-height: 44px; }
+  .pilih-toko > .ik:first-child { display: none; } /* tempatnya dipakai lambang IW, supaya nama tokonya tetap terbaca utuh */
   .hanya-lebar { display: none !important; }
   .warna-warni, .warna-warni.sedikit { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .chip-warna { min-height: 96px; padding: 12px 14px 10px; }

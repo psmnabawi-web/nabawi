@@ -42,13 +42,16 @@ const HAK = {
   nomorPenuh: ["admin", "manager", "leader"],
 };
 export const boleh = (aksi, user = st.user) => !!user && (HAK[aksi] || []).includes(user.peran);
+/** Akun yang dipakai bersama oleh semua toko. Tidak punya satu pun hak di atas, halamannya hanya halaman/tautkan.js. */
+export const akunToko = (user = st.user) => user?.peran === "penaut";
 
 /* ---------- toko dan konteks ---------- */
 const urutkan = (a, b) => (a.urut || 99) - (b.urut || 99) || a.nama.localeCompare(b.nama);
 /** Toko aktif yang boleh dilihat pengguna. */
 export function tokoKu(user = st.user) {
   if (!user) return [];
-  return st.toko.filter((t) => t.aktif !== false && (user.toko === "ALL" || (user.toko || []).includes(t.kode))).sort(urutkan);
+  // Akun toko tidak terikat ke satu toko: yang tampil hanya nama tokonya, untuk dipilih waktu menautkan.
+  return st.toko.filter((t) => t.aktif !== false && (user.toko === "ALL" || akunToko(user) || (user.toko || []).includes(t.kode))).sort(urutkan);
 }
 export function tokoKonteks() {
   const semua = tokoKu();

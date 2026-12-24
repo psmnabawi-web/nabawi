@@ -130,6 +130,95 @@ test("putus sebentar tidak dilaporkan, putus lama dilaporkan, tersambung lagi di
   await x.p.berhenti();
 });
 
+/* ---------- akun toko: chatnya ditahan sampai tokonya dipastikan ---------- */
+const GRUP = [{ id: "1@g.us", subject: "SCM IW", participants: [{ id: "628120000001@s.whatsapp.net" }] }];
+async function ditahan(tahan = 5000) {
+  const nomor = [];
+  const x = siapkan({ grup: GRUP });
+  x.p.saatNomor = (d) => (nomor.push(d), "");
+  await x.p.mulai({ tautBaru: true, tahan });
+  await sampai(() => x.akhir()?.status === "tunggu-qr");
+  await x.hp.pindai();
+  await sampai(() => x.akhir().status === "tersambung");
+  const kini = Date.now();
+  x.hp.riwayat([waPesan(A, "ada cat?", kini - 2 * HARI), waPesan("6281234567802", "halo", kini - 60 * HARI)]);
+  x.hp.terima(waPesan("6281234567803", "berapa?", kini));
+  await tunggu(90); // lebih lama dari waktu riwayat dan grup
+  return Object.assign(x, { nomor });
+}
+const isiPesan = (x) => x.pesan.map((p) => p.nomor).sort();
+
+test("belum dipastikan: tersambung, tetapi chat, nomor lama, dan grupnya belum dicatat", async () => {
+  const x = await ditahan();
+  assert.deepEqual([x.pesan.length, x.lama.length, x.grup.length, x.p.perluDipastikan()], [0, 0, 0, true]);
+  assert.equal(x.p.buku.pernahChat(A), false);
+  assert.ok(x.akhir().pastikanSampai > Date.now(), "batas waktunya tampil di aplikasi");
+  assert.deepEqual(x.nomor.map((n) => n.sementara), [true], "nomornya baru diperiksa, belum menjadi nomor toko ini");
+  await x.p.lepas();
+});
+
+test("dipastikan benar: semua yang ditahan dicatat, dan chat berikutnya langsung dicatat", async () => {
+  const x = await ditahan();
+  x.p.pastikan();
+  await sampai(() => x.pesan.length === 2 && x.grup.length === 1, "chat yang ditahan dan grupnya dicatat");
+  assert.deepEqual([isiPesan(x), x.lama, x.p.perluDipastikan(), x.akhir().pastikanSampai], [[A, "6281234567803"], ["6281234567802"], false, 0]);
+  assert.equal(x.p.buku.pernahChat(A), true);
+  assert.deepEqual([x.nomor.length, x.nomor[1].nomor, !!x.nomor[1].sementara], [2, TOKO, false], "sekarang tercatat sebagai nomor toko");
+  x.hp.terima(waPesan(A, "jadi beli", Date.now()));
+  await sampai(() => x.pesan.length === 3);
+  x.p.pastikan(); // tekan dua kali tidak menggandakan
+  await tunggu(10);
+  assert.equal(x.pesan.length, 3);
+  await x.p.berhenti();
+});
+
+test("tidak ada yang menjawab: dicatat sendiri setelah waktunya habis", async () => {
+  const x = await ditahan(150);
+  await sampai(() => x.pesan.length === 2, "dicatat setelah waktunya habis");
+  assert.deepEqual([x.p.perluDipastikan(), x.akhir().pastikanSampai], [false, 0]);
+  await x.p.berhenti();
+});
+
+test("salah toko: dilepas dari HP, tidak ada satu pun chat yang tercatat", async () => {
+  const x = await ditahan();
+  await x.p.putuskan("belum");
+  await tunggu(30);
+  assert.deepEqual([x.pesan.length, x.lama.length, x.grup.length, x.hp.keluar, x.p.adaTautan(), x.akhir().status], [0, 0, 0, 1, false, "belum"]);
+  // Toko yang benar menautkan sesudahnya: mulai dari kosong.
+  await x.p.mulai({ tautBaru: true, tahan: 5000 });
+  await sampai(() => x.akhir().status === "tunggu-qr");
+  await x.hp.pindai();
+  await sampai(() => x.akhir().status === "tersambung");
+  x.p.pastikan();
+  await sampai(() => x.grup.length === 1);
+  assert.equal(x.pesan.length, 0, "chat dari tautan yang salah tidak terbawa");
+  await x.p.berhenti();
+});
+
+test("penghubung dimatikan sebelum dipastikan: chatnya tetap tercatat, karena WhatsApp tidak mengirim riwayat dua kali", async () => {
+  const x = await ditahan();
+  await x.p.berhenti();
+  assert.deepEqual([isiPesan(x), x.lama], [[A, "6281234567803"], ["6281234567802"]]);
+  const y = siapkan(x.hp, { folder: x.folder });
+  await y.p.mulai();
+  await sampai(() => y.akhir()?.status === "tersambung");
+  assert.deepEqual([y.p.perluDipastikan(), "pastikanSampai" in y.akhir()], [false, false]);
+  await y.p.berhenti();
+});
+
+test("putus sebentar sebelum dipastikan: pertanyaannya tetap ada, dan waktunya tidak mulai dari awal", async () => {
+  const x = await ditahan();
+  const batas = x.akhir().pastikanSampai;
+  x.hp.putus(428);
+  await tunggu(5);
+  x.hp.nyambungLagi();
+  await tunggu(30);
+  assert.deepEqual([x.akhir().status, x.akhir().pastikanSampai, x.pesan.length], ["tersambung", batas, 0]);
+  x.p.pastikan();
+  await sampai(() => x.pesan.length === 2);
+  await x.p.berhenti();
+});
+
 test("dikeluarkan dari HP: tautan dibuang dan diminta menautkan lagi", async () => {
   const x = await tertaut();
   x.hp.putus(401);

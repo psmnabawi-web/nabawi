@@ -20,6 +20,9 @@ export function adaptorContoh() {
   };
   const siar = (nama) => saluran.get(nama)?.forEach((fn) => fn());
 
+  const bersama = () => user.peran === "penaut"; // akun toko: hanya nama toko dan status tautannya
+  const pastikan = {}; // kode -> batas waktu menjawab "benar nomor ini?"
+
   const catat = (aksi, toko, ringkas) => {
     db.audit.unshift({ id: `a${Date.now()}${Math.random()}`, at: sekarang(), nama: user.nama, peran: user.peran, uid: user.uid, aksi, toko: toko || "", ringkas });
     siar("audit");
@@ -66,7 +69,7 @@ export function adaptorContoh() {
       user = db.pengguna.find((u) => u.uid === "u-admin");
       queueMicrotask(() => masuk({ ...user }));
     },
-    peranContoh: () => db.pengguna.filter((u) => ["u-admin", "u-mgr", "u-spv1", "u-l-ARIFIN", "u-l-PLAJU", "u-s-ARIFIN"].includes(u.uid)).map((u) => ({ ...u })),
+    peranContoh: () => db.pengguna.filter((u) => ["u-admin", "u-mgr", "u-spv1", "u-l-ARIFIN", "u-l-PLAJU", "u-s-ARIFIN", "u-toko"].includes(u.uid)).map((u) => ({ ...u })),
     gantiPeranContoh(uid, masuk) {
       user = db.pengguna.find((u) => u.uid === uid);
       masuk({ ...user });
@@ -86,7 +89,7 @@ export function adaptorContoh() {
       catat("Ganti kata sandi", "", "Kata sandi sendiri");
     },
 
-    tontonDasar: (fn) => tonton("dasar", () => fn({ toko: salinan(db.toko), setelan: salinan(db.setelan), internal: salinan(db.internal) })),
+    tontonDasar: (fn) => tonton("dasar", () => fn({ toko: salinan(db.toko), setelan: bersama() ? {} : salinan(db.setelan), internal: bersama() ? { isi: {}, customer: {} } : salinan(db.internal) })),
     tontonSesi: (q, fn) => tonton("sesi", () => fn(saring(q))),
     async ambilSesi(q) {
       await jeda(120);
@@ -156,7 +159,26 @@ export function adaptorContoh() {
         Object.assign(p, x);
         siar("perangkat");
       };
+      const selesaiDicek = () => {
+        clearTimeout(pastikan[toko]);
+        delete pastikan[toko];
+        setel({ pastikanSampai: 0 });
+      };
+      if (jenis === "taut-benar") {
+        await jeda(300);
+        selesaiDicek();
+        catat("Pastikan nomor toko", toko, "Nomornya benar");
+        return { ok: true };
+      }
+      if (jenis === "taut-salah") {
+        await jeda(500);
+        selesaiDicek();
+        setel({ status: "belum", nomor: "", nama: "", galat: "" });
+        catat("Lepas tautan WhatsApp", toko, "Salah pilih toko");
+        return { ok: true };
+      }
       if (jenis === "taut-qr" || jenis === "taut-kode") {
+        const tahan = bersama() ? 10 * 60e3 : 0;
         catatWa("Tautkan WhatsApp", jenis === "taut-qr" ? "Lewat QR" : "Lewat kode");
         setel({ status: "menyambung", galat: "" });
         await jeda(700);
@@ -168,7 +190,8 @@ export function adaptorContoh() {
           delete taut[toko];
           siar(`taut-${toko}`);
           const t = db.toko.find((x) => x.kode === toko);
-          setel({ status: "tersambung", nomor: pengirim ? "628001119999" : `62800111${1000 + (t?.urut || 0)}`, nama: pengirim ? "Laporan Inti Warna" : t?.nama, sejak: sekarang(), galat: "" });
+          setel({ status: "tersambung", nomor: pengirim ? "628001119999" : `62800111${1000 + (t?.urut || 0)}`, nama: pengirim ? "Laporan Inti Warna" : t?.nama, sejak: sekarang(), galat: "", pastikanSampai: tahan ? sekarang() + tahan : 0 });
+          if (tahan) pastikan[toko] = setTimeout(selesaiDicek, tahan);
           if (pengirim) siar("laporan");
         }, 9000);
         return { ok: true };
@@ -241,7 +264,7 @@ export function adaptorContoh() {
       if (db.pengguna.some((u) => u.username === d.username)) throw new Error(`Username ${d.username} sudah dipakai.`);
       const { sandi, ...isi } = d;
       void sandi;
-      db.pengguna.push({ ...isi, uid: `u-${Date.now()}-${db.pengguna.length}`, aktif: true, gantiPassword: true, masukTerakhir: 0 });
+      db.pengguna.push({ ...isi, uid: `u-${Date.now()}-${db.pengguna.length}`, aktif: true, gantiPassword: d.peran !== "penaut", masukTerakhir: 0 });
       siar("pengguna");
       catat("Tambah pengguna", "", `${d.nama} (${d.username})`);
     },
@@ -259,7 +282,7 @@ export function adaptorContoh() {
     },
     async resetSandi(u) {
       await jeda(400);
-      Object.assign(db.pengguna.find((x) => x.uid === u.uid), { gantiPassword: true });
+      Object.assign(db.pengguna.find((x) => x.uid === u.uid), { gantiPassword: u.peran !== "penaut" });
       siar("pengguna");
       catat("Reset kata sandi", "", `${u.nama} (${u.username})`);
     },

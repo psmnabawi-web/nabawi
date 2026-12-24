@@ -31,7 +31,8 @@ const galat = [];
 
 /* ---------- WhatsApp dan Fonnte tiruan ---------- */
 const NO = {
-  arifin: "628110000001", tj: "628110000002", pengirim: "628110000099",
+  arifin: "628110000001", tj: "628110000002", hr: "628110000008", pengirim: "628110000099",
+  lina: "6281234500021", beni: "6281234500022",
   dewi: "6281234500001", rani: "6281234500002", sari: "6281234500003", tukang: "6281234500004", sapa: "6281234500005", jalan: "6281234500006", lama: "6281234500007", baru: "6281234500008", andi: "6281234500010", rutin: "6281234500011",
 };
 const LID_BARU = "123456789012345@lid";
@@ -79,8 +80,8 @@ const server = await sajikan(new URL("../web/dist", import.meta.url).pathname, P
 });
 const browser = await chromium.launch();
 
-async function layar({ lebar = 1366, tinggi = 900, nama = "" } = {}) {
-  const p = await (await browser.newContext({ viewport: { width: lebar, height: tinggi } })).newPage();
+async function layar({ lebar = 1366, tinggi = 900, nama = "", sentuh = false } = {}) {
+  const p = await (await browser.newContext({ viewport: { width: lebar, height: tinggi }, ...(sentuh ? { isMobile: true, hasTouch: true } : {}) })).newPage();
   p.on("console", (m) => m.type() === "error" && !/status of 400|cleardot/.test(m.text() + m.location().url) && galat.push(`${nama}: ${m.text()}`));
   p.on("pageerror", (e) => galat.push(`${nama}: PAGEERROR ${e.message}`));
   p.setDefaultTimeout(15000);
@@ -469,14 +470,129 @@ try {
   assert.deepEqual(readdirSync(folder).filter((f) => /_pengirim|laporan-terkirim/.test(f)), []);
   lulus("Tautan yang dilepas dari HP terlihat di aplikasi, dan Putuskan melepas WhatsApp toko dan nomor pengirim dari HP dan dari mesin");
 
+  /* ---------- akun toko: satu akun, setiap toko menautkan dari HP-nya sendiri ---------- */
+  await buka(a, "whatsapp");
+  await a.click('[data-akun="buat"]');
+  const sandiToko = await a.inputValue('#akar-modal [name="sandi"]');
+  await a.click("#akar-modal .btn-utama");
+  await a.locator("#akar-modal h2", { hasText: "Akun toko siap dipakai" }).waitFor();
+  const tautanDi = async () => Object.fromEntries((await a.textContent("#akar-modal .pratinjau")).match(/http\S+/g).map((y) => [y.split("/").pop(), y]));
+  const tautan = await tautanDi();
+  assert.equal(Object.keys(tautan).length, 10);
+  await a.locator("#akar-modal .btn[data-tutup]").first().click();
+  const uidToko = await sampai(async () => (await bacaKoleksi("wtPengguna")).find((u) => u.username === "toko.iw")?.id, "akun toko dibuat");
+  await sampai(() => hub.pengguna.get(uidToko), "akun toko dikenal penghubung");
+
+  const masukToko = async (nama, kodeToko) => {
+    const p = await layar({ nama, lebar: 390, tinggi: 844, sentuh: true });
+    await p.goto(tautan[kodeToko]);
+    await p.fill('[name="sandi"]', sandiToko);
+    await p.click(".btn-utama");
+    await p.waitForSelector('#g-isi [name="nomor"]');
+    return p;
+  };
+  const mintaKode = async (p, nomor) => { await p.fill('[name="nomor"]', nomor); await p.click("#g-isi .btn-utama"); await p.waitForSelector(".kode-taut"); };
+  // Salah pilih toko: HP toko Harapan Raya dibuka lewat tautan Plaju.
+  hp.PLAJU = new HpTiruan({ nomor: NO.hr, nama: "Inti Warna Harapan Raya", kodeTaut: "WXYZ6789" });
+  const [t1, t2, t3] = await Promise.all([masukToko("hp-arifin", "ARIFIN"), masukToko("hp-plaju", "PLAJU"), masukToko("hp-lain", "BW")]);
+  await Promise.all([mintaKode(t1, "0811 0000 001"), mintaKode(t2, "0811 0000 008")]);
+  assert.deepEqual(await Promise.all([t1, t2].map((p) => p.textContent(".kode-taut"))), ["ABCD-2345", "WXYZ-6789"]);
+  await foto(t1, "h15-toko-kode");
+  // HP sering memuat ulang halamannya waktu orangnya kembali dari WhatsApp: kodenya harus tetap sama.
+  await t1.reload();
+  await t1.locator(".kode-taut", { hasText: "ABCD-2345" }).waitFor();
+  // HP ketiga dengan akun yang sama tidak bisa melihat kode toko lain.
+  await t3.evaluate(() => (location.hash = "tautkan"));
+  assert.equal(await t3.locator(".pilih-besar button", { hasText: "Sedang ditautkan" }).count(), 2);
+  await t3.locator(".pilih-besar button", { hasText: "IW Arifin Ahmad" }).click();
+  await t3.locator("#g-isi", { hasText: "sedang ditautkan di HP lain" }).waitFor();
+  assert.equal(await t3.locator(".kode-taut").count(), 0);
+  lulus("Akun toko dipakai tiga HP sekaligus. Dua toko menautkan bersamaan, setiap HP hanya melihat kodenya sendiri, dan kodenya tetap ada setelah halaman dimuat ulang");
+
+  await Promise.all([hp.ARIFIN.pindai(), hp.PLAJU.pindai()]);
+  await Promise.all([t1.waitForSelector("[data-benar]"), t2.waitForSelector("[data-benar]")]);
+  hp.ARIFIN.riwayat([waPesan(NO.lina, "cat minyak merah 1 kg ada?", kemarin, { nama: "Lina" })]);
+  hp.PLAJU.riwayat([waPesan(NO.beni, "harga cat genteng berapa?", kemarin, { nama: "Beni" })]);
+  hp.PLAJU.terima(waPesan(NO.beni, "yang 5 kg kak", Date.now(), { nama: "Beni" }));
+  await tunggu(1200);
+  const milik = async (nomor) => (await bacaKoleksi("wtSesi")).filter((y) => y.nomor === nomor);
+  assert.deepEqual([(await milik(NO.lina)).length, (await milik(NO.beni)).length], [0, 0], "belum dipastikan, jadi belum ada yang tercatat");
+  assert.match(await t1.textContent("#g-isi"), /\+62 811-0000-001.*Nama di WhatsApp: Inti Warna Arifin.*Benar ini nomor WhatsApp IW Arifin Ahmad\?/s);
+  assert.equal(await t1.locator(".peringatan").count(), 0);
+  await t2.locator(".peringatan", { hasText: "Nama di WhatsApp ini menyebut IW Harapan Raya, sedangkan yang ditautkan IW Plaju" }).waitFor();
+  await kartu("IW Arifin Ahmad").locator("text=Chatnya mulai dicatat setelah toko memastikan nomornya").waitFor();
+  await foto(t1, "h16-toko-pastikan");
+  await foto(t2, "h16-toko-salah");
+  await t1.click("[data-benar]");
+  await t1.locator("#g-isi", { hasText: "IW Arifin Ahmad sudah tersambung" }).waitFor();
+  await sampai(async () => (await milik(NO.lina)).length === 1, "chat yang ditahan tercatat setelah dipastikan");
+  await kartu("IW Arifin Ahmad").locator("text=Chat terakhir").waitFor();
+  await foto(t1, "h17-toko-selesai");
+  await t2.click("[data-salah]");
+  await t2.waitForSelector(".pilih-besar");
+  assert.equal(hp.PLAJU.keluar, 1, "dilepas juga dari HP");
+  await t2.locator(".pilih-besar button", { hasText: "IW Plaju" }).locator("text=Belum ditautkan").waitFor();
+  await tunggu(800);
+  assert.equal((await milik(NO.beni)).length, 0, "chat dari toko yang salah tidak pernah tersimpan");
+  assert.equal([...(await bacaKoleksi("wtChat")), ...(await bacaKoleksi("wtKontak"))].some((y) => y.id.startsWith("PLAJU_")), false);
+  // Sekarang tokonya benar.
+  hp.HR = new HpTiruan({ nomor: NO.hr, nama: "Inti Warna Harapan Raya" });
+  await t2.locator(".pilih-besar button", { hasText: "IW Harapan Raya" }).click();
+  await mintaKode(t2, "0811 0000 008");
+  await hp.HR.pindai();
+  await t2.waitForSelector("[data-benar]");
+  assert.equal(await t2.locator(".peringatan").count(), 0);
+  await t2.click("[data-benar]");
+  await t2.locator("#g-isi", { hasText: "IW Harapan Raya sudah tersambung" }).waitFor();
+  lulus("Chat baru dicatat setelah toko memastikan nomornya. Salah pilih toko: diingatkan, dilepas dari HP, dan tidak ada chat yang tersimpan, lalu ditautkan ke toko yang benar");
+
+  // Penjagaan di penghubung, untuk perintah yang tidak lewat halamannya.
+  let ke = 0;
+  const suruh = async (y) => {
+    const id = `uji-${++ke}`;
+    await tulisDok("wtPerintah", id, { status: "baru", uid: uidToko, nama: "Akun Toko", at: new Date(), ...y });
+    return sampai(async () => { const d = await bacaDok("wtPerintah", id); return ["selesai", "gagal"].includes(d?.status) && d; }, `jawaban ${y.jenis}`);
+  };
+  assert.match((await suruh({ jenis: "taut-qr", toko: "ARIFIN" })).galat, /sudah tersambung, tidak perlu ditautkan lagi/);
+  assert.match((await suruh({ jenis: "taut-salah", toko: "ARIFIN" })).galat, /sudah dipastikan/);
+  assert.match((await suruh({ jenis: "putus", toko: "ARIFIN" })).galat, /tidak boleh/);
+  assert.match((await suruh({ jenis: "taut-qr", toko: "_pengirim" })).galat, /hanya bisa diatur admin/);
+  assert.match((await suruh({ jenis: "hitung-ulang", toko: "" })).galat, /hanya untuk admin/);
+  hp.ARIFIN.putus(428);
+  await t1.locator("#g-isi", { hasText: "WhatsApp IW Arifin Ahmad sedang terputus" }).waitFor();
+  assert.match((await suruh({ jenis: "taut-qr", toko: "ARIFIN" })).galat, /sedang menyambung ulang/, "tautan yang masih berlaku tidak boleh terbuang");
+  await foto(t1, "h18-toko-terputus");
+  hp.ARIFIN.nyambungLagi();
+  await t1.locator("#g-isi", { hasText: "IW Arifin Ahmad sudah tersambung" }).waitFor();
+  assert.equal(await t1.locator("[data-benar]").count(), 0, "tidak ditanya dua kali");
+  assert.equal(hp.ARIFIN.keluar, 1, "tidak pernah dilepas lagi dari HP");
+  lulus("Akun toko tidak bisa menimpa, memutus, atau melepas toko yang sudah tersambung, juga waktu toko itu sedang terputus sebentar");
+
+  await a.click('[data-akun="sandi"]');
+  await a.click("[data-ya]");
+  await a.locator("#akar-modal h2", { hasText: "Akun toko siap dipakai" }).waitFor();
+  const sandiToko2 = (await a.textContent("#akar-modal .pratinjau")).match(/Kata sandi: (\S+)/)[1];
+  assert.deepEqual(Object.keys(await tautanDi()).sort(), Object.keys(tautan).filter((y) => !["ARIFIN", "HR"].includes(y)).sort(), "yang ditulis hanya toko yang belum ditautkan");
+  await a.locator("#akar-modal .btn[data-tutup]").first().click();
+  for (const p of [t1, t2, t3]) await p.locator(".salah", { hasText: "sudah diganti admin" }).waitFor();
+  await t1.fill('[name="sandi"]', sandiToko2);
+  await t1.click(".btn-utama");
+  await t1.locator("#g-isi", { hasText: "IW Arifin Ahmad sudah tersambung" }).waitFor();
+  assert.deepEqual(["ARIFIN", "HR"].map((y) => hub.perangkat.get(y).hidup), [true, true], "toko yang sudah tersambung tidak ikut terputus");
+  assert.equal(JSON.stringify(await bacaKoleksi("wtPerintah")).includes(sandiToko2) || log.join("").includes(sandiToko2), false, "kata sandinya tidak tertinggal di database atau catatan kerja");
+  for (const p of [t1, t2, t3]) await p.context().close();
+  lulus("Ganti kata sandi akun toko mengeluarkan semua HP, sedangkan WhatsApp yang sudah tersambung tetap tersambung");
+
   const audit = await bacaKoleksi("wtAudit");
+  assert.ok(audit.some((y) => y.aksi === "Pastikan nomor toko" && y.nama === "Akun Toko" && y.toko === "ARIFIN"));
+  assert.ok(audit.some((y) => y.aksi === "Lepas tautan WhatsApp" && y.nama === "Akun Toko" && y.toko === "PLAJU"));
   for (const aksi of ["Tautkan WhatsApp", "Putuskan WhatsApp", "Reset kata sandi", "Hapus pengguna", "Hitung ulang", "Tes laporan grup", "Ubah laporan grup", "Ganti token Fonnte"]) assert.ok(audit.some((y) => y.aksi === aksi), `audit: ${aksi}`);
   assert.ok(audit.some((y) => y.aksi === "Tautkan WhatsApp" && y.toko === "" && y.ringkas === "Nomor pengirim laporan. Lewat kode"));
   assert.equal((await bacaKoleksi("wtPerintah")).filter((y) => !["selesai", "gagal"].includes(y.status)).length, 0);
   const semuaLog = log.join("\n");
   const tanpaWaktu = semuaLog.replace(/"time":"[^"]+"/g, "");
   assert.equal(/\d{8,}/.test(tanpaWaktu), false, `nomor telepon di catatan kerja: ${/.{40}\d{8,}.{20}/.exec(tanpaWaktu)?.[0]}`);
-  assert.equal(/token-uji|nippon|Doni|Rani|Leader Inti|Kru Arifin/.test(semuaLog), false, "isi chat, nama, nama grup, dan token tidak ada di catatan kerja");
+  assert.equal(/token-uji|nippon|Doni|Rani|Lina|Beni|Leader Inti|Kru Arifin/.test(semuaLog), false, "isi chat, nama, nama grup, dan token tidak ada di catatan kerja");
   assert.equal(semuaLog.includes("MATI "), false);
   lulus("Catatan aktivitas lengkap. Catatan kerja penghubung tidak memuat nomor, nama, isi chat, atau token");
 

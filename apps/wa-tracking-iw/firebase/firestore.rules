@@ -5,6 +5,8 @@ rules_version = '2';
 //         manager  toko sesuai cakupan: menandai hasil, mereview chat, menandai nomor internal (juga untuk SPV Area)
 //         leader   satu toko: menandai hasil, mereview, menandai nomor internal, dan menautkan WhatsApp
 //         staff    satu toko: menandai hasil
+//         penaut   akun toko: satu akun yang dipakai bersama di HP semua toko. Hanya menautkan WhatsApp toko yang belum tersambung.
+//                  Semua yang memakai aktif() tertutup untuk peran ini. Yang dibuka untuknya disebut satu per satu lewat nyala() dan akunToko().
 //
 // Angka chat hanya ditulis penghubung (server). Dari aplikasi, orang hanya bisa mengubah hasil, review, dan tanda customer atau internal.
 service cloud.firestore {
@@ -12,8 +14,10 @@ service cloud.firestore {
     function masuk() { return request.auth != null; }
     function jalurku() { return /databases/$(database)/documents/wtPengguna/$(request.auth.uid); }
     function aku() { return get(jalurku()).data; }
-    // Akun aktif yang sudah mengganti kata sandi awalnya.
-    function aktif() { return masuk() && exists(jalurku()) && aku().aktif == true && aku().gantiPassword == false; }
+    // Akun aktif yang sudah mengganti kata sandi awalnya. nyala = semua peran, aktif = orang, tidak termasuk akun toko.
+    function nyala() { return masuk() && exists(jalurku()) && aku().aktif == true && aku().gantiPassword == false; }
+    function aktif() { return nyala() && aku().peran != 'penaut'; }
+    function akunToko(kode) { return nyala() && aku().peran == 'penaut' && kodeSah(kode); }
     function peran(daftar) { return aktif() && aku().peran in daftar; }
     function admin() { return peran(['admin']); }
     function semuaToko() { return aktif() && aku().toko == 'ALL'; }
@@ -32,18 +36,20 @@ service cloud.firestore {
     /* ---------- pengguna ---------- */
     match /wtPengguna/{uid} {
       function sah(d) {
-        return d.keys().hasOnly(['nama', 'username', 'peran', 'toko', 'area', 'aktif', 'gantiPassword', 'masukTerakhir', 'dibuatAt', 'dibuatOleh', 'diubahAt', 'diubahOleh'])
+        return d.keys().hasOnly(['nama', 'username', 'peran', 'toko', 'area', 'aktif', 'gantiPassword', 'masukTerakhir', 'dibuatAt', 'dibuatOleh', 'diubahAt', 'diubahOleh', 'sandiAt'])
           && teks(d.nama, 1, 40)
           && d.username is string && d.username.matches('^[a-z0-9][a-z0-9._-]{2,29}$')
-          && d.peran in ['admin', 'manager', 'leader', 'staff']
+          && d.peran in ['admin', 'manager', 'leader', 'staff', 'penaut']
           && cakupanSah(d)
           && teks(d.area, 0, 24)
           && d.aktif is bool
-          && d.gantiPassword is bool;
+          && d.gantiPassword is bool
+          && d.get('sandiAt', 0) is number;
       }
       function cakupanSah(d) {
         return (d.toko == 'ALL' && d.peran in ['admin', 'manager'])
-          || (d.toko is list && d.peran != 'admin' && d.toko.size() >= 1 && d.toko.size() <= 60 && (d.peran == 'manager' || d.toko.size() == 1));
+          || (d.toko is list && d.peran == 'penaut' && d.toko.size() == 0)
+          || (d.toko is list && !(d.peran in ['admin', 'penaut']) && d.toko.size() >= 1 && d.toko.size() <= 60 && (d.peran == 'manager' || d.toko.size() == 1));
       }
       // Admin pertama, lewat tautan sekali pakai. Tautannya ditandai terpakai di penulisan yang sama.
       function adminPertama() {
@@ -54,13 +60,16 @@ service cloud.firestore {
       allow get: if masuk() && (request.auth.uid == uid || admin());
       allow list: if admin();
       allow create: if masuk() && sah(request.resource.data) && (
-        (admin() && request.resource.data.gantiPassword == true)
+        // Akun toko dipakai banyak HP sekaligus, jadi kata sandinya tidak diminta diganti oleh yang pertama masuk.
+        (admin() && request.resource.data.gantiPassword == (request.resource.data.peran != 'penaut'))
         || (request.auth.uid == uid && request.resource.data.peran == 'admin' && adminPertama()));
       allow update: if masuk() && (
         // Admin mengubah akun. Akunnya sendiri tidak bisa diturunkan atau dimatikan, supaya selalu ada admin.
         (admin() && sah(request.resource.data) && capDiubah(request.resource.data)
           && request.resource.data.username == resource.data.username
           && request.resource.data.gantiPassword == resource.data.gantiPassword
+          // Kata sandi akun toko diketahui banyak orang: akunnya tidak bisa diubah menjadi peran lain, dan sebaliknya.
+          && (request.resource.data.peran == 'penaut') == (resource.data.peran == 'penaut')
           && (uid != request.auth.uid || (request.resource.data.peran == 'admin' && request.resource.data.aktif == true)))
         // Pemilik akun: hanya mencatat waktu masuk dan selesai mengganti kata sandi awal.
         || (request.auth.uid == uid && resource.data.aktif == true
@@ -89,7 +98,7 @@ service cloud.firestore {
           && angka(d.urut, 1, 999) && d.aktif is bool
           && ((d.jamBuka == '' && d.jamTutup == '') || (jamSah(d.jamBuka) && jamSah(d.jamTutup)));
       }
-      allow read: if aktif();
+      allow read: if nyala();
       allow create, update: if admin() && sah(request.resource.data) && capDiubah(request.resource.data);
       allow delete: if admin();
     }
@@ -181,13 +190,13 @@ service cloud.firestore {
     /* ---------- perangkat WhatsApp ---------- */
     // Setiap toko satu nomor, ditambah _pengirim (nomor yang mengirim laporan ke grup, hanya diatur admin) dan _penghubung (tanda mesinnya menyala).
     match /wtPerangkat/{id} {
-      allow get: if (id == '_penghubung' && aktif()) || lihat(id);
+      allow get: if (id == '_penghubung' && nyala()) || lihat(id) || akunToko(id);
       allow list: if semuaToko();
       allow write: if false;
     }
-    // QR dan kode tautan: siapa pun yang memegangnya bisa menautkan HP toko, jadi hanya admin dan kepala toko itu.
+    // QR dan kode tautan: siapa pun yang memegangnya bisa menautkan HP toko, jadi hanya admin, kepala toko itu, dan akun toko.
     match /wtTaut/{kode} {
-      allow get: if bisaTaut(kode);
+      allow get: if bisaTaut(kode) || akunToko(kode);
       allow list, write: if false;
     }
     match /wtPerintah/{id} {
@@ -201,6 +210,13 @@ service cloud.firestore {
           && d.keys().hasOnly(['jenis', 'toko', 'nomor', 'status', 'uid', 'nama', 'at'])
           && (d.jenis == 'taut-kode' ? d.nomor.matches('^[1-9][0-9]{8,14}$') : !('nomor' in d));
       }
+      // Akun toko tidak punya perintah putus. Toko yang sudah tersambung tidak bisa ditautkan ulang olehnya, itu dijaga penghubung.
+      function tautToko(d) {
+        return d.jenis in ['taut-qr', 'taut-kode', 'batal-taut', 'sambung', 'taut-benar', 'taut-salah']
+          && akunToko(d.toko)
+          && d.keys().hasOnly(['jenis', 'toko', 'nomor', 'status', 'uid', 'nama', 'at'])
+          && (d.jenis == 'taut-kode' ? d.nomor.matches('^[1-9][0-9]{8,14}$') : !('nomor' in d));
+      }
       function khususAdmin(d) {
         return admin() && d.toko == '' && (
           (d.jenis == 'hitung-ulang' && d.keys().hasOnly(['jenis', 'toko', 'status', 'uid', 'nama', 'at']))
@@ -211,8 +227,8 @@ service cloud.firestore {
           || (d.jenis == 'sandi' && d.keys().hasOnly(['jenis', 'toko', 'sasaran', 'sandi', 'status', 'uid', 'nama', 'at']) && teks(d.sasaran, 8, 128) && teks(d.sandi, 8, 72)));
       }
       allow get: if masuk() && (resource == null || resource.data.uid == request.auth.uid);
-      allow create: if aktif() && sah(request.resource.data) && (perangkat(request.resource.data) || khususAdmin(request.resource.data));
-      allow delete: if aktif() && resource.data.uid == request.auth.uid;
+      allow create: if nyala() && sah(request.resource.data) && (perangkat(request.resource.data) || khususAdmin(request.resource.data) || tautToko(request.resource.data));
+      allow delete: if nyala() && resource.data.uid == request.auth.uid;
       allow list, update: if false;
     }
 
@@ -250,7 +266,7 @@ service cloud.firestore {
     /* ---------- catatan aktivitas: hanya bisa ditambah ---------- */
     match /wtAudit/{id} {
       allow read: if peran(['admin', 'manager', 'leader']) && (aku().toko == 'ALL' || resource.data.toko in aku().toko);
-      allow create: if aktif()
+      allow create: if nyala()
         && request.resource.data.keys().hasOnly(['at', 'uid', 'nama', 'peran', 'aksi', 'toko', 'ringkas'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.nama == aku().nama
@@ -258,7 +274,7 @@ service cloud.firestore {
         && request.resource.data.at == request.time
         && teks(request.resource.data.aksi, 2, 40)
         && teks(request.resource.data.ringkas, 0, 300)
-        && (request.resource.data.toko == '' || (teks(request.resource.data.toko, 2, 10) && lihat(request.resource.data.toko)));
+        && (request.resource.data.toko == '' || (teks(request.resource.data.toko, 2, 10) && (lihat(request.resource.data.toko) || akunToko(request.resource.data.toko))));
       allow update, delete: if false;
     }
   }
