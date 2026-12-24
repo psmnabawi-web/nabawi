@@ -15,7 +15,7 @@ export function layarMasuk(el, { masuk, pesan = "" }) {
     <label class="isian"><span>Username</span><input class="inp" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" required autofocus></label>
     ${isianSandi("sandi", "Kata sandi", "current-password")}
     <div class="salah" role="alert">${esc(pesan)}</div><button class="btn btn-utama btn-penuh">Masuk</button>
-    <p class="kecil redup-teks">Lupa kata sandi? Minta admin menekan Reset sandi di menu Pengguna.</p></form>`);
+    <p class="kecil redup-teks">Belum punya akun? Minta admin menambahkannya di menu Pengguna. Lupa kata sandi? Minta admin menekan Reset sandi.</p></form>`);
   const f = $("form", el);
   f.username.focus();
   f.onsubmit = async (e) => {

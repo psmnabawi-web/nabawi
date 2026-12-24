@@ -550,7 +550,8 @@ export async function excelInternal() {
   const isi = [
     ...Object.entries(I.isi).map(([n, x]) => [x.nama || "", n, BAGIAN[x.bagian] || BAGIAN.lain, x.toko || "", "Ditandai orang", x.oleh || "", cap(x)]),
     ...Object.entries(I.tokoIw).filter(([n]) => !I.isi[n]).map(([n, kode]) => [cariToko(kode)?.nama || kode, n, BAGIAN.toko, kode, "Otomatis: nomor WhatsApp toko", "", null]),
-    ...Object.entries(I.grup).filter(([n]) => !I.isi[n] && !I.tokoIw[n]).map(([n, grup]) => [kenal.get(n)?.nama || "", n, BAGIAN[kenal.get(n)?.bagian || tebakBagian(grup)] || BAGIAN.lain, "", `Otomatis: anggota grup ${grup}`, "", null]),
+    ...(I.pengirim || []).filter((n) => !I.isi[n] && !I.tokoIw[n]).map((n) => ["Nomor pengirim laporan", n, BAGIAN.pusat, "", "Otomatis: nomor pengirim laporan grup", "", null]),
+    ...Object.entries(I.grup).filter(([n]) => !I.isi[n] && !I.tokoIw[n] && !I.pengirim?.includes(n)).map(([n, grup]) => [kenal.get(n)?.nama || "", n, BAGIAN[kenal.get(n)?.bagian || tebakBagian(grup)] || BAGIAN.lain, "", `Otomatis: anggota grup ${grup}`, "", null]),
   ];
   isi.forEach((b) => ws.addRow(b));
   ws.getColumn(2).numFmt = "@";

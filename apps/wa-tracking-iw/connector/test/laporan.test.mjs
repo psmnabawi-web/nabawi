@@ -23,25 +23,32 @@ function sesiDb() {
     buat("ARIFIN", "6281234567805", "2026-11-20", "09:00", "Lama", "harga?"),
   ]);
 }
-function siapkan({ config = {}, kini = T("17:15"), token = "TOKEN-UJI", jawab = () => ({ status: true }), db } = {}) {
+/** lewat: "fonnte" memakai panggilan tiruan ke Fonnte, "nomor" memakai nomor pengirim tiruan. Isi yang dikirim sama-sama masuk ke `kirim`. */
+function siapkan({ lewat = "fonnte", config = {}, kini = T("17:15"), token = "TOKEN-UJI", jawab = () => ({ status: true }), hasil = () => ({ ok: true }), kendala = "", status = { ARIFIN: { status: "tersambung" } }, db } = {}) {
   const d = db || dbTiruan({ wtSesi: sesiDb(), wtRahasia: token ? { fonnte: { token } } : {} });
   const jam = { kini };
   const kirim = [];
+  const nomor = { kendala, kirim: async (grup, message, id) => { kirim.push({ target: grup, message, id }); return hasil(grup, kirim.length); } };
   const l = new Laporan({
-    db: d, catat: diam, setelan: () => SETELAN_AWAL, toko: () => toko, perangkat: () => ({ ARIFIN: { status: "tersambung" } }),
+    db: d, catat: diam, setelan: () => SETELAN_AWAL, toko: () => toko, perangkat: () => status, pengirim: () => ({ kendala: () => nomor.kendala, kirim: nomor.kirim, ambilGrup: async () => 7 }),
     daftar: () => ({ isi: {}, customer: {}, tokoIw: {}, grup: {}, multi: {} }), jam: () => jam.kini, tidur: async () => {},
     panggil: async (t, jalur, isi = {}) => { kirim.push({ t, jalur, ...isi }); return jawab(jalur, isi, kirim.length); },
   });
-  l.config = { ...LAPORAN_AWAL, aktif: true, grupManajemen: G(1), grupToko: { ARIFIN: G(2), TJ: G(3) }, diubahAt: T("08:00"), ...config };
-  return { l, db: d, jam, kirim, log: () => d.baca("wtLaporan", "status")?.log || [] };
+  l.config = { ...LAPORAN_AWAL, lewat, jam: ["17:15"], grupManajemen: G(1), grupToko: { ARIFIN: G(2), TJ: G(3) }, diubahAt: T("08:00"), ...config };
+  return { l, db: d, jam, kirim, nomor, log: () => d.baca("wtLaporan", "status")?.log || [] };
 }
 
 test("jadwal harian dan per waktu", () => {
-  const c = { ...LAPORAN_AWAL, jam: "17:15" };
-  assert.deepEqual(jadwalTiba(c, SETELAN_AWAL, T("17:14")), []);
-  assert.deepEqual(jadwalTiba(c, SETELAN_AWAL, T("17:15")).map((x) => x.kunci), [`${HARI}_harian`]);
-  assert.deepEqual(jadwalTiba(c, SETELAN_AWAL, T("20:15")), [], "telat lebih dari 3 jam tidak dikirim");
-  assert.deepEqual(jadwalTiba({ ...c, jam: "23:30" }, SETELAN_AWAL, T("00:20", "2026-12-23")).map((x) => x.kunci), [`${HARI}_harian`], "lewat tengah malam tetap laporan hari sebelumnya");
+  const c = { ...LAPORAN_AWAL };
+  const kunci = (cfg, ...jam) => jadwalTiba(cfg, SETELAN_AWAL, T(...jam)).map((x) => x.kunci);
+  assert.deepEqual(kunci(c, "09:59"), []);
+  assert.deepEqual(kunci(c, "10:00"), [`${HARI}_10:00`], "bawaannya jam 10.00 dan 14.00");
+  assert.deepEqual(kunci(c, "11:29"), [`${HARI}_10:00`]);
+  assert.deepEqual(kunci(c, "11:30"), [], "telat 1,5 jam tidak dikirim lagi");
+  assert.deepEqual(kunci(c, "14:00"), [`${HARI}_14:00`]);
+  assert.deepEqual(kunci({ ...c, jam: "17:15" }, "17:15"), [`${HARI}_17:15`], "pengaturan lama yang isinya satu jam");
+  assert.deepEqual(kunci({ ...c, jam: ["10:00", "10:30"] }, "10:40"), [`${HARI}_10:30`], "yang lebih baru menggantikan yang tertahan");
+  assert.deepEqual(kunci({ ...c, jam: ["23:30"] }, "00:20", "2026-12-23"), [`${HARI}_23:30`], "lewat tengah malam tetap laporan hari sebelumnya");
   const w = { ...c, jadwal: "waktu" };
   assert.deepEqual(jadwalTiba(w, SETELAN_AWAL, T("12:09")), []);
   assert.deepEqual(jadwalTiba(w, SETELAN_AWAL, T("12:10")).map((x) => x.kunci), [`${HARI}_pagi`]);
@@ -62,7 +69,7 @@ test("laporan harian: satu kali per grup, internal tidak dihitung leads, token t
   assert.equal(/628123/.test(x.kirim.map((k) => k.message).join()), false, "nomor customer tidak pernah utuh");
   x.jam.kini += 60e3;
   assert.equal(await x.l.cek(), 0, "menit berikutnya tidak dikirim lagi");
-  assert.deepEqual([x.log().length, x.log()[0].ok, x.log()[0].teks], [1, true, "Laporan Selasa, 22 Des 2026: 3 grup terkirim"]);
+  assert.deepEqual([x.log().length, x.log()[0].ok, x.log()[0].teks], [1, true, "Laporan jam 17.15, Selasa, 22 Des 2026: 3 grup terkirim"]);
   assert.equal(JSON.stringify([...x.db.isi.get("wtLaporan")]).includes("TOKEN-UJI"), false);
 });
 
@@ -97,7 +104,88 @@ test("token salah: berhenti di percobaan pertama, 3 kali putaran lalu menyerah",
   }
   assert.equal(x.kirim.length, 3, "satu panggilan per putaran");
   assert.equal(x.log().length, 3);
-  assert.match(x.log()[0].teks, /Gagal ke Manajemen, Arifin, Tunas Jaya: Token Fonnte salah atau sudah diganti\. Tidak dicoba lagi/);
+  assert.match(x.log()[0].teks, /Gagal ke Rekap semua toko, Arifin, Tunas Jaya: Token Fonnte salah atau sudah diganti\. Tidak dicoba lagi/);
+});
+
+test("lewat nomor pengirim: jam 10.00 dan 14.00, satu pesan untuk semua toko, tanpa rupiah", async () => {
+  const x = siapkan({ lewat: "nomor", kini: T("09:59"), config: { jam: ["10:00", "14:00"], grupToko: {} } });
+  const isi = [...x.db.isi.get("wtSesi").values()].find((s) => s.tanggal === HARI && s.nama === "Pak Budi");
+  Object.assign(isi, { hasil: "closing", nilai: 1250000 });
+  assert.equal(await x.l.cek(), 0);
+  x.jam.kini = T("10:00");
+  assert.equal(await x.l.cek(), 1);
+  x.jam.kini = T("10:01");
+  assert.equal(await x.l.cek(), 0, "tidak diulang");
+  x.jam.kini = T("14:00");
+  assert.equal(await x.l.cek(), 1);
+  assert.deepEqual(x.kirim.map((k) => k.target), [G(1), G(1)]);
+  assert.match(x.kirim[0].message, /Selasa, 22 Des 2026, sampai jam 10\.00/);
+  assert.match(x.kirim[1].message, /sampai jam 14\.00/);
+  assert.match(x.kirim[1].message, /Closing: 1 /);
+  assert.equal(/Rp/.test(x.kirim.map((k) => k.message).join()), false, "nilai rupiah tidak ikut kecuali dinyalakan");
+  assert.notEqual(x.kirim[0].id, x.kirim[1].id);
+  assert.match(x.kirim[0].id, /^3EB0[0-9A-F]{18}$/);
+  const y = siapkan({ lewat: "nomor", db: x.db, kini: T("14:05"), config: { jam: ["14:00"], grupToko: {}, nilai: true } });
+  assert.equal(await y.l.cek(), 1);
+  assert.match(y.kirim[0].message, /nilai Rp 1\.250\.000/);
+});
+
+test("nomor pengirim sedang putus: ditunggu, tidak menghabiskan jatah, lalu terkirim begitu tersambung", async () => {
+  const x = siapkan({ lewat: "nomor", kini: T("17:15"), kendala: "Nomor pengirim laporan sedang tidak tersambung" });
+  for (const jam of ["17:15", "17:16", "17:20", "17:21", "17:40"]) {
+    x.jam.kini = T(jam);
+    assert.equal(await x.l.cek(), 0);
+  }
+  assert.equal(x.kirim.length, 0);
+  assert.deepEqual([x.log().length, x.log()[0].ok], [1, false], "dicatat sekali saja");
+  assert.match(x.log()[0].teks, /Laporan jam 17\.15, .*: belum terkirim\. Nomor pengirim laporan sedang tidak tersambung\. Dikirim begitu siap, paling lambat jam 18\.45/);
+  x.nomor.kendala = "";
+  x.jam.kini = T("17:41");
+  assert.equal(await x.l.cek(), 3);
+  const y = siapkan({ lewat: "nomor", kendala: "Nomor pengirim laporan sedang tidak tersambung" });
+  await y.l.cek();
+  y.nomor.kendala = "";
+  y.jam.kini = T("18:45");
+  assert.equal(await y.l.cek(), 0, "sudah lewat batas");
+});
+
+test("percobaan ulang memakai tanda pesan yang sama, jadi di grup tampil sekali", async () => {
+  let n = 0;
+  const x = siapkan({ lewat: "nomor", config: { grupToko: {} }, hasil: () => (n++ ? { ok: true } : { ok: false, semua: true, alasan: "WhatsApp belum menjawab" }) });
+  assert.equal(await x.l.cek(), 0);
+  assert.match(x.log()[0].teks, /Gagal ke Rekap semua toko: WhatsApp belum menjawab\. Dicoba lagi 5 menit lagi/);
+  x.jam.kini += 5 * 60e3;
+  assert.equal(await x.l.cek(), 1);
+  assert.equal(x.kirim[0].id, x.kirim[1].id);
+});
+
+test("belum ada WhatsApp toko yang ditautkan: laporan dilewati dan dicatat, bukan dikirim kosong", async () => {
+  const x = siapkan({ lewat: "nomor", status: {}, db: dbTiruan({ wtSesi: {} }) });
+  assert.equal(await x.l.cek(), 0);
+  x.jam.kini += 60e3;
+  assert.equal(await x.l.cek(), 0);
+  assert.equal(x.kirim.length, 0);
+  assert.deepEqual([x.log().length, x.log()[0].lewati], [1, true]);
+  assert.match(x.log()[0].teks, /Rekap semua toko, Arifin, Tunas Jaya dilewati karena belum ada WhatsApp toko yang ditautkan/);
+  // Satu toko sudah ditautkan: rekapnya dikirim, toko yang belum ditautkan disebut di dalamnya.
+  const y = siapkan({ lewat: "nomor", db: dbTiruan({ wtSesi: {} }) });
+  assert.equal(await y.l.cek(), 2);
+  assert.match(y.kirim[0].message, /Belum ada chat hari ini: Arifin/);
+  assert.match(y.kirim[0].message, /WhatsApp toko belum ditautkan: Tunas Jaya, Al Fatih/);
+  assert.match(y.log()[0].teks, /2 grup terkirim\. Tunas Jaya dilewati/);
+});
+
+test("tes dan daftar grup lewat nomor pengirim", async () => {
+  const x = siapkan({ lewat: "nomor" });
+  await x.l.tes({ ke: "manajemen", grup: G(9) });
+  await x.l.tes({ ke: "manajemen", grup: G(9) });
+  assert.notEqual(x.kirim[0].id, x.kirim[1].id, "tes boleh diulang dan tampil lagi");
+  assert.equal(await x.l.ambilGrup(), 7);
+  await x.l.tes({ ke: "manajemen", grup: G(8), lewat: "fonnte" });
+  assert.equal(x.kirim[2].jalur, "/send", "pilihan di layar yang belum disimpan tetap dipakai");
+  x.nomor.kendala = "Nomor pengirim laporan belum ditautkan";
+  await assert.rejects(x.l.tes({ ke: "manajemen", grup: G(9) }), /belum ditautkan\./);
+  await assert.rejects(x.l.ambilGrup(), /belum ditautkan\./);
 });
 
 test("tidak ada kiriman mendadak: dimatikan, belum jamnya, atau baru dinyalakan setelah jamnya lewat", async () => {
@@ -112,7 +200,7 @@ test("tes dari aplikasi: terkirim ke grup yang dipilih, gagal dijelaskan", async
   const x = siapkan({ config: { aktif: false } });
   assert.deepEqual(await x.l.tes({ ke: "ARIFIN", grup: G(9) }), { ok: true });
   assert.deepEqual([x.kirim.length, x.kirim[0].target], [1, G(9)]);
-  assert.match(x.log()[0].teks, /Tes laporan Arifin: terkirim/);
+  assert.match(x.log()[0].teks, /^Tes Arifin: terkirim$/);
   const y = siapkan({ jawab: () => ({ status: false, reason: "request invalid on disconnected device" }) });
   await assert.rejects(y.l.tes({ ke: "manajemen", grup: G(9) }), /Nomor Fonnte sedang tidak tersambung\./);
   await assert.rejects(siapkan({ token: "" }).l.tes({ ke: "manajemen", grup: G(9) }), /Token Fonnte belum diisi/);

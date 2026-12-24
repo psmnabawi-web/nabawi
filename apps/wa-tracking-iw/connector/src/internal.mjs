@@ -1,4 +1,4 @@
-// Mengenali nomor internal tanpa diketik orang: nomor WhatsApp setiap toko dan anggota grup WhatsApp internal.
+// Mengenali nomor internal tanpa diketik orang: nomor WhatsApp setiap toko, nomor pengirim laporan, dan anggota grup WhatsApp internal.
 // Nomor yang chat ke banyak toko atau hampir setiap hari dicatat juga, tetapi hanya masuk "Perlu dicek".
 // Hasilnya ditulis ke wtInternal/otomatis (dibaca aplikasi) dan wtInternal/grup (daftar grup untuk dipilih admin).
 import { kataKena, tebakBagian } from "../../shared/engine.mjs";
@@ -27,6 +27,7 @@ export class DaftarInternal {
     this.manual = { isi: {}, customer: {} };
     this.pilihan = {};
     this.tokoIw = {};
+    this.pengirim = []; // nomor yang mengirim laporan ke grup, termasuk alamat tersembunyinya
     this.multi = {}; // nomor -> chat ke berapa toko dalam 30 hari
     this.sering = {}; // nomor -> berapa kali chat dengan toko yang paling sering, dalam 30 hari
     this.perToko = new Map(); // kode -> [{ id, nama, jumlah, anggota: [[kunci, …], …] }], hanya dari HP yang sudah menyala
@@ -41,10 +42,11 @@ export class DaftarInternal {
     const [otomatis, grup] = await Promise.all([this.#ref("otomatis").get(), this.#ref("grup").get()]);
     const o = otomatis.data() || {};
     this.tokoIw = o.tokoIw || {};
+    this.pengirim = o.pengirim || [];
     this.multi = o.multi || {};
     this.sering = o.sering || {};
     this.lama = { grup: o.grup || {}, daftar: grup.data()?.daftar || [] };
-    this.tertulis = { otomatis: rapi({ tokoIw: this.tokoIw, grup: this.lama.grup, multi: this.multi, sering: this.sering }), grup: rapi({ daftar: this.lama.daftar }) };
+    this.tertulis = { otomatis: rapi({ tokoIw: this.tokoIw, ...this.#isiPengirim(), grup: this.lama.grup, multi: this.multi, sering: this.sering }), grup: rapi({ daftar: this.lama.daftar }) };
   }
 
   /* ---------- sumber ---------- */
@@ -57,6 +59,16 @@ export class DaftarInternal {
     for (const n of ada) delete this.tokoIw[n];
     for (const n of baru) this.tokoIw[n] = kode;
     this.simpanNanti();
+  }
+  /** Nomor pengirim laporan juga bukan customer. Bila berganti nomor, yang lama dilepas. */
+  aturPengirim(kunci) {
+    const baru = kunci.filter(Boolean).sort();
+    if (!baru.length || baru.join() === this.pengirim.join()) return;
+    this.pengirim = baru;
+    this.simpanNanti();
+  }
+  #isiPengirim() {
+    return this.pengirim.length ? { pengirim: this.pengirim } : {};
   }
   /** Grup di HP satu toko: [{ id, nama, anggota: [[kunci nomor, kunci tersembunyi], …] }]. */
   aturGrup(kode, daftar) {
@@ -125,7 +137,7 @@ export class DaftarInternal {
     grup.sort((a, b) => b.toko.length - a.toko.length || a.nama.localeCompare(b.nama));
     // Kru yang sudah dikenali dari grupnya tidak perlu ikut di daftar yang sering chat.
     const sering = Object.fromEntries(Object.entries(this.sering).filter(([k]) => !anggota[k] && !this.tokoIw[k]));
-    return { otomatis: { tokoIw: this.tokoIw, grup: anggota, multi: this.multi, sering }, grup: { daftar: grup.slice(0, MAKS_GRUP) } };
+    return { otomatis: { tokoIw: this.tokoIw, ...this.#isiPengirim(), grup: anggota, multi: this.multi, sering }, grup: { daftar: grup.slice(0, MAKS_GRUP) } };
   }
   /** Bentuk yang dipakai kenaliSemua, sama persis dengan yang dipakai web. */
   untukKenali() {

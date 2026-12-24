@@ -1,7 +1,8 @@
 // DATA CONTOH. Semua nama, nomor, dan isi chat di file ini karangan untuk mencoba aplikasi, bukan data customer atau kru Inti Warna.
 // Chat dibuat dari naskah, lalu angkanya dihitung oleh mesin yang sama dengan aplikasi asli (shared/engine.mjs).
-import { SETELAN_AWAL, TOKO_AWAL, LAPORAN_AWAL } from "../../../shared/defaults.mjs";
+import { KODE_PENGIRIM, SETELAN_AWAL, TOKO_AWAL, LAPORAN_AWAL } from "../../../shared/defaults.mjs";
 import { dariWib, hariIni, hitungSesi, skorReview, tambahHari, urutkanPesan } from "../../../shared/engine.mjs";
+import { tanggalPanjang } from "../../../shared/laporan.mjs";
 
 const MENIT = 60e3;
 const HARI_CONTOH = 45;
@@ -313,6 +314,8 @@ export function buatContoh() {
   perangkat.PLAJU = { ...perangkat.PLAJU, status: "dikeluarkan", galat: "Perangkat dihapus dari HP toko. Tautkan ulang dengan QR.", sejak: now - 50 * MENIT };
   perangkat.KTP = { ...perangkat.KTP, status: "menyambung-ulang", galat: "Koneksi terputus, mencoba lagi otomatis.", sejak: now - 4 * MENIT };
 
+  perangkat[KODE_PENGIRIM] = { status: "tersambung", nomor: "628001119999", nama: "Laporan Inti Warna", sejak: now - 6 * 24 * 3600e3, galat: "" };
+
   const pengguna = [
     { uid: "u-admin", nama: "Admin Contoh", username: "admin", peran: "admin", toko: "ALL", area: "", aktif: true, masukTerakhir: now },
     { uid: "u-mgr", nama: "Manajemen Contoh", username: "manajemen", peran: "manager", toko: "ALL", area: "", aktif: true, masukTerakhir: now - 5 * 3600e3 },
@@ -323,16 +326,16 @@ export function buatContoh() {
   ];
 
   const grup = [
-    { id: "120363000000000001@g.us", nama: "Contoh: Manajemen Inti Warna" },
-    ...toko.map((t, i) => ({ id: `1203630000000001${String(i).padStart(2, "0")}@g.us`, nama: `Contoh: Grup ${t.nama}` })),
-  ];
+    { id: "120363000000000001@g.us", nama: "Contoh: Leader Toko IW" },
+    { id: "120363000000000002@g.us", nama: "Contoh: Pengumuman Inti Warna", tutup: true },
+    ...toko.slice(0, 3).map((t, i) => ({ id: `1203630000000001${String(i).padStart(2, "0")}@g.us`, nama: `Contoh: Kru ${t.nama}` })),
+  ].sort((a, b) => a.nama.localeCompare(b.nama));
   const laporan = {
-    ...structuredClone(LAPORAN_AWAL), aktif: true, tokenAda: true, grupManajemen: grup[0].id,
-    grupToko: Object.fromEntries(toko.map((t, i) => [t.kode, grup[i + 1].id])),
-    log: [
-      { at: dariWib(tambahHari(hari, -1), "17:15"), ok: true, teks: "Laporan harian terkirim ke 11 grup" },
-      { at: dariWib(tambahHari(hari, -2), "17:16"), ok: true, teks: "Laporan harian terkirim ke 11 grup (1 grup berhasil di percobaan ke-2)" },
-    ],
+    ...structuredClone(LAPORAN_AWAL), grupManajemen: "120363000000000001@g.us",
+    log: [["14:00", 0], ["10:00", 0], ["14:00", -1], ["10:00", -1]]
+      .map(([jam, h]) => ({ tanggal: tambahHari(hari, h), jam, at: dariWib(tambahHari(hari, h), jam) + 9e3 }))
+      .filter((x) => x.at < now)
+      .map(({ tanggal, jam, at }) => ({ at, ok: true, teks: `Laporan jam ${jam.replace(":", ".")}, ${tanggalPanjang(tanggal)}: 1 grup terkirim` })),
   };
 
   const audit = [];

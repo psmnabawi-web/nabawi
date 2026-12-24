@@ -273,6 +273,10 @@ test("Perangkat, QR, dan perintah: menautkan hanya admin dan kepala toko itu", a
   await assertFails(getDoc(doc(db("kep"), "wtTaut", "TJ")));
   for (const uid of ["mnj", "spv", "tim"]) await assertFails(getDoc(doc(db(uid), "wtTaut", "ARIFIN")));
   await assertFails(setDoc(doc(db("adm"), "wtPerangkat", "ARIFIN"), { status: "tersambung" }));
+  // Nomor pengirim laporan: hanya admin yang menautkan, dan hanya admin yang melihat QR-nya.
+  await assertSucceeds(getDoc(doc(db("adm"), "wtTaut", "_pengirim")));
+  for (const uid of ["mnj", "spv", "kep", "tim"]) await assertFails(getDoc(doc(db(uid), "wtTaut", "_pengirim")));
+  for (const uid of ["spv", "kep", "tim"]) await assertFails(getDoc(doc(db(uid), "wtPerangkat", "_pengirim")));
 
   const p = (uid, x) => ({ toko: "", status: "baru", uid, nama: orang[uid].nama, at: T(), ...x });
   let n = 0;
@@ -285,8 +289,18 @@ test("Perangkat, QR, dan perintah: menautkan hanya admin dan kepala toko itu", a
   await assertSucceeds(kirim("kep", { jenis: "taut-kode", toko: "ARIFIN", nomor: "6281234567890" }));
   await assertFails(kirim("kep", { jenis: "taut-kode", toko: "ARIFIN", nomor: "0812" }));
   await assertFails(kirim("kep", { jenis: "taut-kode", toko: "ARIFIN" }));
+  for (const jenis of ["taut-qr", "batal-taut", "sambung", "putus"]) {
+    await assertSucceeds(kirim("adm", { jenis, toko: "_pengirim" }));
+    for (const uid of ["mnj", "spv", "kep", "tim"]) await assertFails(kirim(uid, { jenis, toko: "_pengirim" }));
+  }
+  await assertSucceeds(kirim("adm", { jenis: "taut-kode", toko: "_pengirim", nomor: "6281234567890" }));
+  await assertFails(kirim("adm", { jenis: "taut-qr", toko: "_penghubung" }));
   await assertSucceeds(kirim("adm", { jenis: "hitung-ulang" }));
   await assertSucceeds(kirim("adm", { jenis: "grup" }));
+  await assertSucceeds(kirim("adm", { jenis: "grup", lewat: "fonnte" }));
+  await assertFails(kirim("adm", { jenis: "grup", lewat: "sms" }));
+  await assertSucceeds(kirim("adm", { jenis: "tes-laporan", ke: "manajemen", grup: "120363000000000000@g.us", lewat: "nomor", nilai: true }));
+  await assertFails(kirim("adm", { jenis: "tes-laporan", ke: "manajemen", grup: "120363000000000000@g.us", nilai: "ya" }));
   await assertSucceeds(kirim("adm", { jenis: "tes-laporan", ke: "manajemen", grup: "120363000000000000@g.us" }));
   await assertFails(kirim("adm", { jenis: "tes-laporan", ke: "manajemen", grup: "6281234567890" }));
   await assertSucceeds(kirim("adm", { jenis: "hapus-pengguna", sasaran: "tim-uji-1234" }));
@@ -309,7 +323,9 @@ test("Perangkat, QR, dan perintah: menautkan hanya admin dan kepala toko itu", a
 test("Laporan grup dan token: hanya admin, token tidak pernah bisa dibaca", async () => {
   const c = (x = {}) => ({ aktif: true, jadwal: "harian", jam: "17:30", grupManajemen: "120363000000000000@g.us", grupToko: { TJ: "120363000000000001@g.us" }, diubahAt: T(), diubahOleh: "Admin Uji", ...x });
   await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), c()));
-  await assertFails(setDoc(doc(db("adm"), "wtLaporan", "config"), c({ grupManajemen: "6281234567890" })));
+  await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), c({ lewat: "nomor", nilai: false, jam: ["10:00", "14:00"] })));
+  for (const x of [{ grupManajemen: "6281234567890" }, { jam: [] }, { jam: ["10:00", "25:00"] }, { jam: ["10:00", "14:00,15"] }, { jam: ["08:00", "10:00", "12:00", "14:00", "16:00"] }, { jam: [10] }, { lewat: "sms" }, { nilai: 1 }, { asing: true }])
+    await assertFails(setDoc(doc(db("adm"), "wtLaporan", "config"), c(x)));
   await assertFails(setDoc(doc(db("adm"), "wtLaporan", "status"), { log: [] }));
   await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), { tokenAda: true }, { merge: true }));
   await assertSucceeds(setDoc(doc(db("adm"), "wtRahasia", "fonnte"), { token: "token-uji-1234", uid: "adm", at: T() }));

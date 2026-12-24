@@ -1,5 +1,6 @@
 // Satu sambungan WhatsApp (perangkat tertaut) untuk satu toko. HANYA MEMBACA: tidak pernah mengirim pesan, tidak menandai dibaca
 // (tidak ada centang biru), dan tidak tampil online, supaya notifikasi di HP toko tetap muncul seperti biasa.
+// Nomor pengirim laporan memakai cara menautkan yang sama, tetapi bagian yang mengirim ada di pengirim.mjs dan tidak pernah dipakai nomor toko.
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DisconnectReason, delay, fetchLatestBaileysVersion, jidNormalizedUser, makeWASocket, useSqliteAuthState } from "baileys";
@@ -22,8 +23,12 @@ function versiWa() {
 }
 /** Tautan sah setelah HP toko menyetujuinya. Selama kode 8 huruf belum dipakai, nomornya (creds.me) sudah terisi tetapi creds.account masih kosong. */
 export const sudahTertaut = (creds) => !!(creds?.me?.id && creds.account);
-/** Sambungan WhatsApp yang sebenarnya. Uji memakai tiruannya. */
-export async function sambunganAsli({ berkas, catat }) {
+/**
+ * Sambungan WhatsApp yang sebenarnya. Uji memakai tiruannya.
+ * Nomor pengirim laporan mengganti tiga hal: `abaikan` (chat mana yang tidak dibuka), `riwayat` (chat lama ikut diunduh atau tidak),
+ * dan `cariPesan` (isi pesan yang pernah dikirim, bila ada anggota grup yang belum menerimanya).
+ */
+export async function sambunganAsli({ berkas, catat, abaikan = jidDiabaikan, riwayat = true, cariPesan = async () => undefined }) {
   const { state, saveCreds, close } = await useSqliteAuthState({ dbPath: berkas });
   const version = await versiWa();
   const sock = makeWASocket({
@@ -35,8 +40,9 @@ export async function sambunganAsli({ berkas, catat }) {
     markOnlineOnConnect: false,
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
-    shouldIgnoreJid: jidDiabaikan,
-    getMessage: async () => undefined,
+    shouldIgnoreJid: abaikan,
+    ...(riwayat ? {} : { shouldSyncHistoryMessage: () => false }),
+    getMessage: cariPesan,
   });
   sock.ev.on("creds.update", saveCreds);
   return { sock, tertaut: () => sudahTertaut(state.creds), tutup: close };
@@ -48,9 +54,10 @@ export class Perangkat {
    * saatStatus({ status, galat, … })              ditulis ke wtPerangkat
    * saatTaut({ qr } | { kode } | null)            ditulis ke wtTaut, hanya bisa dibuka admin dan kepala toko itu
    * saatNomor({ nomor, lid, nama }) → pesan galat bila nomornya tidak boleh dipakai, saatGrup(daftar)
+   * bacaChat = false hanya untuk nomor pengirim laporan: chat dan kontaknya tidak diproses. opsiSambungan diteruskan ke sambunganAsli
    */
-  constructor(kode, { folder, catat, buku, saatPesan, saatLama, saatStatus, saatTaut, saatNomor, saatGrup, sambungan = sambunganAsli, waktu = {} }) {
-    Object.assign(this, { kode, buku, saatPesan, saatLama, saatStatus, saatTaut, saatNomor, saatGrup, sambungan });
+  constructor(kode, { folder, catat, buku, saatPesan, saatLama, saatStatus, saatTaut, saatNomor, saatGrup, sambungan = sambunganAsli, opsiSambungan = {}, bacaChat = true, hp = "HP toko", gunanya = "mulai mencatat chat", waktu = {} }) {
+    Object.assign(this, { kode, buku, saatPesan, saatLama, saatStatus, saatTaut, saatNomor, saatGrup, sambungan, opsiSambungan, bacaChat, hp, gunanya });
     this.berkas = join(folder, `sesi-${kode}.db`);
     this.catat = catat.child({ toko: kode });
     this.waktu = { tenang: TENANG, riwayat: JEDA_RIWAYAT, maksRiwayat: MAKS_RIWAYAT, grup: 20e3, kode: 1500, ...waktu };
@@ -91,7 +98,7 @@ export class Perangkat {
     if (tautBaru) this.#hapusBerkas();
     else if (!this.adaTautan()) return;
     const urut = ++this.urut;
-    const s = await this.sambungan({ berkas: this.berkas, catat: this.catat, kode: this.kode });
+    const s = await this.sambungan({ berkas: this.berkas, catat: this.catat, kode: this.kode, ...this.opsiSambungan });
     if (urut !== this.urut) return void s.tutup?.();
     this.sock = s.sock;
     this.tutupAuth = s.tutup;
@@ -137,15 +144,17 @@ export class Perangkat {
       if (connection === "close") return this.#tertutup(lastDisconnect?.error, s.tertaut());
     }, kabar)));
 
-    sock.ev.on("messages.upsert", isi(({ messages = [], type }) => {
-      if (type === "notify" || type === "append") return this.#terimaPesan(messages);
-    }));
-    sock.ev.on("messaging-history.set", isi(({ messages = [], contacts = [] }) => {
-      this.#catatKontak(contacts);
-      return this.#terimaRiwayat(messages);
-    }));
-    sock.ev.on("contacts.upsert", isi((x) => this.#catatKontak(x)));
-    sock.ev.on("contacts.update", isi((x) => this.#catatKontak(x)));
+    if (this.bacaChat) {
+      sock.ev.on("messages.upsert", isi(({ messages = [], type }) => {
+        if (type === "notify" || type === "append") return this.#terimaPesan(messages);
+      }));
+      sock.ev.on("messaging-history.set", isi(({ messages = [], contacts = [] }) => {
+        this.#catatKontak(contacts);
+        return this.#terimaRiwayat(messages);
+      }));
+      sock.ev.on("contacts.upsert", isi((x) => this.#catatKontak(x)));
+      sock.ev.on("contacts.update", isi((x) => this.#catatKontak(x)));
+    }
 
     if (baru) this.#lapor("menyambung");
     else this.#laporkanBilaLama();
@@ -164,7 +173,7 @@ export class Perangkat {
     this.jagaPutus = true;
     this.#tunda("putus", this.waktu.tenang, () => {
       this.jagaPutus = false;
-      if (this.sock && !this.hidup) this.#lapor("menyambung-ulang", { galat: "Sambungan ke WhatsApp terputus. Periksa HP toko masih online." });
+      if (this.sock && !this.hidup) this.#lapor("menyambung-ulang", { galat: `Sambungan ke WhatsApp terputus. Periksa ${this.hp} masih online.` });
     });
   }
 
@@ -176,7 +185,7 @@ export class Perangkat {
     this.saatTaut(null);
     const tolak = this.saatNomor({ nomor, lid, nama: saya.name || saya.verifiedName || "" });
     if (tolak) {
-      this.catat.warn("nomor ini sudah dipakai toko lain, tautannya dilepas");
+      this.catat.warn("nomor ini tidak boleh dipakai di sini, tautannya dilepas");
       return this.putuskan("belum", tolak);
     }
     this.catat.info("tersambung");
@@ -196,7 +205,7 @@ export class Perangkat {
       return;
     }
     if ([DisconnectReason.loggedOut, DisconnectReason.forbidden, DisconnectReason.multideviceMismatch].includes(kode))
-      return this.lepas("dikeluarkan", "Tautan dilepas dari HP toko atau oleh WhatsApp. Tautkan lagi untuk mulai mencatat chat.");
+      return this.lepas("dikeluarkan", `Tautan dilepas dari ${this.hp} atau oleh WhatsApp. Tautkan lagi untuk ${this.gunanya}.`);
     if (kode === DisconnectReason.connectionReplaced) {
       await this.berhenti();
       return this.#lapor("kendala", { galat: "Sambungan ini diambil alih program lain. Tekan Sambung ulang." });
@@ -345,7 +354,7 @@ export class Perangkat {
     this.saatTaut(null);
     this.#lapor(status, { galat, ...(status === "belum" ? { nomor: "", nama: "" } : {}) });
   }
-  /** Keluar dari WhatsApp toko: hilang juga dari menu Perangkat tertaut di HP. */
+  /** Keluar dari WhatsApp nomor ini: hilang juga dari menu Perangkat tertaut di HP. */
   async putuskan(status = "belum", galat = "") {
     const { sock } = this;
     this.menutup = true; // kabar "keluar" dari WhatsApp tidak perlu diproses lagi

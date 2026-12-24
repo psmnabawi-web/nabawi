@@ -2,7 +2,7 @@
 // di sini diperiksa sekali lagi dari data pengguna terbaru sebelum dijalankan.
 import { FieldValue } from "firebase-admin/firestore";
 import { nomorSah } from "../../shared/engine.mjs";
-import { POLA } from "../../shared/defaults.mjs";
+import { KODE_PENGIRIM, POLA } from "../../shared/defaults.mjs";
 import { Tolak, ms } from "./galat.mjs";
 
 const BASI = 2 * 60e3; // perintah yang tertahan lebih lama dari ini tidak dijalankan, orangnya sudah melihat pesan gagal
@@ -15,10 +15,14 @@ export function periksa(p, orang, { toko, kini }) {
   if (kini - ms(p.at) > BASI) return "Perintah ini sudah terlalu lama menunggu. Ulangi dari aplikasi.";
   if (!orang || orang.aktif !== true || orang.gantiPassword !== false) return "Akun ini tidak aktif.";
   if (PERANGKAT.has(p.jenis)) {
-    if (!["admin", "leader"].includes(orang.peran) || !(orang.toko === "ALL" || (orang.toko || []).includes(p.toko))) return "Akun ini tidak boleh mengatur WhatsApp toko ini.";
-    const t = toko(p.toko);
-    if (!t) return "Tokonya tidak ditemukan.";
-    if (t.aktif === false && !["putus", "batal-taut"].includes(p.jenis)) return "Toko ini sedang tidak aktif. Aktifkan dulu di menu Toko.";
+    if (p.toko === KODE_PENGIRIM) {
+      if (orang.peran !== "admin") return "Nomor pengirim laporan hanya bisa diatur admin.";
+    } else {
+      if (!["admin", "leader"].includes(orang.peran) || !(orang.toko === "ALL" || (orang.toko || []).includes(p.toko))) return "Akun ini tidak boleh mengatur WhatsApp toko ini.";
+      const t = toko(p.toko);
+      if (!t) return "Tokonya tidak ditemukan.";
+      if (t.aktif === false && !["putus", "batal-taut"].includes(p.jenis)) return "Toko ini sedang tidak aktif. Aktifkan dulu di menu Toko.";
+    }
     if (p.jenis === "taut-kode" && !nomorSah(p.nomor || "")) return "Nomor WhatsApp-nya belum benar.";
     return "";
   }
@@ -27,6 +31,7 @@ export function periksa(p, orang, { toko, kini }) {
   if (["hapus-pengguna", "sandi"].includes(p.jenis) && (typeof p.sasaran !== "string" || !/^[\w-]{8,128}$/.test(p.sasaran))) return "Akunnya tidak ditemukan.";
   if (p.jenis === "hapus-pengguna" && p.sasaran === p.uid) return "Akun sendiri tidak bisa dihapus.";
   if (p.jenis === "sandi" && (typeof p.sandi !== "string" || p.sandi.length < 8 || p.sandi.length > 72)) return "Kata sandi minimal 8 karakter.";
+  if (["grup", "tes-laporan"].includes(p.jenis) && ![undefined, "nomor", "fonnte"].includes(p.lewat)) return "Cara kirimnya tidak dikenal. Muat ulang aplikasinya.";
   if (p.jenis === "tes-laporan" && !POLA.grup.test(p.grup || "")) return "Pilih grup tujuannya dulu.";
   return "";
 }

@@ -5,7 +5,7 @@ import { belumBertanya, dalamSla, kruSesi, leadSah, menungguBalasan, normalTeks,
 import { BAGIAN, HASIL, JENIS, SUHU } from "../../../shared/defaults.mjs";
 import { bukaRincian, hasilHtml, responHtml, suhuHtml, tandaHtml } from "../rincian.js";
 import { pasangPeriode, pilihanPeriode, rentang, teksRentang } from "../periode.js";
-import { muatSesi, segarkan } from "../muat.js";
+import { muatSesi, pencatatMuat, segarkan } from "../muat.js";
 import { klikKenali, tombolKenali } from "../tandai.js";
 
 const SEKALI = 50;
@@ -56,6 +56,7 @@ export const leads = {
     let tampil = SEKALI;
     let giliran = 0;
     let siap = false;
+    const pemuatan = pencatatMuat();
 
     const pilihan = (nama, nilai, isi) => `<select class="inp" name="${nama}" aria-label="${esc(isi[0][1])}">${isi.map(([k, n]) => `<option value="${esc(k)}" ${nilai === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
     el.innerHTML = `${kepala("Leads & Chat", `<span class="hanya-lebar">Satu baris = satu percakapan. Hanya customer yang bertanya yang dihitung leads.</span>`, `<button class="btn btn-garis" data-excel>${ikon("unduh", 18)}Unduh Excel</button>`)}
@@ -165,7 +166,7 @@ export const leads = {
       const g = ++giliran;
       if (tampilkan && !siap) $("#l-tabel", el).innerHTML = kosong("Memuat chat...");
       try {
-        const hasil = await muatSesi(rentang(saringan));
+        const hasil = await pemuatan.catat(muatSesi(rentang(saringan)));
         if (g !== giliran) return;
         semua = hasil;
         siap = true;
@@ -205,11 +206,12 @@ export const leads = {
       }
     };
     async function unduh(b) {
-      const daftar = terpilih();
-      const status = saringan.jenis === "customer" ? STATUS.find((x) => x[0] === saringan.status)[1] : `${JENIS[saringan.jenis]}${saringan.bagian ? `, ${BAGIAN[saringan.bagian]}` : ""}`;
-      if (!daftar.length) return toast("Tidak ada chat untuk diunduh.", "awas");
       await sibuk(b, "Menyiapkan", async () => {
         try {
+          await pemuatan.selesai();
+          const daftar = terpilih();
+          if (!daftar.length) return toast("Tidak ada chat untuk diunduh.", "awas");
+          const status = saringan.jenis === "customer" ? STATUS.find((x) => x[0] === saringan.status)[1] : `${JENIS[saringan.jenis]}${saringan.bagian ? `, ${BAGIAN[saringan.bagian]}` : ""}`;
           const { excelLeads } = await import("../excel.js");
           await excelLeads(daftar, { ...rentang(saringan), cakupan: judulKonteks(), status });
           toast("File Excel siap.", "ok");

@@ -5,13 +5,13 @@ import { boleh, dengar, sekarang, st, tokoKonteks } from "../state.js";
 import { nomorSah, rapikanNomor, tampilNomor } from "../../../shared/engine.mjs";
 import { STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
 
-const JENIS = { tersambung: "baik", "tunggu-qr": "awas", "tunggu-kode": "awas", menyambung: "awas", "menyambung-ulang": "awas", belum: "", dikeluarkan: "bahaya", kendala: "bahaya" };
+export const JENIS = { tersambung: "baik", "tunggu-qr": "awas", "tunggu-kode": "awas", menyambung: "awas", "menyambung-ulang": "awas", belum: "", dikeluarkan: "bahaya", kendala: "bahaya" };
 const status = (kode) => st.perangkat[kode]?.status || "belum";
 const BATAS_HIDUP = 6 * 60e3;
 export const penghubungHidup = () => !!st.penghubung?.at && sekarang() - st.penghubung.at < BATAS_HIDUP;
 
-const LANGKAH_QR = ["Buka WhatsApp di HP toko.", "Pilih titik tiga (Android) atau Setelan (iPhone), lalu Perangkat tertaut.", "Ketuk Tautkan perangkat, lalu arahkan kamera ke QR ini."];
-const LANGKAH_KODE = ["Buka WhatsApp di HP toko.", "Pilih titik tiga (Android) atau Setelan (iPhone), lalu Perangkat tertaut.", "Ketuk Tautkan perangkat, pilih Tautkan dengan nomor telepon saja.", "Ketik kode di atas."];
+const langkahQr = (hp) => [`Buka WhatsApp di ${hp}.`, "Pilih titik tiga (Android) atau Setelan (iPhone), lalu Perangkat tertaut.", "Ketuk Tautkan perangkat, lalu arahkan kamera ke QR ini."];
+const langkahKode = (hp) => [`Buka WhatsApp di ${hp}.`, "Pilih titik tiga (Android) atau Setelan (iPhone), lalu Perangkat tertaut.", "Ketuk Tautkan perangkat, pilih Tautkan dengan nomor telepon saja.", "Ketik kode di atas."];
 const langkah = (a) => `<ol class="langkah">${a.map((x) => `<li><span>${esc(x)}</span></li>`).join("")}</ol>`;
 
 function gambarQr(teks) {
@@ -21,28 +21,42 @@ function gambarQr(teks) {
   return q.createSvgTag({ scalable: true, margin: 0 });
 }
 
-/** Dialog tautkan: pilih cara, tampilkan QR atau kode, lalu tunggu sampai tersambung. */
-function tautkan(t) {
+/** Kalimat dialog untuk nomor toko. Nomor pengirim laporan memakai dialog yang sama dengan kalimatnya sendiri, lihat laporan.js. */
+const kalimatToko = (t) => ({
+  hp: "HP toko",
+  nomor: "Nomor WhatsApp toko",
+  awal: "Pakai nomor WhatsApp milik toko, bukan nomor pribadi. Cukup sekali, setelah itu tersambung terus.",
+  kecil: `Yang dibaca: chat 1 lawan 1, termasuk ${st.setelan.riwayatHari} hari terakhir, ditambah nama kontak dan daftar anggota grup untuk memisahkan customer dan internal. Isi chat grup dan status tidak dibaca. Aplikasi tidak mengirim pesan dari nomor toko dan tidak membuat centang biru.`,
+  berhasil: `WhatsApp ${t.pendek || t.nama} tersambung`,
+  lanjut: `Chat ${st.setelan.riwayatHari} hari terakhir sedang dibaca, butuh beberapa menit.`,
+  tutup: "Selesai",
+});
+
+/** Dialog tautkan: pilih cara, tampilkan QR atau kode, lalu tunggu sampai tersambung. kata.sesudah() dijalankan setelah berhasil dan ditutup. */
+export function tautkan(t, kata = kalimatToko(t)) {
   let lepasTaut = null;
   let cara = "";
   let selesai = false;
+  let awal = ""; // keadaan waktu mulai menautkan, supaya galat percobaan sebelumnya tidak dikira galat yang sekarang
+  const tanda = () => [st.perangkat[t.kode]?.status, st.perangkat[t.kode]?.sejak, st.perangkat[t.kode]?.galat].join("|");
   const d = dialog({
     kepala: `<div class="kepala-orang ${kelasToko(t)}"><i>${ikon("hp", 22)}</i><div><h2>Tautkan WhatsApp</h2><p>${esc(t.nama)}</p></div></div>`,
     saatTutup: () => {
       lepasTaut && lepasTaut();
       lepas();
       if (cara && !selesai) st.data.perintah("batal-taut", { toko: t.kode }).catch(() => {});
+      if (selesai) kata.sesudah?.();
     },
   });
   function pilihCara() {
-    d.isi.innerHTML = `<div class="form"><p>Pakai nomor WhatsApp milik toko, bukan nomor pribadi. Cukup sekali, setelah itu tersambung terus.</p>
+    d.isi.innerHTML = `<div class="form"><p>${esc(kata.awal)}</p>
       <div class="cara">
-        <button class="cara-pilih" data-cara="qr">${ikon("qr", 28)}<span><b>Scan QR</b><small>Aplikasi ini dibuka di laptop atau HP lain, lalu HP toko memindai QR</small></span></button>
-        <button class="cara-pilih" data-cara="kode">${ikon("tautan", 28)}<span><b>Pakai kode</b><small>Aplikasi ini dibuka di HP toko itu sendiri, lalu ketik 8 huruf kode di WhatsApp</small></span></button></div>
-      <label class="isian" id="t-nomor" hidden><span>Nomor WhatsApp toko</span><input class="inp" inputmode="tel" autocomplete="off" placeholder="0812 3456 7890" maxlength="20"><small>Kode hanya berlaku untuk nomor ini.</small></label>
+        <button class="cara-pilih" data-cara="qr">${ikon("qr", 28)}<span><b>Scan QR</b><small>Aplikasi ini dibuka di laptop atau HP lain, lalu ${esc(kata.hp)} memindai QR</small></span></button>
+        <button class="cara-pilih" data-cara="kode">${ikon("tautan", 28)}<span><b>Pakai kode</b><small>Aplikasi ini dibuka di ${esc(kata.hp)} itu sendiri, lalu ketik 8 huruf kode di WhatsApp</small></span></button></div>
+      <label class="isian" id="t-nomor" hidden><span>${esc(kata.nomor)}</span><input class="inp" inputmode="tel" autocomplete="off" placeholder="0812 3456 7890" maxlength="20"><small>Kode hanya berlaku untuk nomor ini.</small></label>
       <div class="salah" role="alert"></div>
       <div class="aksi" id="t-lanjut" hidden style="margin:0"><button class="btn btn-utama">Minta kode</button></div>
-      <p class="kecil redup-teks">Yang dibaca: chat 1 lawan 1, termasuk ${st.setelan.riwayatHari} hari terakhir, ditambah nama kontak dan daftar anggota grup untuk memisahkan customer dan internal. Isi chat grup dan status tidak dibaca. Aplikasi tidak mengirim pesan dari nomor toko dan tidak membuat centang biru.</p></div>`;
+      <p class="kecil redup-teks">${esc(kata.kecil)}</p></div>`;
     $('[data-cara="qr"]', d.isi).onclick = () => mulai("qr");
     $('[data-cara="kode"]', d.isi).onclick = () => {
       $("#t-nomor", d.isi).hidden = $("#t-lanjut", d.isi).hidden = false;
@@ -56,12 +70,14 @@ function tautkan(t) {
   }
   async function mulai(k, nomor) {
     cara = k;
+    awal = tanda();
     d.isi.innerHTML = `<div class="form" id="t-isi">${tunggu("Menyiapkan tautan...")}</div>`;
+    lepasTaut && lepasTaut();
     lepasTaut = st.data.tontonTaut(t.kode, (x) => {
       if (selesai || !cara) return;
-      if (x?.qr) d.isi.innerHTML = `<div class="form"><div class="qr">${gambarQr(x.qr)}</div>${langkah(LANGKAH_QR)}<p class="kecil redup-teks">QR berganti sendiri setiap sekitar 20 detik. Biarkan halaman ini terbuka.</p></div>`;
-      else if (x?.kode) d.isi.innerHTML = `<div class="form"><div class="kode-taut">${esc(x.kode)}</div>${langkah(LANGKAH_KODE)}<p class="kecil redup-teks">Kode berlaku beberapa menit untuk ${esc(tampilNomor(nomor || ""))}.</p></div>`;
-      else if (!["tunggu-qr", "tunggu-kode"].includes(status(t.kode))) d.isi.innerHTML = `<div class="form">${tunggu(status(t.kode) === "menyambung" ? "Menyambung ke WhatsApp. Biarkan WhatsApp di HP toko tetap terbuka..." : "Menyiapkan tautan...")}</div>`;
+      if (x?.qr) d.isi.innerHTML = `<div class="form"><div class="qr">${gambarQr(x.qr)}</div>${langkah(langkahQr(kata.hp))}<p class="kecil redup-teks">QR berganti sendiri setiap sekitar 20 detik. Biarkan halaman ini terbuka.</p></div>`;
+      else if (x?.kode) d.isi.innerHTML = `<div class="form"><div class="kode-taut">${esc(x.kode.replace(/^(\w{4})(\w{4})$/, "$1-$2"))}</div>${langkah(langkahKode(kata.hp))}<p class="kecil redup-teks">Kode berlaku beberapa menit untuk ${esc(tampilNomor(nomor || ""))}.</p></div>`;
+      else if (!["tunggu-qr", "tunggu-kode"].includes(status(t.kode))) d.isi.innerHTML = `<div class="form">${tunggu(status(t.kode) === "menyambung" ? `Menyambung ke WhatsApp. Biarkan WhatsApp di ${kata.hp} tetap terbuka...` : "Menyiapkan tautan...")}</div>`;
     });
     try {
       await st.data.perintah(k === "qr" ? "taut-qr" : "taut-kode", { toko: t.kode, nomor: nomor || "" });
@@ -77,8 +93,8 @@ function tautkan(t) {
     const p = st.perangkat[t.kode] || {};
     if (p.status === "tersambung") {
       selesai = true;
-      d.isi.innerHTML = `<div class="kosong">${ikon("centangBulat", 54, 1.6)}<b>WhatsApp ${esc(t.pendek || t.nama)} tersambung</b><p>${esc(tampilNomor(p.nomor))}. Chat ${st.setelan.riwayatHari} hari terakhir sedang dibaca, butuh beberapa menit.</p><button class="btn btn-utama" data-tutup>Selesai</button></div>`;
-    } else if (["kendala", "dikeluarkan", "belum"].includes(p.status) && p.galat) {
+      d.isi.innerHTML = `<div class="kosong">${ikon("centangBulat", 54, 1.6)}<b>${esc(kata.berhasil)}</b><p>${esc(tampilNomor(p.nomor))}. ${esc(kata.lanjut)}</p><button class="btn btn-utama" data-tutup>${esc(kata.tutup)}</button></div>`;
+    } else if (["kendala", "dikeluarkan", "belum"].includes(p.status) && p.galat && tanda() !== awal) {
       cara = "";
       d.isi.innerHTML = `<div class="form">${kosong("Belum berhasil tersambung", p.galat, `<button class="btn btn-utama" data-lagi>Coba lagi</button>`)}</div>`;
       $("[data-lagi]", d.isi).onclick = pilihCara;
@@ -97,7 +113,8 @@ export const whatsapp = {
         <li>Isi chat disimpan ${st.setelan.retensiHari} hari lalu isinya dihapus otomatis. Angkanya tetap ada.</li>
         <li>HP toko perlu online paling lama setiap 14 hari. Lewat dari itu WhatsApp memutus semua perangkat tertaut.</li>
         <li>Satu nomor WhatsApp bisa punya paling banyak 4 perangkat tertaut. Aplikasi ini memakai satu.</li>
-        <li>Sambungan memakai jalur WhatsApp Web, bukan API resmi WhatsApp Business. WhatsApp bisa memutusnya sewaktu-waktu, jadi jangan pakai nomor ini untuk kirim pesan massal.</li></ul></details></section>`;
+        <li>Sambungan memakai jalur WhatsApp Web, bukan API resmi WhatsApp Business. WhatsApp bisa memutusnya sewaktu-waktu, jadi jangan pakai nomor ini untuk kirim pesan massal.</li></ul></details></section>
+      ${boleh("atur") ? `<p class="kecil redup-teks">Nomor untuk mengirim laporan ke grup bukan nomor toko, dan ditautkan terpisah di <a href="#pengaturan/laporan">Pengaturan, Laporan grup</a>.</p>` : ""}`;
 
     function gambar() {
       const now = sekarang();

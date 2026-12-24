@@ -25,6 +25,27 @@ export async function muatSesi({ dari, sampai }) {
   // Dikenali setiap kali dibaca, jadi nomor yang baru ditandai internal langsung keluar dari hitungan lama juga.
   return [...kenali(lama.sesi), ...baru.filter((s) => s.tanggal >= live)];
 }
+/**
+ * Mengingat pemuatan yang terakhir diminta. Tombol Excel menunggunya dulu, jadi file yang diminta sebelum angkanya tampil
+ * tidak kosong, dan tidak berisi periode sebelumnya.
+ */
+export function pencatatMuat() {
+  let terakhir = Promise.resolve();
+  return {
+    catat: (janji) => (terakhir = janji),
+    async selesai() {
+      for (;;) {
+        const x = terakhir;
+        try {
+          await x;
+        } catch (e) {
+          if (x === terakhir) throw e;
+        }
+        if (x === terakhir) return;
+      }
+    },
+  };
+}
 /** Setelah hasil atau review disimpan, perbarui juga salinan yang diingat. */
 export function segarkan(s) {
   for (const x of ingatan.values()) {

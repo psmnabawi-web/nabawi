@@ -421,7 +421,7 @@ const tebakIsi = (kata) => (TEBAK_ISI.find(([, daftar]) => adaKata(kata, daftar)
 
 /**
  * Siapa yang chat di sebuah sesi: { jenis: "customer" | "cek" | "internal", bagian, sebab, manual }.
- * `daftar` = isi wtInternal: { isi, customer, tokoIw, grup, multi, sering }, kuncinya nomor. `namaToko` { kode: nama } hanya untuk keterangan.
+ * `daftar` = isi wtInternal: { isi, customer, tokoIw, pengirim, grup, multi, sering }, kuncinya nomor. `namaToko` { kode: nama } hanya untuk keterangan.
  * Urutannya dari yang paling pasti: ditandai orang, nomor WhatsApp toko IW, anggota grup internal, nama kontak.
  * Tanda yang masih bisa salah tidak langsung dibuang ke internal, tetapi masuk "Perlu dicek" supaya customer tidak hilang.
  */
@@ -439,6 +439,7 @@ export function kenaliSesi(s, daftar, setelan) {
   if (tanda) return internal(tanda.bagian, `Ditandai internal oleh ${tanda.oleh || "admin"}`, true);
   if (d.customer?.[n]) return { jenis: "customer", bagian: "", sebab: `Ditandai customer oleh ${d.customer[n].oleh || "admin"}`, manual: true };
   if (d.tokoIw?.[n]) return internal("toko", `Nomor WhatsApp toko ${d.namaToko?.[d.tokoIw[n]] || d.tokoIw[n]}`);
+  if (d.pengirim?.includes(n)) return internal("pusat", "Nomor pengirim laporan grup");
   if (d.grup?.[n]) return internal(tebakan() || tebakBagian(d.grup[n]), `Anggota grup WhatsApp ${d.grup[n]}`);
 
   const disimpan = !!nama && nama !== namaWa;

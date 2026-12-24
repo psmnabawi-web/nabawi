@@ -25,6 +25,15 @@ test("perintah admin tertutup untuk peran lain", () => {
     assert.match(cek(p, orang()), /hanya untuk admin/, p.jenis);
   }
 });
+test("nomor pengirim laporan: hanya admin", () => {
+  for (const jenis of ["taut-qr", "batal-taut", "sambung", "putus"]) {
+    assert.equal(cek({ jenis, toko: "_pengirim" }, admin), "", jenis);
+    for (const o of [orang(), orang({ peran: "manager", toko: "ALL" }), orang({ toko: ["_pengirim"] })]) assert.match(cek({ jenis, toko: "_pengirim" }, o), /hanya bisa diatur admin/, jenis);
+  }
+  assert.match(cek({ jenis: "taut-kode", toko: "_pengirim", nomor: "0812" }, admin), /Nomor/);
+  assert.equal(cek({ jenis: "grup", lewat: "nomor" }, admin), "");
+  assert.match(cek({ jenis: "grup", lewat: "sms" }, admin), /tidak dikenal/);
+});
 test("isi perintah yang janggal ditolak", () => {
   assert.match(cek({ jenis: "sambung", toko: "ARIFIN", at: KINI - 3 * 60e3 }, admin), /terlalu lama/);
   assert.match(cek({ jenis: "taut-qr", toko: "XX" }, admin), /tidak ditemukan/);

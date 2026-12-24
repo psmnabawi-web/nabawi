@@ -5,7 +5,7 @@ import { jamBuka, namaWaktu, rekap, rekapAlasan, rekapHarian, rekapInternal, rek
 import { BAGIAN } from "../../../shared/defaults.mjs";
 import { batangUrut, bingkai, garisPersen, kolom, meter, pasangTombolTabel, sembunyikanTip, terbagi } from "../grafik.js";
 import { pasangPeriode, pilihanPeriode, rentang, rentangSebelum, teksRentang } from "../periode.js";
-import { muatSesi } from "../muat.js";
+import { muatSesi, pencatatMuat } from "../muat.js";
 import { bukaLeads } from "./leads.js";
 
 const saringan = { periode: "bulan", dari: "", sampai: "" };
@@ -66,6 +66,7 @@ export const dashboard = {
     let lalu = null;
     let siap = false;
     let giliran = 0;
+    const pemuatan = pencatatMuat();
 
     el.innerHTML = `${kepala("Dashboard", `<span id="d-ket"></span>`, `<button class="btn btn-garis" data-excel>${ikon("unduh", 18)}Unduh Excel</button>`)}
       <div class="saring" id="d-saring">${pilihanPeriode(saringan)}</div><div class="isi-halaman" id="d-isi">${kosong("Memuat angka...")}</div>`;
@@ -178,7 +179,7 @@ export const dashboard = {
       const g = ++giliran;
       const rent = rentang(saringan);
       try {
-        const hasil = await muatSesi(rent);
+        const hasil = await pemuatan.catat(muatSesi(rent));
         if (g !== giliran) return;
         semua = hasil;
         siap = true;
@@ -201,9 +202,10 @@ export const dashboard = {
       if ("ulangi" in b.dataset) muat();
       if ("excel" in b.dataset)
         await sibuk(b, "Menyiapkan", async () => {
-          const isi = milik(semua);
-          if (!isi.length) return toast("Tidak ada data untuk diunduh.", "awas");
           try {
+            await pemuatan.selesai();
+            const isi = milik(semua);
+            if (!isi.length) return toast("Tidak ada data untuk diunduh.", "awas");
             const { excelDashboard } = await import("../excel.js");
             await excelDashboard(isi, { ...rentang(saringan), cakupan: judulKonteks(), toko: tokoKonteks() });
             toast("File Excel siap.", "ok");

@@ -5,7 +5,7 @@ export const APP = {
   nama: "WA Tracking",
   klien: "Inti Warna",
   slogan: "Memberi Warna untuk Bahagia",
-  versi: "1.2.0",
+  versi: "1.3.0",
 };
 
 export const PERAN = {
@@ -253,14 +253,19 @@ export function setelanDisimpan(setelan) {
   return isi;
 }
 
+/** Nomor WhatsApp khusus yang mengirim laporan ke grup. Bukan toko: chatnya tidak disimpan dan tidak dihitung. */
+export const KODE_PENGIRIM = "_pengirim";
+
 export const LAPORAN_AWAL = {
-  aktif: false,
-  jadwal: "harian", // "harian" | "waktu" (tiap akhir blok waktu: pagi, siang)
-  jam: "17:15", // ASUMSI: 15 menit setelah toko tutup
-  grupManajemen: "", // id grup WA untuk rekap semua toko
-  grupToko: {}, // { KODE: idGrup }
-  ringkasManajemen: true,
+  aktif: true, // tidak ada yang terkirim sebelum grup tujuannya dipilih dan nomor pengirimnya ditautkan
+  lewat: "nomor", // "nomor" = nomor pengirim yang ditautkan di aplikasi, "fonnte" = nomor di Fonnte
+  jadwal: "harian", // "harian" = jam tertentu setiap hari, "waktu" = tiap akhir blok waktu: pagi, siang
+  jam: ["10:00", "14:00"],
+  grupManajemen: "", // id grup WA untuk ringkasan semua toko
+  grupToko: {}, // { KODE: idGrup }, laporan satu toko ke grupnya sendiri
+  nilai: false, // nilai rupiah closing ikut ditulis
 };
+export const MAKS_JAM_LAPORAN = 4;
 
 export const DOMAIN_LOGIN = "wa.intiwarna.local";
 

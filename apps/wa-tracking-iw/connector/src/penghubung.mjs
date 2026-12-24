@@ -1,10 +1,11 @@
 // Penghubung WhatsApp WA Tracking Inti Warna: satu program yang menyala terus di satu mesin.
-// Menyambungkan 1 nomor per toko, membaca chat, menyusun sesi, menjalankan perintah dari aplikasi, dan mengirim laporan grup.
+// Menyambungkan 1 nomor per toko, membaca chat, menyusun sesi, menjalankan perintah dari aplikasi, dan mengirim laporan ke grup
+// dari satu nomor lain yang khusus untuk itu.
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FieldValue } from "firebase-admin/firestore";
-import { LAPORAN_AWAL, SETELAN_AWAL } from "../../shared/defaults.mjs";
+import { KODE_PENGIRIM, LAPORAN_AWAL, SETELAN_AWAL } from "../../shared/defaults.mjs";
 import { wib } from "../../shared/engine.mjs";
 import { Alur } from "./alur.mjs";
 import { buatCatatan } from "./catat.mjs";
@@ -13,6 +14,7 @@ import { Gudang, sambungFirebase } from "./gudang.mjs";
 import { DaftarInternal } from "./internal.mjs";
 import { BukuKontak } from "./kontak.mjs";
 import { Laporan } from "./laporan.mjs";
+import { Pengirim } from "./pengirim.mjs";
 import { Perangkat } from "./perangkat.mjs";
 import { Perintah } from "./perintah.mjs";
 
@@ -63,7 +65,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
   let berhenti = null;
   const toko = new Map();
   const pengguna = new Map();
-  const perangkat = new Map(); // kode -> Perangkat
+  const perangkat = new Map(); // kode -> Perangkat, dan KODE_PENGIRIM -> Pengirim
   const keadaan = {}; // kode -> isi wtPerangkat
   const dinyalakan = new Set();
   const kruToko = new Map(); // kode -> nama depan orang toko itu
@@ -95,6 +97,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     toko: () => [...toko.values()].sort((a, b) => (a.urut || 0) - (b.urut || 0)),
     perangkat: () => keadaan,
     daftar: () => internal.untukKenali(),
+    pengirim: () => alat(KODE_PENGIRIM),
     sebelumBaca: () => gudang.kuras({ paksa: true }),
     ...(panggilFonnte ? { panggil: panggilFonnte } : {}),
     ...(w.antarGrup === undefined ? {} : { tidur: () => new Promise((ya) => setTimeout(ya, w.antarGrup)) }),
@@ -123,10 +126,37 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
   }
 
   /* ---------- perangkat WhatsApp ---------- */
+  /** Toko lain, atau nomor pengirim, yang sudah memakai nomor ini. */
+  function pemakaiNomor(kode, kunci) {
+    for (const [k, q] of perangkat) if (k !== kode && q.adaTautan() && [keadaan[k]?.nomor, ...q.sendiri].some((n) => n && kunci.includes(n))) return k;
+    return "";
+  }
   function alat(kode) {
     if (perangkat.has(kode)) return perangkat.get(kode);
-    const p = new Perangkat(kode, {
+    const umum = {
       folder, catat, ...(sambungan ? { sambungan } : {}), waktu: w.perangkat,
+      saatStatus: (isi) => aturStatus(kode, isi),
+      saatTaut: (isi) => tulisUrut(kode, () => gudang.tulisTaut(kode, isi && { ...isi, at: Date.now() }), "kode tautan"),
+    };
+    const p = kode === KODE_PENGIRIM ? alatPengirim(umum) : alatToko(kode, umum);
+    perangkat.set(kode, p);
+    return p;
+  }
+  const alatPengirim = (umum) =>
+    new Pengirim({
+      ...umum,
+      saatNomor: ({ nomor, lid }) => {
+        const kunci = [nomor, lid].filter(Boolean);
+        const lain = pemakaiNomor(KODE_PENGIRIM, kunci);
+        if (lain) return `Nomor ini nomor WhatsApp toko ${namaToko(lain)}. Pakai nomor lain yang khusus untuk mengirim laporan.`;
+        internal.aturPengirim(kunci);
+        return "";
+      },
+      saatGrup: (daftar) => laporan.simpanGrup(daftar),
+    });
+  const alatToko = (kode, umum) =>
+    new Perangkat(kode, {
+      ...umum,
       buku: new BukuKontak({
         berkas: join(folder, `kontak-${kode}.json`), catat,
         saatGanti: (n) => alur.gantiNama(kode, n).catch((e) => catat.warn({ toko: kode, err: e }, "nama kontak belum diperbarui")),
@@ -139,19 +169,16 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
         for (const n of nomor) buku(kode).tandaiPernahChat(n);
         await alur.tandaiLama(kode, nomor);
       },
-      saatStatus: (isi) => aturStatus(kode, isi),
-      saatTaut: (isi) => tulisUrut(kode, () => gudang.tulisTaut(kode, isi && { ...isi, at: Date.now() }), "kode tautan"),
       saatNomor: ({ nomor, lid }) => {
         const kunci = [nomor, lid].filter(Boolean);
-        for (const [k, q] of perangkat) if (k !== kode && q.adaTautan() && [keadaan[k]?.nomor, ...q.sendiri].some((n) => n && kunci.includes(n))) return `Nomor ini sudah dipakai ${namaToko(k)}. Satu nomor hanya untuk satu toko.`;
+        const lain = pemakaiNomor(kode, kunci);
+        if (lain === KODE_PENGIRIM) return "Nomor ini dipakai untuk mengirim laporan ke grup. Pakai nomor WhatsApp milik toko.";
+        if (lain) return `Nomor ini sudah dipakai ${namaToko(lain)}. Satu nomor hanya untuk satu toko.`;
         internal.aturNomorToko(kode, kunci);
         return "";
       },
       saatGrup: (daftar) => internal.aturGrup(kode, daftar),
     });
-    perangkat.set(kode, p);
-    return p;
-  }
   /** Menyambung dan memutus satu toko dikerjakan satu per satu, walaupun perintahnya datang bersamaan. */
   const giliran = new Map();
   const bergiliran = (kode, kerja) => {
@@ -159,6 +186,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     giliran.set(kode, p.catch(() => {}));
     return p;
   };
+  const sebutan = (kode) => (kode === KODE_PENGIRIM ? "Nomor pengirim laporan" : "WhatsApp toko ini");
   const sambungkan = (kode) => bergiliran(kode, () => (berhenti ? undefined : alat(kode).mulai({ riwayatHari: setelan.riwayatHari })));
   async function sesuaikanToko() {
     for (const kode of toko.keys()) {
@@ -189,7 +217,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
   const akun = (uid) => db.collection("wtPengguna").doc(uid);
   const tidakAda = (e) => e.code === "auth/user-not-found";
   async function tautkan(kode, nomorKode = "") {
-    if (alat(kode).hidup) throw new Tolak("WhatsApp toko ini sudah tersambung. Putuskan dulu bila mau mengganti nomor.");
+    if (alat(kode).hidup) throw new Tolak(`${sebutan(kode)} sudah tersambung. Putuskan dulu bila mau mengganti nomor.`);
     await alat(kode).mulai({ tautBaru: true, nomorKode, riwayatHari: setelan.riwayatHari });
   }
   const perintah = new Perintah({
@@ -203,7 +231,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
       sambung: ({ toko: k }) =>
         bergiliran(k, () => {
           if (alat(k).hidup) return undefined;
-          if (!alat(k).adaTautan()) throw new Tolak("WhatsApp toko ini belum ditautkan. Tekan Tautkan.");
+          if (!alat(k).adaTautan()) throw new Tolak(`${sebutan(k)} belum ditautkan. Tekan Tautkan.`);
           return alat(k).mulai({ riwayatHari: setelan.riwayatHari });
         }),
       putus: ({ toko: k }) => bergiliran(k, () => alat(k).putuskan("belum")),
@@ -216,7 +244,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
           sedangHitung = false;
         }
       },
-      grup: async () => ({ n: await laporan.ambilGrup() }),
+      grup: async (p) => ({ n: await laporan.ambilGrup(p) }),
       "tes-laporan": (p) => laporan.tes(p),
       sandi: async ({ sasaran, sandi, nama }) => {
         if (!pengguna.has(sasaran)) throw new Tolak("Akunnya tidak ditemukan.");
@@ -306,16 +334,18 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
       }
       rmSync(berkasGagal, { force: true });
     }
-    for (const kode of toko.keys()) {
+    for (const kode of [...toko.keys(), KODE_PENGIRIM]) {
       const { status } = keadaan[kode] || {};
       if (!status || alat(kode).adaTautan() || ["belum", "dikeluarkan", "kendala"].includes(status)) continue;
       const pernah = ["tersambung", "menyambung-ulang"].includes(status);
       aturStatus(kode, { status: "belum", nomor: "", nama: "", galat: pernah ? "Tautannya tidak ada di mesin penghubung yang sekarang. Tautkan lagi." : "" });
     }
     siapToko = true;
+    if (alat(KODE_PENGIRIM).adaTautan()) sambungkan(KODE_PENGIRIM).catch((e) => catat.error({ toko: KODE_PENGIRIM, err: e }, "gagal menyambung"));
     await sesuaikanToko();
     await pantau(kol("wtPerintah").where("status", "==", "baru"), (s) => s.docChanges().forEach((c) => c.type === "added" && perintah.terima(c.doc.ref)));
-    catat.info({ toko: toko.size, tertaut: [...perangkat.values()].filter((p) => p.adaTautan()).length, sesi: n }, "penghubung siap");
+    const tertaut = [...perangkat].filter(([k, p]) => k !== KODE_PENGIRIM && p.adaTautan()).length;
+    catat.info({ toko: toko.size, tertaut, pengirim: alat(KODE_PENGIRIM).adaTautan(), sesi: n }, "penghubung siap");
   } catch (e) {
     lepas.forEach((f) => f());
     await gudang.tutup();
@@ -356,15 +386,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     harian = tanggal;
     const chat = await gudang.hapusChatLama(Date.now() - (setelan.retensiHari || 90) * HARI);
     const lama = await perintah.bersihkan();
-    const batas = Date.now() - 30 * HARI;
-    for (const n of new Set([...Object.keys(internal.multi), ...Object.keys(internal.sering)])) {
-      const catatan = (await gudang.kontakNomor(n)).filter((x) => x.terakhir >= batas);
-      internal.aturBanyak(n, new Set(catatan.map((x) => x.toko)).size);
-      if (!internal.sering[n]) continue;
-      const jumlah = [];
-      for (const x of catatan) jumlah.push((x.sesi || 0) < MIN_SERING ? 0 : await alur.jumlahChat(x.toko, n, batas));
-      internal.aturSering(n, Math.max(0, ...jumlah), { tepat: true });
-    }
+    await alur.hitungLagiNomor(internal);
     catat.info({ chat, perintah: lama }, "data lama dirapikan");
   }
   berkala(w.menit, "merapikan data lama", async () => {

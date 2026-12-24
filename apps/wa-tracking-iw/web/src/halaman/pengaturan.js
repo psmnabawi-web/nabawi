@@ -1,9 +1,9 @@
 // Pengaturan: target, jam buka, kata kunci label, alasan, checklist review, dan laporan ke grup WhatsApp.
-import { $, $$, esc, ikon, kapan, kepala, kosong, pil, sibuk, tanya, titik, toast } from "../ui.js";
-import { cariToko, sekarang, st, tanggalIni, tokoKu } from "../state.js";
-import { BAGIAN, DAFTAR_KATA, LAPORAN_AWAL, POLA, SETELAN_AWAL } from "../../../shared/defaults.mjs";
+import { $, $$, esc, ikon, kepala, pil, sibuk, tanya, toast } from "../ui.js";
+import { sekarang, st } from "../state.js";
+import { bagianLaporan } from "./laporan.js";
+import { BAGIAN, DAFTAR_KATA, POLA, SETELAN_AWAL } from "../../../shared/defaults.mjs";
 import { hitungSesi, keMenit, kenaliSesi, leadSah, normalTeks, suhuPesan } from "../../../shared/engine.mjs";
-import { teksLaporanManajemen, teksLaporanToko } from "../../../shared/laporan.mjs";
 
 const TAB = [["target", "Target & waktu"], ["kata", "Kata kunci"], ["alasan", "Alasan tidak closing"], ["review", "Checklist review"], ["laporan", "Laporan grup"]];
 let tabAktif = "target";
@@ -40,9 +40,11 @@ const salinan = (x) => structuredClone(x);
 
 export const pengaturan = {
   judul: "Pengaturan",
-  buka(el) {
+  /** bagian: tab yang langsung dibuka, dari alamat seperti #pengaturan/laporan. */
+  buka(el, bagian = "") {
     let kotor = false;
-    let lepas = null;
+    let alatLaporan = null; // hanya selama tab Laporan grup terbuka
+    if (TAB.some(([k]) => k === bagian)) tabAktif = bagian;
     el.innerHTML = `${kepala("Pengaturan", `Berlaku untuk semua toko. Angka bertanda ${asumsi} adalah titik awal, ganti bila Inti Warna sudah punya angka resmi.`)}
       <div class="tab" role="tablist" aria-label="Bagian pengaturan">${TAB.map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tabAktif === k}">${esc(n)}</button>`).join("")}</div><div id="s-isi"></div>`;
     const isi = () => $("#s-isi", el);
@@ -237,102 +239,7 @@ export const pengaturan = {
 
     /* ---------- laporan grup ---------- */
     function laporan() {
-      let cfg = null;
-      let pratinjau = "";
-      isi().innerHTML = kosong("Memuat laporan grup...");
-      const toko = tokoKu();
-      const teks = (ke) => {
-        const awal = `${tanggalIni().slice(0, 7)}-01`;
-        const sesi = st.sesi.filter((s) => s.tanggal >= awal);
-        const umum = { sesi, tanggal: tanggalIni(), setelan: st.setelan, now: sekarang() };
-        return ke === "manajemen" ? teksLaporanManajemen({ ...umum, toko, perangkat: st.perangkat }) : teksLaporanToko({ ...umum, toko: cariToko(ke), putus: st.perangkat[ke]?.status !== "tersambung" });
-      };
-      const wa = (t) => esc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
-      const pilihGrup = (nama, nilai, label) => {
-        const ada = cfg.grup || [];
-        return `<select class="inp" name="${nama}" aria-label="${esc(label)}"><option value="">Tidak dikirim</option>${ada.map((g) => `<option value="${esc(g.id)}" ${g.id === nilai ? "selected" : ""}>${esc(g.nama)}</option>`).join("")}${nilai && !ada.some((g) => g.id === nilai) ? `<option value="${esc(nilai)}" selected>${esc(nilai)}</option>` : ""}</select>`;
-      };
-      function gambar() {
-        const now = sekarang();
-        const log = cfg.log || [];
-        isi().innerHTML = `<form class="form" novalidate><section class="kartu"><header class="kartu-kepala"><div><h2>Kirim laporan otomatis</h2><p>Dikirim lewat nomor Fonnte, bukan dari nomor WhatsApp toko</p></div>${cfg.aktif ? pil("Menyala", "baik") : pil("Mati")}</header>
-            <label class="centang"><input type="checkbox" name="aktif" ${cfg.aktif ? "checked" : ""}><span><b>Kirim laporan ke grup secara otomatis</b></span></label>
-            <div class="form-2" style="margin-top:12px"><label class="isian"><span>Jadwal</span><select class="inp" name="jadwal"><option value="harian" ${cfg.jadwal !== "waktu" ? "selected" : ""}>Sekali sehari</option><option value="waktu" ${cfg.jadwal === "waktu" ? "selected" : ""}>Setiap akhir pembagian waktu (${esc(st.setelan.waktu.map((w) => w.nama).join(", "))})</option></select></label>
-            <label class="isian" data-jam><span>Jam kirim (WIB) ${asumsi}</span><input class="inp" type="time" name="jam" value="${esc(cfg.jam || LAPORAN_AWAL.jam)}"></label></div></section>
-          <section class="kartu"><header class="kartu-kepala"><div><h2>Grup tujuan</h2><p>Laporan grup hanya menampilkan 4 angka terakhir nomor customer</p></div><button type="button" class="btn btn-garis btn-kecil" data-grup>${ikon("ulang", 16)}Ambil daftar grup</button></header>
-            <div class="grup-tujuan"><div class="atur-baris"><span><b>Manajemen</b><small>Rekap semua toko</small></span>${pilihGrup("g-manajemen", cfg.grupManajemen, "Grup manajemen")}</div>
-            ${toko.map((t) => `<div class="atur-baris"><span class="nama-toko">${titik(t)}<b>${esc(t.nama)}</b></span>${pilihGrup(`g-${t.kode}`, cfg.grupToko?.[t.kode], `Grup ${t.nama}`)}</div>`).join("")}</div></section>
-          <div class="salah" role="alert"></div><div class="aksi" style="margin:0"><button class="btn btn-utama">Simpan laporan grup</button></div></form>
-          <div class="kolom-2"><section class="kartu"><header class="kartu-kepala"><div><h2>Pratinjau</h2><p>Isi yang sama dengan yang dikirim, memakai data sekarang</p></div></header>
-            <select class="inp" id="p-ke" aria-label="Laporan yang dilihat"><option value="manajemen">Rekap manajemen</option>${toko.map((t) => `<option value="${esc(t.kode)}">${esc(t.nama)}</option>`).join("")}</select>
-            <div class="pratinjau" id="p-teks" style="margin-top:12px"></div><div class="aksi"><button class="btn btn-garis" data-tes>${ikon("kirim", 18)}Kirim tes ke grup ini</button></div></section>
-          <div class="form"><section class="kartu"><header class="kartu-kepala"><div><h2>Token Fonnte</h2><p>Disimpan di server, tidak bisa dibaca lagi dari aplikasi</p></div>${cfg.tokenAda ? pil("Sudah diisi", "baik") : pil("Belum diisi", "awas")}</header>
-            <form id="p-token" class="deret-isian" autocomplete="off"><input class="inp" type="password" name="token" aria-label="Token Fonnte" placeholder="${cfg.tokenAda ? "Ganti token" : "Tempel token di sini"}" autocomplete="new-password" maxlength="100"><button class="btn btn-garis">Simpan token</button></form></section>
-          <section class="kartu"><header class="kartu-kepala"><div><h2>Riwayat kirim</h2></div></header>${log.length ? `<ul class="riwayat-kirim">${log.slice(0, 12).map((x) => `<li>${x.ok ? pil("Berhasil", "baik") : pil("Gagal", "bahaya")}<span>${esc(x.teks)}<small>${kapan(x.at, now)}</small></span></li>`).join("")}</ul>` : kosong("Belum ada kiriman")}</section></div></div>`;
-        const f = $("form", el);
-        const jam = () => ($("[data-jam]", f).hidden = f.jadwal.value === "waktu");
-        f.jadwal.addEventListener("change", jam);
-        jam();
-        f.oninput = tandaKotor;
-        const ke = $("#p-ke", el);
-        ke.value = pratinjau || "manajemen";
-        const lihat = () => { pratinjau = ke.value; $("#p-teks", el).innerHTML = wa(teks(ke.value)); };
-        ke.onchange = lihat;
-        lihat();
-        const susun = () => ({ aktif: f.aktif.checked, jadwal: f.jadwal.value, jam: f.jam.value || LAPORAN_AWAL.jam, grupManajemen: f["g-manajemen"].value, grupToko: Object.fromEntries(toko.map((t) => [t.kode, f[`g-${t.kode}`].value]).filter(([, v]) => v)) });
-        f.onsubmit = async (e) => {
-          e.preventDefault();
-          const baru = susun();
-          const salah = $(".salah", f);
-          salah.textContent = baru.aktif && !baru.grupManajemen && !Object.keys(baru.grupToko).length ? "Pilih minimal satu grup tujuan sebelum menyalakan laporan." : baru.aktif && !cfg.tokenAda ? "Isi token Fonnte dulu sebelum menyalakan laporan." : "";
-          if (salah.textContent) return;
-          try {
-            await sibuk($(".btn-utama", f), "Menyimpan", () => st.data.simpanLaporan(baru));
-            kotor = false;
-            toast(baru.aktif ? "Laporan grup menyala." : "Laporan grup dimatikan.", "ok");
-          } catch (x) {
-            salah.textContent = `Gagal disimpan: ${x.message}`;
-          }
-        };
-        $("[data-grup]", el).onclick = async (e) => {
-          try {
-            const n = await sibuk(e.currentTarget, "Mengambil", () => st.data.ambilGrup());
-            toast(`${n} grup ditemukan.`, "ok");
-          } catch (x) {
-            toast(`Gagal: ${x.message}`, "galat", 6000);
-          }
-        };
-        $("[data-tes]", el).onclick = async (e) => {
-          const b = e.currentTarget;
-          const id = ke.value === "manajemen" ? f["g-manajemen"].value : f[`g-${ke.value}`].value;
-          const nama = (cfg.grup || []).find((g) => g.id === id)?.nama;
-          if (!id) return toast("Pilih grup tujuannya dulu.", "awas");
-          if (!(await tanya(`Laporan ini dikirim sekarang ke grup "${nama || id}". Semua anggota grup akan membacanya.`, { judul: "Kirim tes", ya: "Kirim sekarang" }))) return;
-          try {
-            await sibuk(b, "Mengirim", () => st.data.tesLaporan({ ke: ke.value, grup: id, nama }));
-            toast("Tes diproses, hasilnya ada di Riwayat kirim.", "ok");
-          } catch (x) {
-            toast(`Gagal: ${x.message}`, "galat", 6000);
-          }
-        };
-        $("#p-token", el).onsubmit = async (e) => {
-          e.preventDefault();
-          const v = e.target.token.value.trim();
-          if (v.length < 8) return toast("Token terlalu pendek.", "awas");
-          try {
-            await sibuk($("button", e.target), "Menyimpan", () => st.data.simpanToken(v));
-            toast("Token disimpan.", "ok");
-          } catch (x) {
-            toast(`Gagal: ${x.message}`, "galat", 6000);
-          }
-        };
-      }
-      lepas = st.data.tontonLaporan((x) => {
-        const awal = !cfg;
-        const grupBaru = (x.grup || []).length !== (cfg?.grup || []).length;
-        cfg = x;
-        if (awal || !kotor || grupBaru) gambar();
-      });
+      alatLaporan = bagianLaporan(isi(), { kotor: () => kotor, aturKotor: (ya) => (kotor = ya) });
     }
 
     const TAMPIL = {
@@ -343,11 +250,14 @@ export const pengaturan = {
       laporan,
     };
     function buka(k) {
-      lepas && lepas();
-      lepas = null;
+      alatLaporan?.tutup();
+      alatLaporan = null;
       kotor = false;
       tabAktif = k;
-      $$("[data-tab]", el).forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === k)));
+      $$("[data-tab]", el).forEach((b) => {
+        b.setAttribute("aria-selected", String(b.dataset.tab === k));
+        if (b.dataset.tab === k) b.parentElement.scrollLeft = b.offsetLeft - b.parentElement.offsetLeft - 16; // di HP deretan tab lebih lebar dari layar
+      });
       TAMPIL[k]();
     }
     el.addEventListener("click", async (e) => {
@@ -358,9 +268,12 @@ export const pengaturan = {
     });
     buka(tabAktif);
     return {
-      perbarui: (apa) => apa === "dasar" && !kotor && tabAktif !== "laporan" && buka(tabAktif),
+      perbarui(apa) {
+        if (alatLaporan) alatLaporan.perbarui(apa);
+        else if (apa === "dasar" && !kotor) buka(tabAktif);
+      },
       bolehPergi: async () => !kotor || !!(await tanya("Perubahan di Pengaturan belum disimpan dan akan hilang.", { judul: "Tinggalkan halaman", ya: "Tinggalkan" })),
-      tutup: () => lepas && lepas(),
+      tutup: () => alatLaporan?.tutup(),
     };
   },
 };

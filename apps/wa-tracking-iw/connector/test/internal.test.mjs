@@ -36,6 +36,25 @@ test("anggota grup internal jadi nomor internal, termasuk alamat tersembunyinya"
   assert.equal(siapa("628110000001").sebab, "Nomor WhatsApp toko IW Arifin Ahmad");
 });
 
+test("nomor pengirim laporan jadi internal, dan yang lama dilepas waktu nomornya diganti", async () => {
+  const d = baru();
+  await d.muat();
+  d.aturNomorToko("ARIFIN", ["628110000001"]);
+  await d.simpan();
+  assert.equal("pengirim" in d.dbUji.baca("wtInternal", "otomatis"), false, "tidak ditulis selama belum ada");
+  d.aturPengirim(["628110000099", "lid900000000000099"]);
+  await d.simpan();
+  assert.deepEqual(d.dbUji.baca("wtInternal", "otomatis").pengirim, ["628110000099", "lid900000000000099"]);
+  const siapa = (x, nomor) => kenaliSesi({ nomor, nama: "", suhu: "hot", awalMasuk: true }, x.untukKenali(), SETELAN_AWAL);
+  assert.deepEqual([siapa(d, "628110000099").jenis, siapa(d, "628110000099").sebab], ["internal", "Nomor pengirim laporan grup"]);
+  const e = baru(d.dbUji);
+  await e.muat();
+  assert.equal(siapa(e, "lid900000000000099").jenis, "internal", "tetap dikenali setelah penghubung dinyalakan ulang");
+  e.aturPengirim(["628110000098"]);
+  await e.simpan();
+  assert.deepEqual(e.dbUji.baca("wtInternal", "otomatis").pengirim, ["628110000098"]);
+});
+
 test("dua toko di grup yang sama dikenali dari anggotanya, walaupun baru satu HP yang melapor", async () => {
   const d = baru();
   await d.muat();

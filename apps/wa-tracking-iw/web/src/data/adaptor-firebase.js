@@ -10,7 +10,7 @@ import {
   clearIndexedDbPersistence, collection, connectFirestoreEmulator, deleteDoc, deleteField, doc, getDoc, getDocs, initializeFirestore, limit, memoryLocalCache, onSnapshot, orderBy,
   persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc, terminate, updateDoc, where, writeBatch,
 } from "firebase/firestore";
-import { BAGIAN, DOMAIN_LOGIN, LAPORAN_AWAL, SETELAN_AWAL, TOKO_AWAL, setelanDisimpan } from "../../../shared/defaults.mjs";
+import { BAGIAN, DOMAIN_LOGIN, KODE_PENGIRIM, LAPORAN_AWAL, SETELAN_AWAL, TOKO_AWAL, setelanDisimpan } from "../../../shared/defaults.mjs";
 import { dariWib, skorReview, tambahHari } from "../../../shared/engine.mjs";
 
 const PESAN_KELUAR = "wa-iw:pesan-keluar";
@@ -377,12 +377,16 @@ export async function adaptorFirebase() {
           baru = false;
           u = (await signInWithEmailAndPassword(auth, surel(username), sandi).catch(() => { throw e; })).user;
         }
-        const b = writeBatch(db);
-        b.update(dok("wtAwal", "admin"), { kode, uid: u.uid, dipakai: true, at: serverTimestamp() });
-        b.set(dok("wtPengguna", u.uid), {
-          nama, username, peran: "admin", toko: "ALL", area: "", aktif: true, gantiPassword: false, masukTerakhir: serverTimestamp(), dibuatAt: serverTimestamp(), dibuatOleh: nama,
-        });
-        await b.commit();
+        const jadikanAdmin = (kode) => {
+          const b = writeBatch(db);
+          b.update(dok("wtAwal", "admin"), { kode, uid: u.uid, dipakai: true, at: serverTimestamp() });
+          b.set(dok("wtPengguna", u.uid), {
+            nama, username, peran: "admin", toko: "ALL", area: "", aktif: true, gantiPassword: false, masukTerakhir: serverTimestamp(), dibuatAt: serverTimestamp(), dibuatOleh: nama,
+          });
+          return b.commit();
+        };
+        // Aplikasi chat sering memotong garis bawah di ujung tautan, jadi kodenya dicoba sekali lagi dengan garis bawah.
+        await jadikanAdmin(kode).catch((e) => (e.code === "permission-denied" ? jadikanAdmin(`${kode}_`) : Promise.reject(e)));
       } catch (e) {
         if (u && baru) await deleteUser(u).catch(() => {});
         else if (u) await signOut(auth).catch(() => {});
@@ -416,7 +420,7 @@ export async function adaptorFirebase() {
       const bercap = (x) => Object.fromEntries(Object.entries(x || {}).map(([n, v]) => [n, { ...v, at: ms(v.at) }]));
       const kirim = () =>
         toko && setelan && manual && otomatis &&
-        fn({ toko, setelan, internal: { isi: manual.isi, customer: manual.customer, tokoIw: otomatis.tokoIw || {}, grup: otomatis.grup || {}, multi: otomatis.multi || {}, sering: otomatis.sering || {} } });
+        fn({ toko, setelan, internal: { isi: manual.isi, customer: manual.customer, tokoIw: otomatis.tokoIw || {}, pengirim: otomatis.pengirim || [], grup: otomatis.grup || {}, multi: otomatis.multi || {}, sering: otomatis.sering || {} } });
       const a = tontonGabung([query(kol("wtToko"))], (d) => ({ area: "", pendek: "", jamBuka: "", jamTutup: "", ...d.data(), id: d.id, kode: d.id }), (x) => {
         toko = x;
         kirim();
@@ -525,8 +529,10 @@ export async function adaptorFirebase() {
         else if (d.exists()) perangkat[d.id] = d.data();
         else delete perangkat[d.id];
       };
-      const kirim = () => fn({ perangkat: Object.fromEntries(kode.filter((k) => perangkat[k]).map((k) => [k, perangkat[k]])), penghubung });
-      if (profil.toko === "ALL")
+      const semua = profil.toko === "ALL";
+      const tampil = semua ? [...kode, KODE_PENGIRIM] : kode;
+      const kirim = () => fn({ perangkat: Object.fromEntries(tampil.filter((k) => perangkat[k]).map((k) => [k, perangkat[k]])), penghubung });
+      if (semua)
         return pantau(query(kol("wtPerangkat")), (s) => {
           s.docChanges().forEach((c) => (c.type === "removed" ? delete perangkat[c.doc.id] : terima(c.doc)));
           kirim();
@@ -540,7 +546,8 @@ export async function adaptorFirebase() {
       const catat = {
         "taut-qr": ["Tautkan WhatsApp", "Lewat QR"], "taut-kode": ["Tautkan WhatsApp", "Lewat kode"], sambung: ["Sambung ulang WhatsApp", "Diminta dari aplikasi"], putus: ["Putuskan WhatsApp", "Perangkat dilepas"], "hitung-ulang": ["Hitung ulang", `${hasil.n || 0} sesi`],
       }[jenis];
-      if (catat) setDoc(dok("wtAudit"), catatan(catat[0], toko, catat[1])).catch(() => {});
+      const pengirim = toko === KODE_PENGIRIM;
+      if (catat) setDoc(dok("wtAudit"), catatan(catat[0], pengirim ? "" : toko, pengirim ? `Nomor pengirim laporan. ${catat[1]}` : catat[1])).catch(() => {});
       return hasil;
     },
 
@@ -592,17 +599,16 @@ export async function adaptorFirebase() {
       const kirim = () => {
         if (Object.values(isi).some((x) => x === null)) return;
         const { diubahAt, diubahOleh, ...cfgLaporan } = isi.config;
-        void diubahAt;
         void diubahOleh;
-        fn({ ...structuredClone(LAPORAN_AWAL), ...cfgLaporan, log: isi.status.log || [], grup: isi.grup.daftar || [] });
+        fn({ ...structuredClone(LAPORAN_AWAL), ...cfgLaporan, pernahDisimpan: diubahAt !== undefined, log: isi.status.log || [], grup: isi.grup.daftar || [] });
       };
       const lepas = Object.keys(isi).map((k) => pantau(dok("wtLaporan", k), (d) => { isi[k] = d.data() || {}; kirim(); }));
       return () => lepas.forEach((f) => f());
     },
     simpanLaporan(c) {
-      const isi = { aktif: c.aktif, jadwal: c.jadwal, jam: c.jam, grupManajemen: c.grupManajemen, grupToko: c.grupToko, ...olehku() };
+      const isi = { aktif: c.aktif, lewat: c.lewat, jadwal: c.jadwal, jam: c.jam, grupManajemen: c.grupManajemen, grupToko: c.grupToko, nilai: c.nilai, ...olehku() };
       // mergeFields: daftar grup diganti seluruhnya, jadi grup yang dilepas benar-benar hilang.
-      return tulis((b) => b.set(dok("wtLaporan", "config"), isi, { mergeFields: Object.keys(isi) }), "Ubah laporan grup", "", c.aktif ? "Laporan otomatis menyala" : "Laporan otomatis mati");
+      return tulis((b) => b.set(dok("wtLaporan", "config"), isi, { mergeFields: Object.keys(isi) }), "Ubah laporan grup", "", c.ringkas);
     },
     simpanToken: (token) =>
       tulis(
@@ -612,11 +618,11 @@ export async function adaptorFirebase() {
         },
         "Ganti token Fonnte", "", "Token baru disimpan",
       ),
-    async ambilGrup() {
-      return (await suruh("grup", {}, 60e3)).n || 0;
+    async ambilGrup(lewat) {
+      return (await suruh("grup", { lewat }, 60e3)).n || 0;
     },
-    async tesLaporan({ ke, grup, nama }) {
-      await suruh("tes-laporan", { ke, grup }, 60e3);
+    async tesLaporan({ ke, grup, nama, lewat, nilai }) {
+      await suruh("tes-laporan", { ke, grup, lewat, nilai }, 2 * 60e3);
       await setDoc(dok("wtAudit"), catatan("Tes laporan grup", ke === "manajemen" ? "" : ke, `Dikirim ke ${nama || grup}`)).catch(() => {});
     },
   };

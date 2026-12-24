@@ -171,7 +171,7 @@ async function rute() {
   if (kembali) return void (kembali = false);
   if (!st.user || !dasarSiap) return;
   const g = ++giliran;
-  const kunci = location.hash.slice(1) || "beranda";
+  const [kunci, bagian = ""] = (location.hash.slice(1) || "beranda").split("/"); // misalnya #pengaturan/laporan
   const m = menuKu().find((x) => x.kunci === kunci) || MENU[0];
   if (aktif && aktif.kunci !== m.kunci && aktif.alat?.bolehPergi) {
     const izin = await aktif.alat.bolehPergi();
@@ -183,13 +183,13 @@ async function rute() {
     }
   }
   const pindah = aktif && aktif.kunci !== m.kunci;
-  bukaHalaman(m);
+  bukaHalaman(m, bagian);
   if (pindah) {
     scrollTo({ top: 0 });
     $("#isi").focus({ preventScroll: true });
   }
 }
-function bukaHalaman(m) {
+function bukaHalaman(m, bagian = "") {
   aktif?.alat?.tutup?.();
   // Setiap halaman mendapat wadah baru, supaya pendengar halaman sebelumnya ikut hilang.
   const wadah = document.createElement("main");
@@ -199,7 +199,7 @@ function bukaHalaman(m) {
   $("#isi").replaceWith(wadah);
   aktif = { kunci: m.kunci, alat: null };
   try {
-    aktif.alat = m.isi.buka(wadah) || {};
+    aktif.alat = m.isi.buka(wadah, bagian) || {};
   } catch (e) {
     console.error(e);
     wadah.innerHTML = kosong("Halaman gagal dibuka", e.message, `<button class="btn btn-garis" data-muat-ulang>Muat ulang</button>`);
@@ -308,7 +308,8 @@ dengar((apa) => {
   gambarKerangka();
   aktif?.alat?.perbarui?.(apa);
 });
-addEventListener("hashchange", rute);
+// Tautan admin pertama bisa ditempel di tab yang sudah menampilkan halaman login, jadi yang berubah hanya ujung alamatnya.
+addEventListener("hashchange", () => (!st.user && /^#mulai-/.test(location.hash) ? keluar() : rute()));
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-panduan]")) bukaPanduan(aktif?.kunci || "beranda");
   if (e.target.closest("[data-muat-ulang]")) location.reload();

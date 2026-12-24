@@ -31,10 +31,12 @@ const galat = [];
 
 /* ---------- WhatsApp dan Fonnte tiruan ---------- */
 const NO = {
-  arifin: "628110000001", tj: "628110000002",
+  arifin: "628110000001", tj: "628110000002", pengirim: "628110000099",
   dewi: "6281234500001", rani: "6281234500002", sari: "6281234500003", tukang: "6281234500004", sapa: "6281234500005", jalan: "6281234500006", lama: "6281234500007", baru: "6281234500008", andi: "6281234500010", rutin: "6281234500011",
 };
 const LID_BARU = "123456789012345@lid";
+const GRUP = { leader: "120363000000000021@g.us", kru: "120363000000000022@g.us", umum: "120363000000000023@g.us", fonnte: "120363000000000031@g.us" };
+const anggotaGrup = (...n) => n.map((x) => ({ id: `${x}@s.whatsapp.net` }));
 const hp = {
   ARIFIN: new HpTiruan({
     nomor: NO.arifin, lid: "900000000000001", nama: "Inti Warna Arifin", lidKeNomor: { [LID_BARU]: `${NO.baru}@s.whatsapp.net` },
@@ -45,12 +47,21 @@ const hp = {
   }),
   TJ: new HpTiruan({ nomor: NO.tj, nama: "Tunas Jaya" }),
   AF: new HpTiruan({ nomor: NO.arifin, nama: "Inti Warna Arifin" }),
+  // Nomor lain yang khusus mengirim laporan. Mula-mula HP-nya memakai nomor toko, yang harus ditolak.
+  _pengirim: new HpTiruan({
+    nomor: NO.arifin, nama: "Laporan IW",
+    grup: [
+      { id: GRUP.umum, subject: "Pengumuman Leader Regional", announce: true, participants: anggotaGrup(NO.pengirim, NO.andi) },
+      { id: GRUP.kru, subject: "Kru Arifin", participants: anggotaGrup(NO.pengirim, NO.dewi) },
+      { id: GRUP.leader, subject: "Leader Toko IW", participants: anggotaGrup(NO.pengirim, NO.andi, NO.dewi) },
+    ],
+  }),
 };
 const fonnte = [];
 const panggilFonnte = async (token, jalur, isi = {}) => {
   fonnte.push({ token, jalur, ...isi });
   if (token !== "token-uji-emulator") return { status: false, reason: "invalid token" };
-  if (jalur === "/get-whatsapp-group") return { status: true, data: [{ id: "120363000000000021@g.us", name: "Manajemen IW" }, { id: "120363000000000022@g.us", name: "Kru Arifin" }] };
+  if (jalur === "/get-whatsapp-group") return { status: true, data: [{ id: GRUP.fonnte, name: "Manajemen IW" }, { id: "120363000000000032@g.us", name: "Kru Tunas Jaya" }] };
   return { status: true };
 };
 const log = [];
@@ -179,7 +190,7 @@ try {
   await a.click('[data-cara="kode"]');
   await a.fill("#t-nomor input", "0811 0000 002");
   await a.click("#t-lanjut button");
-  await a.locator("#akar-modal .kode-taut", { hasText: "ABCD2345" }).waitFor();
+  await a.locator("#akar-modal .kode-taut", { hasText: "ABCD-2345" }).waitFor();
   assert.equal(hp.TJ.kodeUntuk, NO.tj);
   await foto(a, "h05-kode");
   await hp.TJ.pindai();
@@ -288,38 +299,110 @@ try {
   lulus("Hitung ulang dijalankan dari Pengaturan untuk 10 sesi");
 
   /* ---------- laporan grup ---------- */
-  await a.click('[data-tab="laporan"]');
-  await a.waitForSelector("#p-token");
-  await a.fill('#p-token [name="token"]', "token-uji-emulator");
-  await a.click("#p-token button");
+  const bukaLaporan = async () => { await a.evaluate(() => (location.hash = "pengaturan/laporan")); await a.waitForSelector("#l-siap li"); };
+  const siapPengirim = a.locator("#l-siap li").first();
+  /** Jam di laporan mengikuti menit saat dikirim, jadi tidak ikut dibandingkan. */
+  const samakan = (t) => t.replace(/\*/g, "").replace(/sampai jam \d\d\.\d\d/, "sampai jam ini");
+  await bukaLaporan();
+  await a.locator("#l-siap", { hasText: "Belum lengkap" }).waitFor();
+  await a.locator("#p-teks", { hasText: "Leads: 1 customer bertanya" }).waitFor();
+  await foto(a, "h09-laporan-baru");
+  await a.click('[data-lipat="cara"] summary');
+  await a.locator('[name="lewat"][value="fonnte"]').check({ force: true });
+  await a.fill("#l-token", "token-uji-emulator");
+  await a.click("[data-token]");
   await roti(a, "Token disimpan");
   await a.click("[data-grup]");
   await roti(a, "2 grup ditemukan");
-  await a.selectOption('[name="g-manajemen"]', "120363000000000021@g.us");
-  await a.selectOption('[name="g-ARIFIN"]', "120363000000000022@g.us");
+  await a.selectOption('[name="g-manajemen"]', GRUP.fonnte);
+  await a.click("[data-tes]");
+  await a.click("[data-ya]");
+  await roti(a, "Terkirim ke Manajemen IW");
+  const tesFonnte = fonnte.filter((x) => x.jalur === "/send").at(-1);
+  assert.equal(tesFonnte.target, GRUP.fonnte);
+  assert.match(tesFonnte.message, /\*Rekap WA Inti Warna\*/);
+  assert.equal((await bacaDok("wtLaporan", "config")).lewat, undefined, "pilihan di layar tidak tersimpan sebelum ditekan Simpan");
+  lulus("Laporan lewat Fonnte tetap bisa dipakai: token tersimpan di server, daftar grup terbaca, tes terkirim");
+
+  /* ---------- nomor pengirim laporan ---------- */
+  await a.reload();
+  await a.waitForSelector("#l-siap li"); // alamatnya langsung ke bagian Laporan grup
+  await siapPengirim.locator('[data-wa="taut"]').click();
+  await a.locator("#akar-modal .dialog", { hasText: "bukan nomor WhatsApp toko" }).waitFor();
+  await a.click('[data-cara="qr"]');
+  await a.waitForSelector("#akar-modal .qr svg");
+  await hp._pengirim.pindai();
+  await a.locator("#akar-modal .kosong", { hasText: "Nomor ini nomor WhatsApp toko IW Arifin Ahmad" }).waitFor();
+  assert.equal(hp._pengirim.keluar, 1, "dilepas juga dari HP");
+  hp._pengirim.nomor = NO.pengirim;
+  await a.click("#akar-modal [data-lagi]");
+  await a.click('[data-cara="kode"]');
+  await a.fill("#t-nomor input", "0811 0000 099");
+  await a.click("#t-lanjut button");
+  await a.locator("#akar-modal .kode-taut", { hasText: "ABCD-2345" }).waitFor();
+  assert.equal(hp._pengirim.kodeUntuk, NO.pengirim);
+  await foto(a, "h10-kode-pengirim");
+  await hp._pengirim.pindai();
+  await a.locator("#akar-modal .kosong", { hasText: "Nomor pengirim tersambung" }).waitFor();
+  await a.click("#akar-modal .btn-utama[data-tutup]");
+  await sampai(async () => (await a.inputValue('[name="g-manajemen"]')) === GRUP.leader, "grup leader dipilihkan");
+  assert.match(await a.textContent("#l-ket-grup"), /Dipilihkan karena namanya cocok/);
+  assert.deepEqual(await a.locator('[name="jam"]').evaluateAll((d) => d.map((y) => y.value)), ["10:00", "14:00"]);
+  await foto(a, "h11-grup-dipilihkan");
+  await a.click("text=Simpan laporan grup");
+  await roti(a, "Tersimpan. Laporan dikirim jam 10.00 dan 14.00");
+  await a.locator("#l-siap .pil", { hasText: "Menyala" }).waitFor();
+  const cfg = await bacaDok("wtLaporan", "config");
+  assert.deepEqual([cfg.aktif, cfg.lewat, cfg.jadwal, cfg.jam, cfg.grupManajemen, cfg.grupToko, cfg.nilai], [true, "nomor", "harian", ["10:00", "14:00"], GRUP.leader, {}, false]);
+  await sampai(async () => (await bacaDok("wtInternal", "otomatis"))?.pengirim?.[0] === NO.pengirim, "nomor pengirim masuk nomor internal");
+  assert.deepEqual((await bacaDok("wtLaporan", "grup")).daftar.map((g) => [g.nama, !!g.tutup]), [["Kru Arifin", false], ["Leader Toko IW", false], ["Pengumuman Leader Regional", true]]);
+  lulus("Nomor pengirim ditautkan lewat kode, nomor toko ditolak, grup Leader Toko IW langsung dipilihkan, jam 10.00 dan 14.00 tersimpan");
+
+  await a.locator("#p-teks", { hasText: "Leads: 1 customer bertanya" }).waitFor();
   const pratinjau = await a.textContent("#p-teks");
   await a.click("[data-tes]");
   await a.click("[data-ya]");
-  await roti(a, "Tes diproses");
-  const tes = fonnte.filter((x) => x.jalur === "/send").at(-1);
-  assert.equal(tes.target, "120363000000000021@g.us");
-  assert.equal(tes.message.replace(/\*/g, ""), pratinjau.replace(/\*/g, ""), "yang dikirim sama persis dengan pratinjau");
-  assert.match(tes.message, /Leads: 1 customer bertanya \(1 nomor baru\)/, "chat internal kemarin dan hari ini tidak ikut");
+  await roti(a, "Terkirim ke Leader Toko IW");
+  const { terkirim } = hp._pengirim;
+  assert.deepEqual([terkirim.length, terkirim[0].jid, terkirim[0].dipastikan], [1, GRUP.leader, true]);
+  assert.equal(samakan(terkirim[0].teks), samakan(pratinjau), "yang dikirim sama persis dengan pratinjau");
+  assert.match(terkirim[0].teks, /Leads: 1 customer bertanya \(1 nomor baru\)/, "chat internal kemarin dan hari ini tidak ikut");
+  assert.doesNotMatch(terkirim[0].teks, /Rp|Doni/, "tanpa rupiah dan tanpa nama customer");
   // Jam kirim dibuat satu menit lagi, disimpan sebelum jamnya tiba: harus terkirim sendiri, satu kali per grup.
   const x = wib(Date.now() + MENIT + 5000);
   const lewatTengahMalam = x.hhmm === "00:00" || x.hhmm === "00:01";
-  await a.locator('[name="aktif"]').check();
-  await a.fill('[name="jam"]', x.hhmm);
+  await a.click('[data-lipat="toko"] summary');
+  await a.selectOption('[name="g-ARIFIN"]', GRUP.kru);
+  await a.locator('[name="jam"]').nth(0).fill(x.hhmm);
+  await a.locator('[name="jam"]').nth(1).fill(wib(Date.now() + 6 * 60 * MENIT).hhmm);
   await a.click("text=Simpan laporan grup");
-  await roti(a, "Laporan grup menyala");
-  await foto(a, "h09-laporan");
-  const sebelum = fonnte.length;
-  await sampai(() => fonnte.length >= sebelum + 2, "laporan terjadwal terkirim", 90e3);
+  await sampai(async () => (await bacaDok("wtLaporan", "config")).grupToko.ARIFIN === GRUP.kru, "jam kirim tersimpan");
+  await sampai(() => terkirim.length >= 3, "laporan terjadwal terkirim", 90e3);
   await tunggu(2500);
-  assert.deepEqual(fonnte.slice(sebelum).map((f) => f.target), ["120363000000000021@g.us", "120363000000000022@g.us"]);
-  assert.match(fonnte.at(-1).message, /\*Laporan WA IW Arifin Ahmad\*/);
-  await a.locator("#s-isi", { hasText: "2 grup terkirim" }).waitFor();
-  lulus(`Laporan grup: daftar grup terbaca, tes sama dengan pratinjau, kiriman terjadwal jalan sendiri satu kali per grup${lewatTengahMalam ? " (lewat tengah malam)" : ""}`);
+  assert.deepEqual(terkirim.slice(1).map((f) => f.jid), [GRUP.leader, GRUP.kru]);
+  assert.match(terkirim[2].teks, /\*Laporan WA IW Arifin Ahmad\*/);
+  await a.locator("#l-riwayat", { hasText: "2 grup terkirim" }).waitFor();
+  await foto(a, "h12-laporan-terkirim");
+  lulus(`Tes sama dengan pratinjau, dan kiriman terjadwal jalan sendiri satu kali per grup dari nomor pengirim${lewatTengahMalam ? " (lewat tengah malam)" : ""}`);
+
+  const banyakSesi = (await bacaKoleksi("wtSesi")).length;
+  hp._pengirim.terima(waPesan(NO.jalan, "harga cat tembok 1 pail berapa?", Date.now(), { nama: "Hendra" }));
+  await tunggu(900);
+  assert.equal((await bacaKoleksi("wtSesi")).length, banyakSesi, "chat di nomor pengirim tidak dicatat");
+  hp._pengirim.putus(401);
+  await siapPengirim.locator("text=Dikeluarkan dari HP").waitFor();
+  await buka(a, "beranda");
+  await a.locator(".peringatan", { hasText: "Nomor pengirim laporan ke grup terputus" }).locator("a").click();
+  await siapPengirim.locator('[data-wa="taut"]').click();
+  await a.click('[data-cara="qr"]');
+  await a.waitForSelector("#akar-modal .qr svg");
+  await hp._pengirim.pindai();
+  await a.locator("#akar-modal .kosong", { hasText: "Nomor pengirim tersambung" }).waitFor();
+  await a.click("#akar-modal .btn-utama[data-tutup]");
+  await a.locator("#l-siap .pil", { hasText: "Menyala" }).waitFor();
+  await a.click('[data-tab="target"]');
+  await a.waitForSelector('[name="jamBuka"]');
+  lulus("Chat di nomor pengirim tidak dicatat. Waktu terputus, Beranda memberi tahu, dan bisa ditautkan lagi tanpa mengatur ulang grup dan jamnya");
 
   /* ---------- masa simpan ---------- */
   await tulisDok("wtChat", "ARIFIN_LAMA_1", { toko: "ARIFIN", kontak: "ARIFIN_LAMA", akhir: Date.now() - 100 * HARI, pesan: [{ id: "x", arah: "masuk", tipe: "teks", teks: "lama", at: 1 }] });
@@ -327,14 +410,14 @@ try {
   const hub1 = hub;
   await hub.tutup();
   const isiFolder = readdirSync(folder);
-  assert.ok(isiFolder.includes("sesi-ARIFIN.db") && isiFolder.includes("sesi-TJ.db") && !isiFolder.includes("sesi-AF.db"), isiFolder.join());
+  assert.ok(["sesi-ARIFIN.db", "sesi-TJ.db", "sesi-_pengirim.db", "laporan-terkirim.json"].every((b) => isiFolder.includes(b)) && !isiFolder.includes("sesi-AF.db"), isiFolder.join());
   const jumlahSebelum = (await bacaKoleksi("wtSesi")).length;
 
   /* ---------- dinyalakan ulang ---------- */
   const qrSebelum = JSON.stringify(await bacaKoleksi("wtTaut"));
   hub = await nyala(folder);
   assert.notEqual(hub, hub1);
-  await sampai(() => hub.perangkat.get("ARIFIN")?.hidup && hub.perangkat.get("TJ")?.hidup, "menyambung sendiri");
+  await sampai(() => ["ARIFIN", "TJ", "_pengirim"].every((k) => hub.perangkat.get(k)?.hidup), "menyambung sendiri");
   // WhatsApp mengirim ulang pesan terakhir dan mengirim pesan yang masuk selama penghubung mati.
   hp.ARIFIN.sock.ev.emit("messages.upsert", { type: "append", messages: [waPesan(LID_BARU, "mau pesan 3 pail nippon", Date.now() - 3 * MENIT, { nama: "Pak Doni", id: "LANGSUNG-1" }), waPesan(NO.sari, "jadi pesan 1 pail ya", Date.now(), { nama: "Sari", id: "SAAT-MATI" })] });
   await sampai(async () => (await bacaKoleksi("wtSesi")).some((s) => s.nomor === NO.sari && s.nMasuk >= 1 && s.akhir > kini), "pesan selama mati tercatat");
@@ -358,7 +441,7 @@ try {
   await a.locator('[name="jenis"][value="cek"]').check({ force: true });
   await a.fill('[name="cari"]', "Dona");
   await a.locator("#l-tabel", { hasText: "Chat 11 kali dalam 30 hari" }).waitFor();
-  await foto(a, "h10-sering-chat");
+  await foto(a, "h13-sering-chat");
   await a.locator('#l-tabel [data-kenali="internal"]').first().click();
   await a.click('#akar-modal [data-bagian="kru"]');
   await roti(a, "Dona masuk Internal (Kru toko)");
@@ -375,18 +458,25 @@ try {
   await a.click("[data-ya]");
   await kartu("IW Arifin Ahmad").locator("text=Nomor WhatsApp toko ini belum ditautkan").waitFor();
   assert.equal(hp.ARIFIN.keluar, 1);
-  await foto(a, "h11-putus");
+  await foto(a, "h14-putus");
   const sisa = readdirSync(folder);
   assert.equal(sisa.some((f) => /^(sesi|kontak)-(ARIFIN|TJ)/.test(f) && f.startsWith("sesi")), false, sisa.join());
-  lulus("Tautan yang dilepas dari HP terlihat di aplikasi, dan Putuskan melepas WhatsApp toko dari HP dan dari mesin");
+  await bukaLaporan();
+  await siapPengirim.locator('[data-wa="putus"]').click();
+  await a.click("[data-ya]");
+  await siapPengirim.locator('[data-wa="taut"]').waitFor();
+  assert.equal(hp._pengirim.keluar, 2);
+  assert.deepEqual(readdirSync(folder).filter((f) => /_pengirim|laporan-terkirim/.test(f)), []);
+  lulus("Tautan yang dilepas dari HP terlihat di aplikasi, dan Putuskan melepas WhatsApp toko dan nomor pengirim dari HP dan dari mesin");
 
   const audit = await bacaKoleksi("wtAudit");
-  for (const aksi of ["Tautkan WhatsApp", "Putuskan WhatsApp", "Reset kata sandi", "Hapus pengguna", "Hitung ulang", "Tes laporan grup"]) assert.ok(audit.some((y) => y.aksi === aksi), `audit: ${aksi}`);
+  for (const aksi of ["Tautkan WhatsApp", "Putuskan WhatsApp", "Reset kata sandi", "Hapus pengguna", "Hitung ulang", "Tes laporan grup", "Ubah laporan grup", "Ganti token Fonnte"]) assert.ok(audit.some((y) => y.aksi === aksi), `audit: ${aksi}`);
+  assert.ok(audit.some((y) => y.aksi === "Tautkan WhatsApp" && y.toko === "" && y.ringkas === "Nomor pengirim laporan. Lewat kode"));
   assert.equal((await bacaKoleksi("wtPerintah")).filter((y) => !["selesai", "gagal"].includes(y.status)).length, 0);
   const semuaLog = log.join("\n");
   const tanpaWaktu = semuaLog.replace(/"time":"[^"]+"/g, "");
   assert.equal(/\d{8,}/.test(tanpaWaktu), false, `nomor telepon di catatan kerja: ${/.{40}\d{8,}.{20}/.exec(tanpaWaktu)?.[0]}`);
-  assert.equal(/token-uji|nippon|Doni|Rani/.test(semuaLog), false, "isi chat, nama, dan token tidak ada di catatan kerja");
+  assert.equal(/token-uji|nippon|Doni|Rani|Leader Inti|Kru Arifin/.test(semuaLog), false, "isi chat, nama, nama grup, dan token tidak ada di catatan kerja");
   assert.equal(semuaLog.includes("MATI "), false);
   lulus("Catatan aktivitas lengkap. Catatan kerja penghubung tidak memuat nomor, nama, isi chat, atau token");
 

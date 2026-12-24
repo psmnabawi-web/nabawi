@@ -2,7 +2,7 @@
 // Fungsinya sama persis dengan adaptor-firebase.js, jadi halaman tidak perlu tahu sedang memakai yang mana.
 import { buatContoh, sekarang } from "./contoh.js";
 import { hitungSesi, skorReview, hariIni } from "../../../shared/engine.mjs";
-import { BAGIAN, LAPORAN_AWAL } from "../../../shared/defaults.mjs";
+import { BAGIAN, KODE_PENGIRIM, LAPORAN_AWAL } from "../../../shared/defaults.mjs";
 
 const jeda = (ms) => new Promise((r) => setTimeout(r, ms));
 const salinan = (x) => structuredClone(x);
@@ -145,17 +145,19 @@ export function adaptorContoh() {
     },
 
     tontonPerangkat: (kode, fn) =>
-      tonton("perangkat", () => fn({ perangkat: Object.fromEntries(kode.filter((k) => db.perangkat[k]).map((k) => [k, { ...db.perangkat[k] }])), penghubung: { at: sekarang(), versi: "contoh", mulai: sekarang() - 9 * 24 * 3600e3 } })),
+      tonton("perangkat", () => fn({ perangkat: Object.fromEntries((user.toko === "ALL" ? [...kode, KODE_PENGIRIM] : kode).filter((k) => db.perangkat[k]).map((k) => [k, { ...db.perangkat[k] }])), penghubung: { at: sekarang(), versi: "contoh", mulai: sekarang() - 9 * 24 * 3600e3 } })),
     tontonTaut: (kode, fn) => tonton(`taut-${kode}`, () => fn(taut[kode] ? { ...taut[kode] } : null)),
     async perintah(jenis, d = {}) {
       const { toko } = d;
+      const pengirim = toko === KODE_PENGIRIM;
+      const catatWa = (aksi, ringkas) => catat(aksi, pengirim ? "" : toko, pengirim ? `Nomor pengirim laporan. ${ringkas}` : ringkas);
       const p = toko && (db.perangkat[toko] ||= { status: "belum" });
       const setel = (x) => {
         Object.assign(p, x);
         siar("perangkat");
       };
       if (jenis === "taut-qr" || jenis === "taut-kode") {
-        catat("Tautkan WhatsApp", toko, jenis === "taut-qr" ? "Lewat QR" : "Lewat kode");
+        catatWa("Tautkan WhatsApp", jenis === "taut-qr" ? "Lewat QR" : "Lewat kode");
         setel({ status: "menyambung", galat: "" });
         await jeda(700);
         taut[toko] = jenis === "taut-qr" ? { qr: `DATA CONTOH WA Tracking Inti Warna, bukan QR asli (${toko})`, at: sekarang() } : { kode: "CNTH-1234", at: sekarang() };
@@ -166,7 +168,8 @@ export function adaptorContoh() {
           delete taut[toko];
           siar(`taut-${toko}`);
           const t = db.toko.find((x) => x.kode === toko);
-          setel({ status: "tersambung", nomor: `62800111${1000 + (t?.urut || 0)}`, nama: t?.nama, sejak: sekarang(), galat: "" });
+          setel({ status: "tersambung", nomor: pengirim ? "628001119999" : `62800111${1000 + (t?.urut || 0)}`, nama: pengirim ? "Laporan Inti Warna" : t?.nama, sejak: sekarang(), galat: "" });
+          if (pengirim) siar("laporan");
         }, 9000);
         return { ok: true };
       }
@@ -180,13 +183,13 @@ export function adaptorContoh() {
         setel({ status: "menyambung", galat: "" });
         await jeda(1400);
         setel({ status: "tersambung", sejak: sekarang(), galat: "" });
-        catat("Sambung ulang WhatsApp", toko, "Berhasil");
+        catatWa("Sambung ulang WhatsApp", "Berhasil");
         return { ok: true };
       }
       if (jenis === "putus") {
         await jeda(600);
         setel({ status: "belum", nomor: "", galat: "" });
-        catat("Putuskan WhatsApp", toko, "Perangkat dilepas");
+        catatWa("Putuskan WhatsApp", "Perangkat dilepas");
         return { ok: true };
       }
       if (jenis === "hitung-ulang") {
@@ -271,12 +274,12 @@ export function adaptorContoh() {
       catat(aksi, toko, ringkas);
     },
 
-    tontonLaporan: (fn) => tonton("laporan", () => fn({ ...salinan(LAPORAN_AWAL), ...salinan(db.laporan), grup: salinan(db.grup) })),
-    async simpanLaporan(cfg) {
+    tontonLaporan: (fn) => tonton("laporan", () => fn({ ...salinan(LAPORAN_AWAL), ...salinan(db.laporan), pernahDisimpan: true, grup: salinan(db.grup) })),
+    async simpanLaporan({ ringkas, ...cfg }) {
       await jeda(200);
       Object.assign(db.laporan, salinan(cfg));
       siar("laporan");
-      catat("Ubah laporan grup", "", cfg.aktif ? "Laporan otomatis menyala" : "Laporan otomatis mati");
+      catat("Ubah laporan grup", "", ringkas);
     },
     async simpanToken() {
       await jeda(200);

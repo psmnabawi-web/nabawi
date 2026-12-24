@@ -62,7 +62,7 @@ const PANDUAN = {
     "Angka bertanda ASUMSI adalah titik awal. Ganti dengan target resmi Inti Warna.",
     "Kata kunci menentukan siapa yang dianggap internal dan label Hot, Warm, Cold. Tulis contoh nama dan chat di Uji dulu sebelum menyimpan.",
     "Aturan baru berlaku untuk chat berikutnya. Tekan Hitung ulang bila chat lama juga perlu ikut.",
-    "Laporan grup: isi token Fonnte, ambil daftar grup, pilih tujuannya, kirim tes, baru nyalakan.",
+    "Laporan grup: tautkan nomor pengirim yang sudah ada di grup tujuan, pilih grupnya, lalu simpan. Rekap semua toko terkirim sendiri setiap hari di jam yang dipilih.",
   ]],
   audit: ["Catatan Aktivitas", "Bukti siapa mengubah apa.", [
     "Tercatat otomatis: tanda hasil, tanda customer atau internal, review, tautan WhatsApp, perubahan toko, pengguna, dan pengaturan.",

@@ -3,6 +3,7 @@ import { $, angka, esc, ikon, jamTitik, kepala, kosong, sibuk, tgl, titik, toast
 import { cariToko, namaToko, st, tokoKonteks } from "../state.js";
 import { wib } from "../../../shared/engine.mjs";
 import { PERAN } from "../../../shared/defaults.mjs";
+import { pencatatMuat } from "../muat.js";
 import { pasangPeriode, pilihanPeriode, rentang } from "../periode.js";
 
 const saringan = { periode: "7", dari: "", sampai: "", cari: "" };
@@ -14,6 +15,7 @@ export const audit = {
     let siap = false;
     let tampil = 50;
     let giliran = 0;
+    const pemuatan = pencatatMuat();
     el.innerHTML = `${kepala("Catatan Aktivitas", "Siapa melakukan apa dan kapan. Catatan ini tidak bisa diubah atau dihapus dari aplikasi.", `<button class="btn btn-garis" data-excel>${ikon("unduh", 18)}Unduh Excel</button>`)}
       <section class="kartu"><div class="saring" id="a-saring">${pilihanPeriode(saringan, ["hari", "kemarin", "7", "30", "bulan", "pilih"])}<label class="cari">${ikon("cari", 18)}<input class="inp" type="search" name="cari" placeholder="Cari nama, aksi, atau isi" aria-label="Cari catatan" value="${esc(saringan.cari)}" autocomplete="off"></label></div>
       <div id="a-isi" style="margin-top:12px">${kosong("Memuat catatan...")}</div></section>`;
@@ -35,7 +37,7 @@ export const audit = {
       const g = ++giliran;
       try {
         // Konteks "Semua toko" ikut memuat catatan umum (pengaturan, pengguna) untuk yang melihat semua toko.
-        const hasil = await st.data.ambilAudit({ ...rentang(saringan), toko: st.konteks === "ALL" ? null : tokoKonteks().map((t) => t.kode) });
+        const hasil = await pemuatan.catat(st.data.ambilAudit({ ...rentang(saringan), toko: st.konteks === "ALL" ? null : tokoKonteks().map((t) => t.kode) }));
         if (g !== giliran) return;
         semua = hasil;
         siap = true;
@@ -53,9 +55,10 @@ export const audit = {
       if ("ulangi" in b.dataset) muat();
       if ("excel" in b.dataset)
         await sibuk(b, "Menyiapkan", async () => {
-          const isi = terpilih();
-          if (!isi.length) return toast("Tidak ada catatan untuk diunduh.", "awas");
           try {
+            await pemuatan.selesai();
+            const isi = terpilih();
+            if (!isi.length) return toast("Tidak ada catatan untuk diunduh.", "awas");
             const { excelAudit } = await import("../excel.js");
             await excelAudit(isi, rentang(saringan));
             toast("File Excel siap.", "ok");

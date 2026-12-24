@@ -19,7 +19,7 @@ const FOTO = process.env.FOTO || "";
 if (FOTO) mkdirSync(FOTO, { recursive: true });
 // Kata sandi uji dibuat acak setiap kali jalan dan hanya hidup di emulator.
 const acak = () => `Uji${Math.random().toString(36).slice(2, 10)}7a`;
-const KODE = `uji${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+const KODE = `uji${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}_`; // garis bawah di ujung sering terpotong di aplikasi chat
 
 let n = 0;
 const lulus = (t) => console.log(`${String(++n).padStart(2)}. ${t}`);
@@ -101,8 +101,18 @@ try {
 
   // Percobaan yang terputus di tengah jalan: akun login sudah ada, profilnya belum.
   await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=uji`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "pemilik.uji@wa.intiwarna.local", password: sandiAdmin }) });
+  const hp = await layar({ lebar: 390, tinggi: 844, nama: "tautan-hp" });
+  await hp.goto(`${URL_APP}/#mulai-${KODE}`);
+  await hp.waitForSelector('[name="ulang"]');
+  await foto(hp, "01-admin-pertama-hp");
+  await hp.context().close();
+  // Tautannya ditempel di tab yang sudah menampilkan halaman login, dan garis bawah di ujungnya hilang.
   await a.goto("about:blank");
-  await a.goto(`${URL_APP}/#mulai-${KODE}`);
+  await a.goto(URL_APP);
+  await a.waitForSelector('[name="sandi"]');
+  await foto(a, "01-login");
+  await a.evaluate((h) => (location.hash = h), `mulai-${KODE.slice(0, -1)}`);
+  await a.waitForSelector('[name="ulang"]');
   await foto(a, "01-admin-pertama");
   await isiAwal();
   await a.waitForSelector(".atas");
@@ -114,7 +124,7 @@ try {
   assert.equal(awal.dipakai, true);
   assert.deepEqual(await menu(a), ["beranda", "leads", "review", "dashboard", "whatsapp", "nomor", "toko", "pengguna", "pengaturan", "audit"]);
   await foto(a, "02-beranda-kosong");
-  lulus("Admin pertama dibuat lewat tautan, 10 toko dan 10 warna terisi, semua menu admin tampil");
+  lulus("Admin pertama dibuat lewat tautan, juga dari tab yang sudah menampilkan login dan dengan ujung tautan terpotong. 10 toko dan 10 warna terisi, semua menu admin tampil");
 
   // Penghubung belum pernah menyala dan belum ada nomor yang ditandai, jadi daftar nomor internal memang belum ada di database.
   assert.equal((await bacaKoleksi("wtInternal")).length, 0);
@@ -382,7 +392,24 @@ try {
     const [d] = await Promise.all([a.waitForEvent("download", { timeout: 25000 }), a.click("#isi [data-excel], #isi [data-ekspor]")]);
     assert.match(d.suggestedFilename(), /\.xlsx$/);
   }
-  lulus("Dashboard terbuka, 6 file Excel terunduh di bawah aturan keamanan browser yang dipakai Hosting");
+  // Excel yang diminta sebelum angkanya selesai dimuat tetap berisi periode yang dipilih, bukan kosong atau periode sebelumnya.
+  await buka(a, "dashboard");
+  const [d30] = await Promise.all([
+    a.waitForEvent("download", { timeout: 25000 }),
+    a.evaluate(() => {
+      const f = document.querySelector("#f-periode");
+      f.value = "bulanlalu";
+      f.dispatchEvent(new Event("change"));
+      document.querySelector("#isi [data-excel]").click();
+    }),
+  ]);
+  const buku = new ExcelJS.Workbook();
+  await buku.xlsx.readFile(await d30.path());
+  const bulanLalu = new Date(Date.parse(`${new Date(kini + 7 * 3600e3).toISOString().slice(0, 7)}-01`) - 864e5).toISOString().slice(0, 7);
+  const isiSheet = buku.getWorksheet("Data Sesi");
+  assert.equal(isiSheet.rowCount - 1, sesi.filter((x) => x.tanggal.startsWith(bulanLalu)).length, "jumlah baris Excel bulan lalu");
+  assert.ok(isiSheet.rowCount > 100, "data contoh bulan lalu memang ada");
+  lulus("Dashboard terbuka, 6 file Excel terunduh di bawah aturan keamanan browser yang dipakai Hosting. Excel yang diminta sebelum angkanya tampil tetap berisi periode yang dipilih");
 
   /* ---------- toko baru = warna baru ---------- */
   await buka(a, "toko");
@@ -414,12 +441,33 @@ try {
   await a.click("text=Simpan target dan waktu");
   await a.waitForTimeout(500);
   for (const k of ["kata", "alasan", "review", "laporan"]) { await a.click(`[data-tab="${k}"]`); await a.waitForSelector("#s-isi .kartu"); }
-  await a.fill('#p-token [name="token"]', "token-uji-emulator");
-  await a.click("#p-token button");
+  // Laporan grup: sebelum diatur, jam 10.00 dan 14.00 sudah terisi. Tanpa grup tujuan tidak bisa disimpan menyala.
+  await a.waitForSelector("#l-form .kartu");
+  assert.deepEqual(await a.$$eval('#l-form [name="jam"]', (x) => x.map((i) => i.value)), ["10:00", "14:00"]);
+  await a.locator("#l-siap li", { hasText: "Nomor pengirim" }).locator(".pil", { hasText: "Tersambung" }).waitFor();
+  await a.click("#l-form .btn-utama");
+  await a.locator("#l-form .salah", { hasText: "Pilih grup tujuannya dulu" }).waitFor();
+  assert.equal(await bacaDok("wtLaporan", "config"), null, "belum ada yang tersimpan");
+  await a.click('[data-lipat="cara"] summary');
+  await a.locator('#l-form [name="lewat"][value="fonnte"]').check({ force: true });
+  await a.fill("#l-token", "token-uji-emulator");
+  await a.click("[data-token]");
   await roti(a, "Token disimpan");
   assert.equal((await bacaDok("wtRahasia", "fonnte")).token, "token-uji-emulator");
-  await a.locator("#s-isi .pil", { hasText: "Sudah diisi" }).waitFor();
-  lulus("Pengaturan tersimpan, token Fonnte masuk ke tempat yang tidak bisa dibaca aplikasi");
+  await a.locator("#l-form [data-fonnte] .pil", { hasText: "Sudah diisi" }).waitFor();
+  assert.equal(await a.locator('#l-form [name="lewat"][value="fonnte"]').isChecked(), true, "isian yang belum disimpan tidak hilang karena token disimpan");
+  await foto(a, "10b-laporan-grup");
+  // Isian belum disimpan: pindah halaman ditanya dulu.
+  await a.evaluate(() => (location.hash = "beranda"));
+  await a.locator("#akar-modal .dialog", { hasText: "belum disimpan" }).waitFor();
+  await a.locator("#akar-modal [data-tutup]").first().click();
+  await a.waitForFunction(() => location.hash.startsWith("#pengaturan"));
+  await a.locator('#l-form [name="aktif"]').uncheck({ force: true });
+  await a.click("#l-form .btn-utama");
+  await roti(a, "Laporan grup dimatikan");
+  const atur = await bacaDok("wtLaporan", "config");
+  assert.deepEqual([atur.aktif, atur.lewat, atur.jadwal, atur.jam, atur.nilai, atur.tokenAda], [false, "fonnte", "harian", ["10:00", "14:00"], false, true]);
+  lulus("Pengaturan tersimpan. Laporan grup terisi jam 10.00 dan 14.00, wajib punya grup tujuan, dan token Fonnte masuk ke tempat yang tidak bisa dibaca aplikasi");
 
   /* ---------- reset sandi, nonaktif, hapus ---------- */
   await buka(a, "pengguna");

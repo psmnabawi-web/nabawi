@@ -101,14 +101,17 @@ const jeda = () => tunggu(1);
  * Seperti aslinya, minta kode sudah mengisi creds.me, sedangkan creds.account baru terisi setelah HP menyetujui,
  * dan connect() baru selesai setelah terbuka, atau gagal bila diputus sebelum itu.
  * hp.sambungan dipasang sebagai pengganti sambungan asli.
+ * Pesan yang dikirim ke grup masuk ke hp.terkirim. hp.tolakKirim = kode balasan server WhatsApp bila kirimannya harus gagal.
  */
 export class HpTiruan {
   constructor({ nomor, lid = "", nama = "IW Uji", grup = [], lidKeNomor = {}, kodeTaut = "ABCD2345" } = {}) {
     Object.assign(this, { nomor, lid, nama, grup, lidKeNomor, kodeTaut });
     this.sock = null;
     this.keluar = 0;
-    this.sambungan = async ({ berkas }) => {
+    this.terkirim = [];
+    this.sambungan = async ({ berkas, abaikan, riwayat, cariPesan }) => {
       const hp = this;
+      hp.opsi = { abaikan, riwayat, cariPesan };
       const simpan = (isi) => writeFileSync(berkas, JSON.stringify(isi));
       const creds = () => JSON.parse(readFileSync(berkas, "utf8"));
       if (!existsSync(berkas)) simpan({});
@@ -139,6 +142,17 @@ export class HpTiruan {
         },
         async groupFetchAllParticipating() {
           return Object.fromEntries(hp.grup.map((g) => [g.id, g]));
+        },
+        async groupMetadata(id) {
+          const g = hp.grup.find((x) => x.id === id);
+          if (!g) throw Object.assign(new Error("forbidden"), { data: 403, output: { statusCode: 500 } });
+          return g;
+        },
+        async relayMessage(jid, message, { messageId, awaitServerAck }) {
+          await jeda();
+          if (hp.tolakKirim) throw galat(hp.tolakKirim);
+          hp.terkirim.push({ jid, id: messageId, teks: message.extendedTextMessage.text, dipastikan: awaitServerAck === true });
+          return messageId;
         },
         async disconnect() {
           if (sock.ditutup) return;

@@ -1,8 +1,10 @@
 // Keadaan penghubung WhatsApp di Google Cloud. Hanya membaca, tidak mengubah apa pun.
 //   FIREBASE_TOKEN=... node connector/deploy/periksa.mjs
 //
-// Hasilnya tampil di log repo publik, jadi yang dicetak hanya keadaan dan jumlah. Nama toko, nomor telepon, dan isi galat tidak.
+// Hasilnya tampil di log repo publik, jadi yang dicetak hanya keadaan dan jumlah. Nama toko, nama grup, nomor telepon, dan isi galat tidak.
 import { Henti, buatApi, cariProyek, catat } from "../../scripts/google.mjs";
+import { LAPORAN_AWAL } from "../../shared/defaults.mjs";
+import { daftarJam } from "../../shared/laporan.mjs";
 import { NAMA, catatanMesin, halamanPembayaran, pembayaran } from "./mesin-google.mjs";
 
 const api = buatApi();
@@ -18,10 +20,19 @@ catat(mesin ? `Mesin: ${mesin.status} di ${mesin.zone.split("/").pop()}, ${mesin
 if (mesin) (await catatanMesin(api, proyek)).slice(-8).forEach((x) => console.log(`  ${x}`));
 
 const nilai = (v) => v?.stringValue ?? Number(v?.integerValue ?? v?.doubleValue ?? 0);
+/** Isi satu dokumen Firestore sebagai objek biasa. */
+const biasa = (v) => {
+  if (v?.mapValue) return bacaIsi(v.mapValue.fields);
+  if (v?.arrayValue) return (v.arrayValue.values || []).map(biasa);
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("nullValue" in v) return null;
+  return v.timestampValue ?? nilai(v);
+};
+const bacaIsi = (f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, biasa(v)]));
 const { ok, j } = await api("GET", `https://firestore.googleapis.com/v1/projects/${proyek}/databases/(default)/documents/wtPerangkat?pageSize=100`);
 if (!ok) throw new Henti("Database tidak terbaca.");
 const isi = Object.fromEntries((j.documents || []).map((d) => [d.name.split("/").pop(), d.fields || {}]));
-const { _penghubung: hub, ...toko } = isi;
+const { _penghubung: hub, _pengirim: pengirim, ...toko } = isi;
 const detik = hub ? Math.round((Date.now() - nilai(hub.at)) / 1000) : Infinity;
 catat(hub ? `Penghubung: terakhir melapor ${detik} detik lalu, versi ${nilai(hub.versi) || "-"}` : "Penghubung: belum pernah melapor");
 const jumlah = {};
@@ -29,6 +40,17 @@ for (const x of Object.values(toko)) jumlah[nilai(x.status) || "belum"] = (jumla
 catat(`Toko: ${Object.entries(jumlah).map(([k, n]) => `${n} ${k}`).join(", ") || "belum ada yang ditautkan"}`);
 
 const dokumen = `https://firestore.googleapis.com/v1/projects/${proyek}/databases/(default)/documents`;
+const [config, grup, riwayat] = await Promise.all(["config", "grup", "status"].map(async (x) => {
+  const d = await api("GET", `${dokumen}/wtLaporan/${x}`);
+  if (!d.ok && d.status !== 404) throw new Henti("Pengaturan laporan grup tidak terbaca.");
+  return bacaIsi(d.j?.fields);
+}));
+const lap = { ...LAPORAN_AWAL, ...config };
+const kirimAkhir = (riwayat.log || [])[0];
+catat(`Nomor pengirim laporan: ${nilai(pengirim?.status) || "belum"}, ${(grup.daftar || []).length} grup terbaca`);
+catat(`Laporan grup: ${lap.aktif ? "menyala" : "mati"}, lewat ${lap.lewat === "fonnte" ? "Fonnte" : "nomor pengirim"}, ${lap.jadwal === "waktu" ? "setiap akhir pembagian waktu" : `jam ${daftarJam(lap.jam).join(" dan ")} WIB`}, grup semua toko ${lap.grupManajemen ? "sudah" : "belum"} dipilih, ${Object.keys(lap.grupToko || {}).length} grup toko`);
+catat(kirimAkhir ? `Kiriman terakhir: ${kirimAkhir.lewati ? "dilewati" : kirimAkhir.ok ? "berhasil" : "gagal"}, ${new Date(kirimAkhir.at).toISOString()}` : "Kiriman terakhir: belum ada");
+
 const [awal, orang, masuk] = await Promise.all([
   api("GET", `${dokumen}/wtAwal/admin`),
   api("GET", `${dokumen}/wtPengguna?pageSize=300`),

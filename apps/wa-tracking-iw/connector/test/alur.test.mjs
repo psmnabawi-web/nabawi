@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SETELAN_AWAL, TOKO_AWAL } from "../../shared/defaults.mjs";
-import { dariWib, kenaliSesi } from "../../shared/engine.mjs";
+import { dariWib, kenaliSesi, tambahHari } from "../../shared/engine.mjs";
 import { Alur } from "../src/alur.mjs";
-import { GudangTiruan, diam } from "./bantu/tiruan.mjs";
+import { DaftarInternal } from "../src/internal.mjs";
+import { GudangTiruan, dbTiruan, diam } from "./bantu/tiruan.mjs";
 
 const NOMOR = "6281234567801";
 const T = (hhmm, tgl = "2026-12-22") => dariWib(tgl, hhmm);
@@ -217,4 +218,18 @@ test("chat dua nomor yang datang bersamaan tidak saling menimpa", async () => {
   await Promise.all(Array.from({ length: 30 }, (_, i) => alur.terima("ARIFIN", [p(i % 2 ? "keluar" : "masuk", T("09:00") + i * 1000, `pesan ${i}`, { nomor: i % 3 ? NOMOR : "6281234567802" })])));
   assert.equal(gudang.sesi.size, 2);
   assert.equal([...gudang.isiChat.values()].reduce((a, x) => a + x.pesan.length, 0), 30);
+});
+
+test("hitungan harian: angka nomor yang sering chat dihitung lagi dari database, yang sudah jarang keluar dari Perlu dicek", async () => {
+  const { alur, jam } = siapkan({ kini: T("10:00") });
+  await alur.muat();
+  for (let i = 7; i > 0; i--) await alur.terima("ARIFIN", [p("masuk", T("09:00", tambahHari("2026-12-22", -i)), "harga cat berapa?")]);
+  const internal = new DaftarInternal({ db: dbTiruan(), catat: diam, setelan: () => SETELAN_AWAL, namaToko: () => ({}), jeda: 1 });
+  internal.multi = { [NOMOR]: 3 };
+  internal.sering = { [NOMOR]: 14 };
+  await alur.hitungLagiNomor(internal);
+  assert.deepEqual([internal.sering, internal.multi], [{ [NOMOR]: 7 }, {}], "7 chat dalam 30 hari, semuanya ke satu toko");
+  jam.kini += 27 * 24 * 3600e3;
+  await alur.hitungLagiNomor(internal);
+  assert.deepEqual(internal.sering, {}, "tinggal 2 chat dalam 30 hari terakhir");
 });

@@ -186,6 +186,18 @@ export class Alur {
     const { sesi } = await this.gudang.sesiKontak(kode, `${kode}_${nomor}`, MAKS_SESI_KONTAK);
     return new Set([...sesi, ...diMemori].filter((s) => s.mulai >= sejak).map((s) => s.id)).size;
   }
+  /** Sekali sehari: hitung lagi nomor yang chat ke banyak toko atau sering chat, supaya yang sudah jarang keluar sendiri dari Perlu dicek. */
+  async hitungLagiNomor(internal) {
+    const batas = this.jam() - 30 * HARI;
+    for (const n of new Set([...Object.keys(internal.multi), ...Object.keys(internal.sering)])) {
+      const catatan = (await this.gudang.kontakNomor(n)).filter((x) => x.terakhir >= batas);
+      internal.aturBanyak(n, new Set(catatan.map((x) => x.toko)).size);
+      if (!internal.sering[n]) continue;
+      const jumlah = [];
+      for (const x of catatan) jumlah.push((x.sesi || 0) < MIN_SERING ? 0 : await this.jumlahChat(x.toko, n, batas));
+      internal.aturSering(n, Math.max(0, ...jumlah), { tepat: true });
+    }
+  }
 
   #simpan(s, nama) {
     const pesan = urutkanPesan(s.pesan);

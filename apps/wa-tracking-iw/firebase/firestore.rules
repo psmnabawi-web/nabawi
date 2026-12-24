@@ -146,7 +146,7 @@ service cloud.firestore {
 
     /* ---------- customer atau internal ---------- */
     // manual       tanda dari orang: isi = nomor internal, customer = nomor yang dipastikan customer. Satu tanda berlaku di semua toko.
-    // otomatis     nomor WhatsApp toko, anggota grup internal, dan nomor yang chat ke banyak toko. Hanya ditulis penghubung.
+    // otomatis     nomor WhatsApp toko, nomor pengirim laporan, anggota grup internal, dan nomor yang chat ke banyak toko. Hanya ditulis penghubung.
     // grup         daftar grup WhatsApp yang ditemukan penghubung
     // pilihanGrup  grup mana yang dianggap internal, dipilih admin
     match /wtInternal/{id} {
@@ -179,6 +179,7 @@ service cloud.firestore {
     }
 
     /* ---------- perangkat WhatsApp ---------- */
+    // Setiap toko satu nomor, ditambah _pengirim (nomor yang mengirim laporan ke grup, hanya diatur admin) dan _penghubung (tanda mesinnya menyala).
     match /wtPerangkat/{id} {
       allow get: if (id == '_penghubung' && aktif()) || lihat(id);
       allow list: if semuaToko();
@@ -191,18 +192,21 @@ service cloud.firestore {
     }
     match /wtPerintah/{id} {
       function sah(d) {
-        return d.keys().hasOnly(['jenis', 'toko', 'nomor', 'sasaran', 'sandi', 'ke', 'grup', 'status', 'uid', 'nama', 'at'])
+        return d.keys().hasOnly(['jenis', 'toko', 'nomor', 'sasaran', 'sandi', 'ke', 'grup', 'lewat', 'nilai', 'status', 'uid', 'nama', 'at'])
           && d.status == 'baru' && d.uid == request.auth.uid && d.nama == aku().nama && d.at == request.time;
       }
       function perangkat(d) {
-        return d.jenis in ['taut-qr', 'taut-kode', 'batal-taut', 'sambung', 'putus'] && kodeSah(d.toko) && bisaTaut(d.toko)
+        return d.jenis in ['taut-qr', 'taut-kode', 'batal-taut', 'sambung', 'putus']
+          && (d.toko == '_pengirim' ? admin() : (kodeSah(d.toko) && bisaTaut(d.toko)))
           && d.keys().hasOnly(['jenis', 'toko', 'nomor', 'status', 'uid', 'nama', 'at'])
           && (d.jenis == 'taut-kode' ? d.nomor.matches('^[1-9][0-9]{8,14}$') : !('nomor' in d));
       }
       function khususAdmin(d) {
         return admin() && d.toko == '' && (
-          (d.jenis in ['hitung-ulang', 'grup'] && d.keys().hasOnly(['jenis', 'toko', 'status', 'uid', 'nama', 'at']))
-          || (d.jenis == 'tes-laporan' && d.keys().hasOnly(['jenis', 'toko', 'ke', 'grup', 'status', 'uid', 'nama', 'at']) && (d.ke == 'manajemen' || kodeSah(d.ke)) && d.grup != '' && grupSah(d.grup))
+          (d.jenis == 'hitung-ulang' && d.keys().hasOnly(['jenis', 'toko', 'status', 'uid', 'nama', 'at']))
+          || (d.jenis == 'grup' && d.keys().hasOnly(['jenis', 'toko', 'lewat', 'status', 'uid', 'nama', 'at']) && d.get('lewat', 'nomor') in ['nomor', 'fonnte'])
+          || (d.jenis == 'tes-laporan' && d.keys().hasOnly(['jenis', 'toko', 'ke', 'grup', 'lewat', 'nilai', 'status', 'uid', 'nama', 'at']) && (d.ke == 'manajemen' || kodeSah(d.ke)) && d.grup != '' && grupSah(d.grup)
+            && d.get('lewat', 'nomor') in ['nomor', 'fonnte'] && d.get('nilai', false) is bool)
           || (d.jenis == 'hapus-pengguna' && d.keys().hasOnly(['jenis', 'toko', 'sasaran', 'status', 'uid', 'nama', 'at']) && teks(d.sasaran, 8, 128) && d.sasaran != request.auth.uid)
           || (d.jenis == 'sandi' && d.keys().hasOnly(['jenis', 'toko', 'sasaran', 'sandi', 'status', 'uid', 'nama', 'at']) && teks(d.sasaran, 8, 128) && teks(d.sandi, 8, 72)));
       }
@@ -214,11 +218,17 @@ service cloud.firestore {
 
     /* ---------- laporan grup ---------- */
     match /wtLaporan/{id} {
+      // Jam kirim: satu sampai empat jam, atau satu teks seperti di versi lama.
+      function daftarJamSah(v) {
+        return jamSah(v) || (v is list && v.size() >= 1 && v.size() <= 4 && v.join(',').matches('^([01][0-9]|2[0-3]):[0-5][0-9](,([01][0-9]|2[0-3]):[0-5][0-9])*$'));
+      }
       function sah(d) {
-        return d.keys().hasOnly(['aktif', 'jadwal', 'jam', 'grupManajemen', 'grupToko', 'tokenAda', 'diubahAt', 'diubahOleh'])
+        return d.keys().hasOnly(['aktif', 'lewat', 'jadwal', 'jam', 'grupManajemen', 'grupToko', 'nilai', 'tokenAda', 'diubahAt', 'diubahOleh'])
           && (!('aktif' in d) || d.aktif is bool)
+          && (!('lewat' in d) || d.lewat in ['nomor', 'fonnte'])
           && (!('jadwal' in d) || d.jadwal in ['harian', 'waktu'])
-          && (!('jam' in d) || jamSah(d.jam))
+          && (!('jam' in d) || daftarJamSah(d.jam))
+          && (!('nilai' in d) || d.nilai is bool)
           && (!('grupManajemen' in d) || grupSah(d.grupManajemen))
           && (!('grupToko' in d) || (d.grupToko is map && d.grupToko.size() <= 60))
           && (!('tokenAda' in d) || d.tokenAda is bool);

@@ -2,7 +2,7 @@
 import { $, $$, angka, durasi, esc, ikon, kelasToko, kapan, kapanKalimat, kosong, lamanya, persen, titik } from "../ui.js";
 import { boleh, cariToko, gantiKonteks, judulKonteks, namaToko, sekarang, sesiKonteks, st, tanggalIni, tokoKonteks } from "../state.js";
 import { lamaMenunggu, menungguBalasan, perluDitandai, rekap, samarkanNomor } from "../../../shared/engine.mjs";
-import { STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
+import { KODE_PENGIRIM, STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
 import { bukaRincian, suhuHtml } from "../rincian.js";
 import { bukaLeads } from "./leads.js";
 import { klikKenali, tombolKenali } from "../tandai.js";
@@ -17,6 +17,11 @@ const statusWa = (kode) => st.perangkat[kode]?.status || "belum";
 export const putus = (kode) => statusWa(kode) !== "tersambung";
 const belumTaut = (t) => statusWa(t.kode) === "belum";
 const sebut = (daftar) => (daftar.length > 4 ? `${daftar.length} toko` : daftar.map((t) => t.pendek || t.nama).join(", "));
+/** Nomor pengirim laporan yang pernah ditautkan lalu terputus. Putus sebentar tidak ditampilkan. */
+function pengirimPutus(now) {
+  const p = st.perangkat[KODE_PENGIRIM];
+  return boleh("atur") && !!p && (["dikeluarkan", "kendala"].includes(p.status) || (p.status === "menyambung-ulang" && now - p.sejak > 10 * 60e3));
+}
 const lewat = (s, now) => lamaMenunggu(s, now, cariToko(s.toko), st.setelan) > (st.setelan.slaMenit || 5) * 60;
 
 // Nama toko hanya ditulis bila yang tampil lebih dari satu toko.
@@ -86,12 +91,15 @@ export const beranda = {
       const peringatan = kabarWa
         ? `<div class="peringatan">${ikon("peringatan", 22)}<p><b>${esc(kabarWa)}</b> Chat baru belum tercatat sampai tersambung.</p><a class="btn btn-garis btn-kecil" href="#whatsapp">${boleh("tautkan") ? (terputus.length ? "Sambungkan" : "Tautkan") : "Lihat"}</a></div>`
         : "";
+      const peringatanLaporan = pengirimPutus(now)
+        ? `<div class="peringatan">${ikon("peringatan", 22)}<p><b>Nomor pengirim laporan ke grup terputus.</b> Laporan ke grup belum bisa dikirim sampai tersambung.</p><a class="btn btn-garis btn-kecil" href="#pengaturan/laporan">Sambungkan</a></div>`
+        : "";
       const angkaHari =
         daftar.length === 1
           ? `<dl class="angka-angka"><div><dt>Respon pertama hari ini</dt><dd>${durasi(r.responMedian)}</dd><small>Median, dihitung di jam buka</small></div><div><dt>Belum dibalas hari ini</dt><dd>${angka(r.tidakDibalas)}</dd><small>Dari ${angka(r.chat)} chat customer</small></div><div><dt>Hot hari ini</dt><dd>${angka(r.hot)}</dd><small>Sudah bicara pesan atau bayar</small></div><div><dt>Follow up dari toko</dt><dd>${angka(r.followUp)}</dd><small>${angka(r.followUpDibalas)} dibalas customer</small></div></dl>`
           : `<dl class="angka-angka"><div><dt>Leads hari ini</dt><dd>${angka(r.leads)}</dd><small>${esc(judulKonteks())}</small></div><div><dt>Respon pertama</dt><dd>${durasi(r.responMedian)}</dd><small>Median, dihitung di jam buka</small></div><div><dt>Dalam ${st.setelan.slaMenit} menit</dt><dd>${persen(r.slaPersen)}</dd><small>Target ${persen(st.setelan.targetSla)}</small></div><div><dt>Closing hari ini</dt><dd>${angka(r.closing)}</dd><small>${angka(r.belum)} leads belum ditandai</small></div></dl>`;
 
-      el.innerHTML = `${kepala}${peringatan}
+      el.innerHTML = `${kepala}${peringatan}${peringatanLaporan}
         <div class="kolom-2">
           <section class="kartu"><header class="kartu-kepala"><div><h2>Menunggu balasan</h2><p>Balas dari yang paling lama</p></div>${tunggu.length > BANYAK ? `<button class="btn btn-garis btn-kecil" data-semua="menunggu">Lihat ${tunggu.length}</button>` : ""}</header>
             ${tunggu.length ? `<div class="daftar">${tunggu.slice(0, BANYAK).map((s) => barisTunggu(s, now, daftar.length > 1)).join("")}</div>` : kosong("Tidak ada yang menunggu", "Chat baru muncul di sini begitu masuk.")}</section>

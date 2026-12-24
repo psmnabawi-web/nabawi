@@ -62,6 +62,18 @@ Satu program untuk semua toko. Setiap toko ditautkan satu kali dari menu **Whats
 - Reset sandi, hapus pengguna, hitung ulang, dan laporan ke grup dijalankan oleh penghubung. Tanpa penghubung, tombolnya memberi tahu bahwa penghubung belum menyala.
 - WhatsApp tidak menyediakan jalur resmi untuk cara ini. Tautan bisa diputus sewaktu-waktu, dan nomor yang dipakai mengirim pesan massal tetap berisiko diblokir WhatsApp.
 
+### Laporan ke grup WhatsApp
+
+Satu pesan berisi rekap semua toko, terkirim sendiri setiap hari jam 10.00 dan 14.00 WIB. Admin mengaturnya di Pengaturan, Laporan grup: tautkan nomor pengirim, pilih grup, Simpan.
+
+- Pengirimnya nomor WhatsApp lain yang khusus, bukan nomor toko, dan harus sudah menjadi anggota grup tujuan. Hanya admin yang bisa menautkannya.
+- Chat yang masuk ke nomor pengirim tidak disimpan dan tidak dihitung. Nomornya dianggap internal di semua toko.
+- Rekap semua toko tidak memuat nama atau nomor customer. Rupiah closing hanya ditulis bila dicentang.
+- Selama belum ada WhatsApp toko yang ditautkan, laporannya dilewati dan dicatat di Riwayat kirim.
+- Nomor pengirim sedang terputus: laporannya ditahan, lalu dikirim begitu tersambung, paling lambat 90 menit setelah jamnya.
+- Laporan yang sama selalu memakai tanda pengenal yang sama, jadi percobaan ulang tidak membuat pesan kembar di grup.
+- Cara lain tetap ada: nomor yang disambungkan di Fonnte.
+
 ### Di Google Cloud (disarankan)
 
 Satu mesin `e2-micro` di project Firebase yang sama, dibuat oleh workflow **Penghubung WA Tracking IW**. Mesinnya berbayar, jadi ada dua syarat:
