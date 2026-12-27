@@ -3,6 +3,7 @@ import qrcode from "qrcode-generator";
 import { $, dialog, esc, ikon, jamTitik, kapanKalimat, kelasToko, kepala, kosong, lamanya, pil, sibuk, tanya, toast } from "../ui.js";
 import { boleh, dengar, sekarang, st, tokoKonteks } from "../state.js";
 import { buatAkunToko, gantiSandiToko, petunjukToko } from "../akun-toko.js";
+import { kabarLaporan } from "../kabar-laporan.js";
 import { nomorSah, rapikanNomor, tampilNomor } from "../../../shared/engine.mjs";
 import { STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
 
@@ -109,7 +110,7 @@ export const whatsapp = {
   buka(el) {
     const bisa = boleh("tautkan");
     el.innerHTML = `${kepala("WhatsApp Toko", "Satu nomor untuk setiap toko, ditautkan sekali seperti WhatsApp Web. Aplikasi hanya membaca chat, tidak pernah mengirim pesan dari nomor toko.")}
-      <div id="w-hub"></div>${boleh("atur") ? `<section class="kartu" id="w-akun" hidden></section>` : ""}<div class="perangkat" id="w-daftar"></div>
+      <div id="w-hub"></div><div id="w-laporan"></div>${boleh("atur") ? `<section class="kartu" id="w-akun" hidden></section>` : ""}<div class="perangkat" id="w-daftar"></div>
       <section class="kartu"><details class="definisi"><summary>Yang perlu diketahui sebelum menautkan</summary><ul class="butir">
         <li>Isi chat disimpan ${st.setelan.retensiHari} hari lalu isinya dihapus otomatis. Angkanya tetap ada.</li>
         <li>HP toko perlu online paling lama setiap 14 hari. Lewat dari itu WhatsApp memutus semua perangkat tertaut.</li>
@@ -125,6 +126,7 @@ export const whatsapp = {
       $("#w-hub", el).innerHTML = hidup
         ? `<div class="kabar">${pil("Penghubung menyala", "baik")}<p><b>${siap} dari ${daftar.length} toko tersambung.</b> Laporan terakhir penghubung ${kapanKalimat(st.penghubung.at, now)}.</p></div>`
         : `<div class="peringatan">${ikon("peringatan", 22)}<p>${st.penghubung?.at ? `<b>Penghubung WhatsApp tidak menyala.</b> Terakhir melapor ${kapanKalimat(st.penghubung.at, now)}. Chat baru belum tercatat dan toko belum bisa ditautkan. Chat yang tertunda dibaca lagi setelah penghubung menyala.` : `<b>Penghubung WhatsApp belum menyala.</b> Toko bisa ditautkan dan chat mulai tercatat setelah penghubung menyala.`}</p></div>`;
+      $("#w-laporan", el).innerHTML = kabarLaporan(now);
       const fokus = document.activeElement?.dataset?.kunci;
       $("#w-daftar", el).innerHTML = daftar
         .map((t) => {
@@ -191,7 +193,7 @@ export const whatsapp = {
     gambar();
     return {
       perbarui(apa) {
-        if (["perangkat", "konteks", "dasar", "waktu"].includes(apa)) gambar();
+        if (["perangkat", "konteks", "dasar", "laporan", "waktu"].includes(apa)) gambar();
         if (apa === "waktu") gambarAkun();
       },
       tutup: () => lepasAkun?.(),

@@ -38,6 +38,7 @@ catat(hub ? `Penghubung: terakhir melapor ${detik} detik lalu, versi ${nilai(hub
 const jumlah = {};
 for (const x of Object.values(toko)) jumlah[nilai(x.status) || "belum"] = (jumlah[nilai(x.status) || "belum"] || 0) + 1;
 catat(`Toko: ${Object.entries(jumlah).map(([k, n]) => `${n} ${k}`).join(", ") || "belum ada yang ditautkan"}`);
+catat(`Chat masuk: ${Object.values(toko).filter((x) => Date.now() - nilai(x.terakhirPesan) < 24 * 3600e3).length} dari ${Object.keys(toko).length} toko dalam 24 jam terakhir`);
 
 const dokumen = `https://firestore.googleapis.com/v1/projects/${proyek}/databases/(default)/documents`;
 const [config, grup, riwayat] = await Promise.all(["config", "grup", "status"].map(async (x) => {
@@ -47,7 +48,11 @@ const [config, grup, riwayat] = await Promise.all(["config", "grup", "status"].m
 }));
 const lap = { ...LAPORAN_AWAL, ...config };
 const kirimAkhir = (riwayat.log || [])[0];
-catat(`Nomor pengirim laporan: ${nilai(pengirim?.status) || "belum"}, ${(grup.daftar || []).length} grup terbaca`);
+/** Sebab percobaan menautkan yang terakhir gagal, dengan kata sendiri, karena isi galatnya bisa memuat nama toko. */
+const sebab = [[/menolak membuat kode/, "WhatsApp menolak membuat kode"], [/habis waktunya/, "QR atau kode habis waktunya"], [/tidak menjawab/, "server WhatsApp tidak menjawab"], [/nomor WhatsApp toko/, "yang ditautkan ternyata nomor toko"], [/./, "sebab lain"]];
+const gagalTaut = sebab.find(([pola]) => pola.test(nilai(pengirim?.galat) || ""))?.[1];
+const menit = pengirim ? Math.round((Date.now() - nilai(pengirim.sejak)) / 60e3) : 0;
+catat(`Nomor pengirim laporan: ${pengirim ? `${nilai(pengirim.status) || "belum"} sejak ${menit} menit lalu${gagalTaut ? `, terakhir gagal: ${gagalTaut}` : ""}` : "belum pernah dicoba ditautkan"}, ${(grup.daftar || []).length} grup terbaca`);
 catat(`Laporan grup: ${lap.aktif ? "menyala" : "mati"}, lewat ${lap.lewat === "fonnte" ? "Fonnte" : "nomor pengirim"}, ${lap.jadwal === "waktu" ? "setiap akhir pembagian waktu" : `jam ${daftarJam(lap.jam).join(" dan ")} WIB`}, grup semua toko ${lap.grupManajemen ? "sudah" : "belum"} dipilih, ${Object.keys(lap.grupToko || {}).length} grup toko`);
 catat(kirimAkhir ? `Kiriman terakhir: ${kirimAkhir.lewati ? "dilewati" : kirimAkhir.ok ? "berhasil" : "gagal"}, ${new Date(kirimAkhir.at).toISOString()}` : "Kiriman terakhir: belum ada");
 

@@ -155,6 +155,7 @@ try {
   await tulisBanyak("wtChat", [...sesi].sort((x, y) => x.mulai - y.mulai).slice(-900).map((s) => [s.id, { toko: s.toko, kontak: s.kontak, pesan: c.chat.get(s.id) }]));
   for (const [k, v] of Object.entries(c.perangkat)) await tulisDok("wtPerangkat", k, v);
   await a.waitForFunction(() => /menunggu/.test(document.querySelector("#isi")?.textContent || "") && document.querySelectorAll("#isi [data-id]").length > 0);
+  await a.locator("#isi .peringatan", { hasText: "Grup tujuannya belum dipilih" }).waitFor(); // nomor pengirimnya sudah, grupnya belum
   await foto(a, "03-beranda-isi");
   const kini = await a.evaluate(() => Date.now());
   const batas7 = new Date(kini + 7 * 3600e3 - 6 * 864e5).toISOString().slice(0, 10);
@@ -467,6 +468,8 @@ try {
   await roti(a, "Laporan grup dimatikan");
   const atur = await bacaDok("wtLaporan", "config");
   assert.deepEqual([atur.aktif, atur.lewat, atur.jadwal, atur.jam, atur.nilai, atur.tokenAda], [false, "fonnte", "harian", ["10:00", "14:00"], false, true]);
+  await buka(a, "beranda");
+  assert.equal(await a.locator("#isi .peringatan", { hasText: "Laporan otomatis" }).count(), 0, "laporan yang sengaja dimatikan tidak diingatkan");
   lulus("Pengaturan tersimpan. Laporan grup terisi jam 10.00 dan 14.00, wajib punya grup tujuan, dan token Fonnte masuk ke tempat yang tidak bisa dibaca aplikasi");
 
   /* ---------- reset sandi, nonaktif, hapus ---------- */

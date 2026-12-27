@@ -241,6 +241,7 @@ function langganan() {
   st.sesi = [];
   st.sesiSiap = !kode.length || akunToko();
   st.perangkat = {};
+  st.laporan = null;
   if (!kode.length) return;
   if (!akunToko())
     lepasData.push(st.data.tontonSesi({ toko: kode, dari: st.dariLive, sampai: "9999-12-31" }, (sesi) => {
@@ -255,6 +256,7 @@ function langganan() {
       kabari("perangkat");
     }),
   );
+  if (boleh("atur")) lepasData.push(st.data.tontonLaporan((x) => { st.laporan = x; kabari("laporan"); }));
 }
 function berhenti() {
   lepasDasar?.();

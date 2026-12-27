@@ -15,6 +15,7 @@ export const st = {
   dariLive: "",
   perangkat: {},
   penghubung: null,
+  laporan: null, // pengaturan laporan otomatis ke grup, hanya dibaca admin
   online: typeof navigator === "undefined" ? true : navigator.onLine !== false,
 };
 

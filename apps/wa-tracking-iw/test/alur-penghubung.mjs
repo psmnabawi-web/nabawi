@@ -304,7 +304,13 @@ try {
   const siapPengirim = a.locator("#l-siap li").first();
   /** Jam di laporan mengikuti menit saat dikirim, jadi tidak ikut dibandingkan. */
   const samakan = (t) => t.replace(/\*/g, "").replace(/sampai jam \d\d\.\d\d/, "sampai jam ini");
-  await bukaLaporan();
+  // Tokonya sudah tersambung, nomor pengirimnya belum: aplikasi harus bilang sendiri bahwa laporannya belum jalan.
+  const belumJalan = a.locator("#isi .peringatan", { hasText: "Laporan otomatis ke grup belum jalan" });
+  await buka(a, "whatsapp");
+  await belumJalan.filter({ hasText: "Nomor pengirimnya belum ditautkan" }).waitFor();
+  await foto(a, "h08b-laporan-belum-jalan");
+  await buka(a, "beranda");
+  await belumJalan.locator("a").click();
   await a.locator("#l-siap", { hasText: "Belum lengkap" }).waitFor();
   await a.locator("#p-teks", { hasText: "Leads: 1 customer bertanya" }).waitFor();
   await foto(a, "h09-laporan-baru");
@@ -357,7 +363,9 @@ try {
   assert.deepEqual([cfg.aktif, cfg.lewat, cfg.jadwal, cfg.jam, cfg.grupManajemen, cfg.grupToko, cfg.nilai], [true, "nomor", "harian", ["10:00", "14:00"], GRUP.leader, {}, false]);
   await sampai(async () => (await bacaDok("wtInternal", "otomatis"))?.pengirim?.[0] === NO.pengirim, "nomor pengirim masuk nomor internal");
   assert.deepEqual((await bacaDok("wtLaporan", "grup")).daftar.map((g) => [g.nama, !!g.tutup]), [["Kru Arifin", false], ["Leader Toko IW", false], ["Pengumuman Leader Regional", true]]);
-  lulus("Nomor pengirim ditautkan lewat kode, nomor toko ditolak, grup Leader Toko IW langsung dipilihkan, jam 10.00 dan 14.00 tersimpan");
+  for (const h of ["whatsapp", "beranda"]) { await buka(a, h); assert.equal(await belumJalan.count(), 0, `${h}: tidak ada lagi yang perlu disiapkan`); }
+  await bukaLaporan();
+  lulus("Selama belum siap, Beranda dan WhatsApp Toko memberi tahu. Nomor pengirim ditautkan lewat kode, nomor toko ditolak, grup Leader Toko IW langsung dipilihkan, jam 10.00 dan 14.00 tersimpan");
 
   await a.locator("#p-teks", { hasText: "Leads: 1 customer bertanya" }).waitFor();
   const pratinjau = await a.textContent("#p-teks");

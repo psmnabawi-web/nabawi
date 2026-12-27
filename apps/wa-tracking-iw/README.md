@@ -82,6 +82,7 @@ Satu pesan berisi rekap semua toko, terkirim sendiri setiap hari jam 10.00 dan 1
 - Pengirimnya nomor WhatsApp lain yang khusus, bukan nomor toko, dan harus sudah menjadi anggota grup tujuan. Hanya admin yang bisa menautkannya.
 - Chat yang masuk ke nomor pengirim tidak disimpan dan tidak dihitung. Nomornya dianggap internal di semua toko.
 - Rekap semua toko tidak memuat nama atau nomor customer. Rupiah closing hanya ditulis bila dicentang.
+- Toko yang sudah tersambung semua belum cukup. Selama nomor pengirimnya belum ditautkan atau grupnya belum dipilih, Beranda dan WhatsApp Toko memberi tahu admin.
 - Selama belum ada WhatsApp toko yang ditautkan, laporannya dilewati dan dicatat di Riwayat kirim.
 - Nomor pengirim sedang terputus: laporannya ditahan, lalu dikirim begitu tersambung, paling lambat 90 menit setelah jamnya.
 - Laporan yang sama selalu memakai tanda pengenal yang sama, jadi percobaan ulang tidak membuat pesan kembar di grup.
