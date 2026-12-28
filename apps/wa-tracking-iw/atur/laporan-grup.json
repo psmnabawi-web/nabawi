@@ -1,6 +1,6 @@
 {
   "catatan": "Permintaan pemilik di thread project, 29 Des 2026: laporan dikirim jam 12.00 dan 17.00, dan satu grup lagi menerima rekap semua toko. Nama grup tidak ditulis di repo publik, yang disimpan sidik jarinya.",
-  "terapkan": false,
+  "terapkan": true,
   "berlakuSampai": "2026-12-31",
   "oleh": "Claude, atas permintaan pemilik",
   "jam": [
