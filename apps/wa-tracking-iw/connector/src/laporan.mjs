@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { kenaliSemua, namaWaktu, tambahHari, wib } from "../../shared/engine.mjs";
 import { LAPORAN_AWAL, POLA } from "../../shared/defaults.mjs";
-import { belumTaut, jadwalKirim, tanggalPanjang, teksLaporanManajemen, teksLaporanToko } from "../../shared/laporan.mjs";
+import { belumTaut, grupRekap, jadwalKirim, rentangKini, tanggalPanjang, teksLaporanManajemen, teksLaporanToko } from "../../shared/laporan.mjs";
 import { Tolak } from "./galat.mjs";
 
 const MENIT = 60e3;
@@ -52,9 +52,8 @@ export function jadwalTiba(config, setelan, kini) {
   const batas = BATAS_TELAT[perWaktu ? "waktu" : "harian"];
   const hari = wib(kini).tanggal;
   return [tambahHari(hari, -1), hari].flatMap((tanggal) => {
-    const tiba = jadwalKirim(config, setelan, tanggal).filter((x) => kini >= x.pada && kini < x.pada + batas).map((x) => ({ ...x, sampai: x.pada + batas }));
-    // Laporan jam 10.00 yang tertahan tidak menyusul bila jam 11.00 sudah tiba, isinya sudah tercakup. Laporan per waktu isinya berbeda-beda, jadi semuanya dikirim.
-    return perWaktu ? tiba : tiba.slice(-1);
+    // Setiap laporan berisi jamnya sendiri, jadi laporan yang tertahan tetap menyusul walaupun jam kirim berikutnya sudah tiba.
+    return jadwalKirim(config, setelan, tanggal).filter((x) => kini >= x.pada && kini < x.pada + batas).map((x) => ({ ...x, sampai: x.pada + batas }));
   });
 }
 
@@ -74,14 +73,20 @@ export class Laporan {
     this.coba = new Map(); // "kunci|tujuan" -> { n, lagi }
     this.ditahan = new Set(); // jadwal yang sudah dicatat sedang menunggu nomor pengirim
     this.grupPada = 0;
+    this.namaGrup = new Map(); // id grup -> nama, untuk riwayat kirim
     this.sibuk = false;
   }
   #ref(id) {
     return this.db.collection("wtLaporan").doc(id);
   }
   async muat() {
-    const x = (await this.#ref("status").get()).data() || {};
+    const [status, grup] = await Promise.all([this.#ref("status").get(), this.#ref("grup").get()]);
+    const x = status.data() || {};
     this.status = { log: x.log || [], terkirim: x.terkirim || {} };
+    this.#ingatGrup(grup.data()?.daftar);
+  }
+  #ingatGrup(daftar) {
+    this.namaGrup = new Map((Array.isArray(daftar) ? daftar : []).map((g) => [g.id, g.nama]));
   }
   async #token() {
     return String((await this.db.collection("wtRahasia").doc("fonnte").get()).data()?.token || "").trim();
@@ -111,27 +116,36 @@ export class Laporan {
   }
 
   /* ---------- isi ---------- */
-  /** Sesi sejak awal bulan, minimal 2 hari ke belakang supaya chat yang masih menunggu ikut terbaca di awal bulan. */
+  /** Sesi hari itu dan 2 hari sebelumnya: chat yang masih menunggu, dan chat yang masuk malam sebelumnya selagi toko tutup. */
   async #sesi(tanggal) {
     await this.sebelumBaca();
-    const awal = [`${tanggal.slice(0, 7)}-01`, tambahHari(tanggal, -2)].sort()[0];
+    const awal = tambahHari(tanggal, -2);
     const s = await this.db.collection("wtSesi").where("tanggal", ">=", awal).where("tanggal", "<=", tanggal).get();
     return kenaliSemua(s.docs.map((d) => ({ ...SESI_KOSONG, ...d.data(), id: d.id })), this.daftar(), this.setelan());
   }
-  #teks(sesi, ke, { tanggal, blok, nilai = this.config.nilai }) {
-    const umum = { sesi, tanggal, blok, nilai: nilai === true, setelan: this.setelan(), now: this.jam() };
+  #teks(sesi, ke, { tanggal, rentang, nilai = this.config.nilai }) {
+    const umum = { sesi, tanggal, rentang, nilai: nilai === true, setelan: this.setelan(), now: this.jam() };
     if (ke === "manajemen") return teksLaporanManajemen({ ...umum, toko: this.toko(), perangkat: this.perangkat() });
     return teksLaporanToko({ ...umum, toko: this.toko().find((t) => t.kode === ke), putus: this.perangkat()[ke]?.status !== "tersambung" });
   }
-  #nama(ke) {
-    if (ke === "manajemen") return "Rekap semua toko";
-    const t = this.toko().find((x) => x.kode === ke);
-    return t?.pendek || t?.nama || ke;
+  /** Nama tujuan di riwayat kirim. Rekap yang dikirim ke beberapa grup disebut dengan nama grupnya. */
+  #nama({ ke, grup }) {
+    if (ke !== "manajemen") {
+      const t = this.toko().find((x) => x.kode === ke);
+      return t?.pendek || t?.nama || ke;
+    }
+    const semua = grupRekap(this.config);
+    if (semua.length < 2 || !semua.includes(grup)) return "Rekap semua toko";
+    return `Rekap semua toko ke ${this.namaGrup.get(grup) || `grup ke-${semua.indexOf(grup) + 1}`}`;
   }
+  /**
+   * Tujuan kiriman: { ke, grup, tanda }. tanda = kunci catatan "sudah terkirim" dan hitungan percobaan.
+   * Grup rekap yang pertama tetap memakai tanda "manajemen", supaya kiriman yang dicatat versi sebelumnya tidak terulang.
+   */
   #tujuan() {
-    const { grupManajemen, grupToko } = this.config;
-    const t = grupManajemen ? [{ ke: "manajemen", grup: grupManajemen }] : [];
-    for (const x of this.toko()) if (x.aktif !== false && grupToko?.[x.kode]) t.push({ ke: x.kode, grup: grupToko[x.kode] });
+    const t = grupRekap(this.config).map((grup, i) => ({ ke: "manajemen", grup, tanda: i ? `manajemen-${grup.split("@")[0]}` : "manajemen" }));
+    const { grupToko } = this.config;
+    for (const x of this.toko()) if (x.aktif !== false && grupToko?.[x.kode]) t.push({ ke: x.kode, grup: grupToko[x.kode], tanda: x.kode });
     return t;
   }
   /** Belum ada yang bisa dilaporkan: WhatsApp tokonya belum ditautkan, dan belum ada chat yang pernah tercatat. */
@@ -167,31 +181,35 @@ export class Laporan {
   }
   async #kirimSemua(x) {
     const sudah = (this.status.terkirim[x.kunci] ||= {});
-    const kunci = (ke) => `${x.kunci}|${ke}`;
-    const belum = this.#tujuan().filter(({ ke }) => {
-      const c = this.coba.get(kunci(ke));
-      return !sudah[ke] && (!c || (c.n < MAKS_COBA && this.jam() >= c.lagi));
+    const kunci = (tanda) => `${x.kunci}|${tanda}`;
+    const belum = this.#tujuan().filter(({ tanda }) => {
+      const c = this.coba.get(kunci(tanda));
+      return !sudah[tanda] && (!c || (c.n < MAKS_COBA && this.jam() >= c.lagi));
     });
     if (!belum.length) return 0;
     const jalan = await this.#jalan(this.config.lewat);
     if (jalan.kendala) return this.#tahan(x, jalan.kendala);
     const sesi = await this.#sesi(x.tanggal);
+    // Isinya disusun sekali per laporan, jadi semua grup yang menerima rekap yang sama membaca angka dan jam yang sama.
+    const isi = new Map();
+    const teksUntuk = (ke) => isi.get(ke) ?? isi.set(ke, this.#teks(sesi, ke, x)).get(ke);
     const gagal = new Map(); // alasan -> nama tujuan
     const dilewati = [];
     let semua = "";
     let ok = 0;
-    for (const { ke, grup } of belum) {
+    for (const t of belum) {
+      const { ke, grup, tanda } = t;
       if (this.#kosong(ke, sesi)) {
-        sudah[ke] = this.jam();
-        dilewati.push(this.#nama(ke));
+        sudah[tanda] = this.jam();
+        dilewati.push(this.#nama(t));
         continue;
       }
       let alasan = semua;
       if (!alasan) {
         if (ok || gagal.size) await this.tidur();
-        const r = await jalan.kirim(grup, this.#teks(sesi, ke, x), idPesan(x.kunci, ke, grup));
+        const r = await jalan.kirim(grup, teksUntuk(ke), idPesan(x.kunci, ke, grup));
         if (r.ok) {
-          sudah[ke] = this.jam();
+          sudah[tanda] = this.jam();
           ok++;
           await this.#simpan(); // langsung dicatat, supaya tidak terkirim dua kali bila penghubung dinyalakan ulang di tengah jalan
           continue;
@@ -199,11 +217,11 @@ export class Laporan {
         alasan = r.alasan;
         if (r.semua) semua = alasan;
       }
-      this.coba.set(kunci(ke), { n: (this.coba.get(kunci(ke))?.n || 0) + 1, lagi: this.jam() + JEDA_COBA });
-      gagal.set(alasan, [...(gagal.get(alasan) || []), this.#nama(ke)]);
+      this.coba.set(kunci(tanda), { n: (this.coba.get(kunci(tanda))?.n || 0) + 1, lagi: this.jam() + JEDA_COBA });
+      gagal.set(alasan, [...(gagal.get(alasan) || []), this.#nama(t)]);
     }
     const ringkas = (nama) => (nama.length > 4 ? `${nama.length} grup` : nama.join(", "));
-    const habis = belum.every(({ ke }) => sudah[ke] || (this.coba.get(kunci(ke))?.n || 0) >= MAKS_COBA);
+    const habis = belum.every(({ tanda }) => sudah[tanda] || (this.coba.get(kunci(tanda))?.n || 0) >= MAKS_COBA);
     const teks = ok || gagal.size ? [`${ok} grup terkirim`] : [];
     for (const [alasan, nama] of gagal) teks.push(`Gagal ke ${ringkas(nama)}: ${alasan}`);
     if (gagal.size) teks.push(habis ? "Tidak dicoba lagi, kirim lewat tombol Kirim tes bila perlu" : "Dicoba lagi 5 menit lagi");
@@ -220,13 +238,14 @@ export class Laporan {
     const jalan = await this.#jalan(lewat);
     if (jalan.kendala) throw new Tolak(`${jalan.kendala}.`);
     const tanggal = wib(this.jam()).tanggal;
-    const r = await jalan.kirim(grup, this.#teks(await this.#sesi(tanggal), ke, { tanggal, blok: "", nilai }), idPesan("tes", randomUUID()));
-    await this.#simpan({ ok: r.ok, teks: `Tes ${this.#nama(ke)}: ${r.ok ? "terkirim" : `gagal. ${r.alasan}`}` });
+    const r = await jalan.kirim(grup, this.#teks(await this.#sesi(tanggal), ke, { tanggal, rentang: rentangKini(this.config, this.setelan(), this.jam()), nilai }), idPesan("tes", randomUUID()));
+    await this.#simpan({ ok: r.ok, teks: `Tes ${this.#nama({ ke, grup })}: ${r.ok ? "terkirim" : `gagal. ${r.alasan}`}` });
     if (!r.ok) throw new Tolak(`${r.alasan}.`);
     return { ok: true };
   }
   /** Daftar grup yang bisa dipilih di aplikasi. */
   simpanGrup(daftar) {
+    this.#ingatGrup(daftar);
     return this.#ref("grup").set({ daftar, at: this.jam() });
   }
   /** Baca ulang daftar grup yang diikuti nomor pengirim atau nomor Fonnte. Hasilnya jumlah grup. */

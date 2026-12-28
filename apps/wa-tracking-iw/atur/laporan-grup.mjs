@@ -1,0 +1,134 @@
+// Mengubah pengaturan laporan grup atas permintaan pemilik, tanpa membuka aplikasi: jam kirim, dan grup tambahan untuk rekap semua toko.
+//   FIREBASE_TOKEN=... node atur/laporan-grup.mjs
+// Permintaannya ada di atur/laporan-grup.json. Selama "terapkan" masih false, skrip ini hanya melihat dan melapor.
+//
+// Repo dan log-nya publik, jadi nama grup tidak ditulis di mana pun: yang disimpan sidik jari (sha256) namanya,
+// dan yang dicetak hanya jumlah dan hasil. Grup hanya ditambahkan bila tepat satu grup yang cocok.
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Henti, buatApi, cariProyek, catat } from "../scripts/google.mjs";
+import { LAPORAN_AWAL, MAKS_GRUP_REKAP, POLA } from "../shared/defaults.mjs";
+import { daftarJam, grupRekap } from "../shared/laporan.mjs";
+
+const VERSI_PENGHUBUNG = [1, 3, 0]; // sebelum versi ini penghubung hanya mengirim rekap ke satu grup, dan isinya masih cara lama
+const sidik = (t) => createHash("sha256").update(t).digest("hex");
+/** Nama grup tanpa spasi, tanda baca, dan emoji, huruf kecil semua. */
+export const rapat = (nama) => String(nama || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+export const kata = (nama) => String(nama || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * Grup yang dimaksud sebuah permintaan. `persis` = sidik jari nama rapatnya. `semuaKata` = setiap isinya daftar sidik jari kata,
+ * dan nama grup harus memuat paling sedikit satu kata dari setiap daftar. Yang persis didahulukan.
+ */
+export function cariGrup(daftar, { persis = [], semuaKata = [] }) {
+  const tepat = daftar.filter((g) => persis.includes(sidik(rapat(g.nama))));
+  if (tepat.length) return { cara: "nama persis", cocok: tepat };
+  if (!semuaKata.length) return { cara: "nama persis", cocok: [] };
+  const mirip = daftar.filter((g) => {
+    const punya = new Set(kata(g.nama).map(sidik));
+    return semuaKata.every((pilihan) => pilihan.some((s) => punya.has(s)));
+  });
+  return { cara: "kata di namanya", cocok: mirip };
+}
+
+/** Pengaturan baru dari pengaturan sekarang dan permintaannya. Tidak menyentuh apa pun selain jam dan grup rekap. */
+export function susun(lap, daftarGrup, minta) {
+  const kabar = [];
+  const baru = {};
+  if (minta.jam) {
+    const jam = daftarJam(minta.jam);
+    if (jam.length !== minta.jam.length || lap.jadwal !== "harian") throw new Henti("Jam kirim di permintaan tidak sah, atau laporannya tidak memakai jam tetap.");
+    if (JSON.stringify(daftarJam(lap.jam)) !== JSON.stringify(jam)) {
+      baru.jam = jam;
+      kabar.push(`jam kirim diganti menjadi ${jam.length} jam`);
+    } else kabar.push("jam kirim sudah sesuai");
+  }
+  const rekap = grupRekap(lap);
+  for (const [i, g] of (minta.tambahGrup || []).entries()) {
+    const { cara, cocok } = cariGrup(daftarGrup, g);
+    const sebut = `grup ke-${i + 1} di permintaan`;
+    if (cocok.length !== 1) {
+      kabar.push(`${sebut}: ${cocok.length ? `${cocok.length} grup cocok lewat ${cara}, jadi tidak dipilih` : "tidak ada di daftar grup nomor pengirim"}`);
+      continue;
+    }
+    const [x] = cocok;
+    const bentuk = `${cara}, ${kata(x.nama).length} kata, ${rapat(x.nama).length} huruf`;
+    if (!POLA.grup.test(x.id)) kabar.push(`${sebut}: id grupnya tidak sah`);
+    else if (x.tutup) kabar.push(`${sebut}: cocok (${bentuk}), tetapi hanya admin grup yang bisa mengirim di sana`);
+    else if (rekap.includes(x.id)) kabar.push(`${sebut}: sudah menjadi tujuan rekap (${bentuk})`);
+    else if (rekap.length >= MAKS_GRUP_REKAP) kabar.push(`${sebut}: tujuan rekap sudah ${MAKS_GRUP_REKAP} grup`);
+    else {
+      rekap.push(x.id);
+      baru.grupManajemen = rekap[0];
+      baru.grupTambahan = rekap.slice(1);
+      kabar.push(`${sebut}: ditambahkan (${bentuk}), tujuan rekap menjadi ${rekap.length} grup`);
+    }
+  }
+  const nama = (id) => daftarGrup.find((g) => g.id === id)?.nama || "grup yang dipilih";
+  const ringkas = [baru.jam && `Jam kirim ${baru.jam.map((j) => j.replace(":", ".")).join(" dan ")}`, baru.grupManajemen && `Rekap semua toko ke ${rekap.map(nama).join(" dan ")}`].filter(Boolean).join(". ");
+  return { baru, kabar, ringkas };
+}
+
+/* ---------- Firestore lewat REST ---------- */
+const biasa = (v) => {
+  if (v?.mapValue) return bacaIsi(v.mapValue.fields);
+  if (v?.arrayValue) return (v.arrayValue.values || []).map(biasa);
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("nullValue" in v) return null;
+  return v.stringValue ?? v.timestampValue ?? Number(v.integerValue ?? v.doubleValue ?? 0);
+};
+const bacaIsi = (f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, biasa(v)]));
+const tulisIsi = (v) => (Array.isArray(v) ? { arrayValue: { values: v.map(tulisIsi) } } : { stringValue: String(v) });
+
+async function jalan() {
+  const minta = JSON.parse(readFileSync(new URL("./laporan-grup.json", import.meta.url), "utf8"));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(minta.berlakuSampai || "") || new Date().toISOString().slice(0, 10) > minta.berlakuSampai) return catat("Permintaan ini sudah lewat masanya. Tidak ada yang diubah.");
+  const api = buatApi();
+  const proyek = await cariProyek(api);
+  if (!proyek) throw new Henti("Project WA Tracking Inti Warna belum ada.");
+  const dasar = `projects/${proyek}/databases/(default)/documents`;
+  const alamat = `https://firestore.googleapis.com/v1/${dasar}`;
+  const [config, grup, hub] = await Promise.all(["wtLaporan/config", "wtLaporan/grup", "wtPerangkat/_penghubung"].map((x) => api("GET", `${alamat}/${x}`)));
+  if (!config.ok) throw new Henti(config.status === 404 ? "Laporan grup belum pernah diatur di aplikasi." : "Pengaturan laporan grup tidak terbaca.");
+  if (!grup.ok || !hub.ok) throw new Henti("Daftar grup atau keadaan penghubung tidak terbaca.");
+  const lap = { ...LAPORAN_AWAL, ...bacaIsi(config.j.fields) };
+  const daftar = (bacaIsi(grup.j.fields).daftar || []).filter((g) => g && typeof g.id === "string");
+  const versi = String(bacaIsi(hub.j.fields).versi || "");
+  catat(`Sekarang: ${daftarJam(lap.jam).length} jam kirim, ${grupRekap(lap).length} grup rekap, ${daftar.length} grup terbaca dari nomor pengirim, penghubung versi ${versi.split("+")[0] || "-"}`);
+
+  const { baru, kabar, ringkas } = susun(lap, daftar, minta);
+  kabar.forEach((k) => catat(k[0].toUpperCase() + k.slice(1)));
+  if (!Object.keys(baru).length) return catat("Tidak ada yang perlu diubah.");
+  if (minta.terapkan !== true) return catat("Belum diterapkan: ini baru pemeriksaan.");
+  const [a, b, c] = versi.split("+")[0].split(".").map(Number);
+  const cukup = [a, b, c].every(Number.isFinite) && (a - VERSI_PENGHUBUNG[0] || b - VERSI_PENGHUBUNG[1] || c - VERSI_PENGHUBUNG[2]) >= 0;
+  if (!cukup) throw new Henti("Penghubung yang menyala belum versi baru, jadi pengaturannya belum diubah.");
+
+  const r = await api("POST", `${alamat}:commit`, {
+    writes: [
+      {
+        update: { name: `${dasar}/wtLaporan/config`, fields: { ...Object.fromEntries(Object.entries(baru).map(([k, v]) => [k, tulisIsi(v)])), diubahOleh: tulisIsi(minta.oleh) } },
+        updateMask: { fieldPaths: [...Object.keys(baru), "diubahOleh"] },
+        updateTransforms: [{ fieldPath: "diubahAt", setToServerValue: "REQUEST_TIME" }],
+        currentDocument: { updateTime: config.j.updateTime }, // bila admin menyimpan di saat yang sama, tidak ada yang tertimpa
+      },
+      {
+        update: { name: `${dasar}/wtAudit/atur${randomBytes(8).toString("hex")}`, fields: { uid: tulisIsi(""), nama: tulisIsi(minta.oleh), peran: tulisIsi("admin"), aksi: tulisIsi("Ubah laporan grup"), toko: tulisIsi(""), ringkas: tulisIsi(ringkas.slice(0, 300)) } },
+        updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }],
+        currentDocument: { exists: false },
+      },
+    ],
+  });
+  if (!r.ok) throw new Henti(`Pengaturan tidak tersimpan (HTTP ${r.status}). Jalankan lagi.`);
+  catat("Tersimpan, dan tercatat di riwayat aktivitas aplikasi.");
+}
+
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop())) {
+  try {
+    await jalan();
+  } catch (e) {
+    if (!(e instanceof Henti)) throw new Error("Skrip berhenti karena galat yang tidak dikenal."); // isi galat tidak dicetak: bisa memuat nama grup
+    console.log(`- BERHENTI: ${e.message}`);
+    process.exitCode = 1;
+  }
+}

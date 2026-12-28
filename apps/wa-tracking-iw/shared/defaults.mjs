@@ -5,7 +5,7 @@ export const APP = {
   nama: "WA Tracking",
   klien: "Inti Warna",
   slogan: "Memberi Warna untuk Bahagia",
-  versi: "1.4.0",
+  versi: "1.5.0",
 };
 
 export const PERAN = {
@@ -264,12 +264,14 @@ export const LAPORAN_AWAL = {
   aktif: true, // tidak ada yang terkirim sebelum grup tujuannya dipilih dan nomor pengirimnya ditautkan
   lewat: "nomor", // "nomor" = nomor pengirim yang ditautkan di aplikasi, "fonnte" = nomor di Fonnte
   jadwal: "harian", // "harian" = jam tertentu setiap hari, "waktu" = tiap akhir blok waktu: pagi, siang
-  jam: ["10:00", "14:00"],
+  jam: ["12:00", "17:00"], // laporan jam 12.00 berisi chat sejak toko buka, laporan jam 17.00 berisi chat sejak jam 12.00
   grupManajemen: "", // id grup WA untuk ringkasan semua toko
+  grupTambahan: [], // grup lain yang menerima ringkasan yang sama
   grupToko: {}, // { KODE: idGrup }, laporan satu toko ke grupnya sendiri
   nilai: false, // nilai rupiah closing ikut ditulis
 };
 export const MAKS_JAM_LAPORAN = 4;
+export const MAKS_GRUP_REKAP = 5; // grup pertama ditambah empat grup lain
 
 export const DOMAIN_LOGIN = "wa.intiwarna.local";
 

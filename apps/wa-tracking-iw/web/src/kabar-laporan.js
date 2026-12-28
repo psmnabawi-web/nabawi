@@ -3,7 +3,7 @@
 import { esc, ikon } from "./ui.js";
 import { boleh, st, tokoKu } from "./state.js";
 import { KODE_PENGIRIM } from "../../shared/defaults.mjs";
-import { belumTaut } from "../../shared/laporan.mjs";
+import { belumTaut, grupRekap } from "../../shared/laporan.mjs";
 
 /** Yang menahan laporannya: { judul, ket, tombol }, atau null. Putus sebentar tidak ditampilkan. */
 export function kendalaLaporan(now) {
@@ -20,7 +20,7 @@ export function kendalaLaporan(now) {
       return { judul: "Nomor pengirim laporan ke grup terputus.", ket: "Laporan ke grup belum bisa dikirim sampai tersambung.", tombol: "Sambungkan" };
     if (!p || p.status === "belum") return { judul: belum, ket: "Nomor pengirimnya belum ditautkan. Laporan dikirim dari nomor lain, bukan dari nomor toko.", tombol: "Tautkan" };
   }
-  if (!c.grupManajemen && !Object.keys(c.grupToko || {}).length) return { judul: belum, ket: "Grup tujuannya belum dipilih.", tombol: "Pilih grup" };
+  if (!grupRekap(c).length && !Object.keys(c.grupToko || {}).length) return { judul: belum, ket: "Grup tujuannya belum dipilih.", tombol: "Pilih grup" };
   return null;
 }
 export function kabarLaporan(now) {

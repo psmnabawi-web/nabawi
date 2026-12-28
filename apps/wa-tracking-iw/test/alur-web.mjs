@@ -442,9 +442,9 @@ try {
   await a.click("text=Simpan target dan waktu");
   await a.waitForTimeout(500);
   for (const k of ["kata", "alasan", "review", "laporan"]) { await a.click(`[data-tab="${k}"]`); await a.waitForSelector("#s-isi .kartu"); }
-  // Laporan grup: sebelum diatur, jam 10.00 dan 14.00 sudah terisi. Tanpa grup tujuan tidak bisa disimpan menyala.
+  // Laporan grup: sebelum diatur, jam 12.00 dan 17.00 sudah terisi. Tanpa grup tujuan tidak bisa disimpan menyala.
   await a.waitForSelector("#l-form .kartu");
-  assert.deepEqual(await a.$$eval('#l-form [name="jam"]', (x) => x.map((i) => i.value)), ["10:00", "14:00"]);
+  assert.deepEqual(await a.$$eval('#l-form [name="jam"]', (x) => x.map((i) => i.value)), ["12:00", "17:00"]);
   await a.locator("#l-siap li", { hasText: "Nomor pengirim" }).locator(".pil", { hasText: "Tersambung" }).waitFor();
   await a.click("#l-form .btn-utama");
   await a.locator("#l-form .salah", { hasText: "Pilih grup tujuannya dulu" }).waitFor();
@@ -467,10 +467,10 @@ try {
   await a.click("#l-form .btn-utama");
   await roti(a, "Laporan grup dimatikan");
   const atur = await bacaDok("wtLaporan", "config");
-  assert.deepEqual([atur.aktif, atur.lewat, atur.jadwal, atur.jam, atur.nilai, atur.tokenAda], [false, "fonnte", "harian", ["10:00", "14:00"], false, true]);
+  assert.deepEqual([atur.aktif, atur.lewat, atur.jadwal, atur.jam, atur.nilai, atur.tokenAda], [false, "fonnte", "harian", ["12:00", "17:00"], false, true]);
   await buka(a, "beranda");
   assert.equal(await a.locator("#isi .peringatan", { hasText: "Laporan otomatis" }).count(), 0, "laporan yang sengaja dimatikan tidak diingatkan");
-  lulus("Pengaturan tersimpan. Laporan grup terisi jam 10.00 dan 14.00, wajib punya grup tujuan, dan token Fonnte masuk ke tempat yang tidak bisa dibaca aplikasi");
+  lulus("Pengaturan tersimpan. Laporan grup terisi jam 12.00 dan 17.00, wajib punya grup tujuan, dan token Fonnte masuk ke tempat yang tidak bisa dibaca aplikasi");
 
   /* ---------- reset sandi, nonaktif, hapus ---------- */
   await buka(a, "pengguna");

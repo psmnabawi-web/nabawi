@@ -1,6 +1,6 @@
 // Teks laporan WhatsApp untuk grup. Dipakai penghubung (kirim) dan web (pratinjau), jadi isi pratinjau = isi yang dikirim.
-import { rekap, rekapKru, menungguBalasan, samarkanNomor, wib, dariWib, tambahHari, kelompokkan, namaWaktu, tandaSesi } from "./engine.mjs";
-import { LAPORAN_AWAL, MAKS_JAM_LAPORAN, POLA } from "./defaults.mjs";
+import { rekap, rekapKru, menungguBalasan, samarkanNomor, wib, dariWib, tambahHari, kelompokkan, tandaSesi, keMenit, mulaiDihitung, bukaPada } from "./engine.mjs";
+import { LAPORAN_AWAL, MAKS_GRUP_REKAP, MAKS_JAM_LAPORAN, POLA } from "./defaults.mjs";
 
 const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -37,44 +37,91 @@ export function daftarJam(jam) {
   const sah = [...new Set([jam].flat().filter((x) => POLA.jam.test(x)))].sort().slice(0, MAKS_JAM_LAPORAN);
   return sah.length ? sah : [...LAPORAN_AWAL.jam];
 }
-/** Semua kiriman untuk satu tanggal. Dipakai penghubung untuk mengirim dan web untuk menampilkan kiriman berikutnya. */
-export function jadwalKirim(config, setelan, tanggal) {
-  if (config.jadwal === "waktu") return (setelan.waktu || []).map((w) => ({ kunci: `${tanggal}_${w.kode}`, tanggal, blok: w.kode, pada: dariWib(tanggal, w.selesai) + SETELAH_WAKTU }));
-  return daftarJam(config.jam).map((jam) => ({ kunci: `${tanggal}_${jam}`, tanggal, blok: "", pada: dariWib(tanggal, jam) }));
+/** Grup yang menerima rekap semua toko: grup pertama lalu grup tambahannya, tanpa kembar. */
+export function grupRekap(config) {
+  const lain = Array.isArray(config?.grupTambahan) ? config.grupTambahan : [];
+  return [...new Set([config?.grupManajemen, ...lain].filter((g) => typeof g === "string" && POLA.grup.test(g)))].slice(0, MAKS_GRUP_REKAP);
 }
+const NOL = "00:00";
+const SEHARI = 24 * 3600e3;
+/**
+ * Semua kiriman untuk satu tanggal. Dipakai penghubung untuk mengirim dan web untuk menampilkan kiriman berikutnya.
+ * Setiap kiriman hanya melaporkan `rentang`-nya: chat sejak kiriman sebelumnya di hari itu. Kiriman pertama mulai dari jam buka,
+ * dan chat yang masuk selagi toko tutup ikut di situ, karena baru mulai dihitung saat toko buka.
+ */
+export function jadwalKirim(config, setelan, tanggal) {
+  const perWaktu = config.jadwal === "waktu";
+  const bagian = perWaktu
+    ? (setelan.waktu || []).map((w) => ({ kunci: w.kode, blok: w.kode, awal: w.mulai, akhir: w.selesai, tunda: SETELAH_WAKTU }))
+    : daftarJam(config.jam).map((jam, i, semua) => ({ kunci: jam, blok: "", awal: i ? semua[i - 1] : keMenit(setelan.jamBuka) < keMenit(jam) ? setelan.jamBuka : NOL, akhir: jam, tunda: 0 }));
+  return bagian.map((b, i) => ({
+    kunci: `${tanggal}_${b.kunci}`, tanggal, blok: b.blok, pada: dariWib(tanggal, b.akhir) + b.tunda,
+    rentang: { dari: dariWib(tanggal, i ? bagian[i - 1].akhir : NOL), sampai: dariWib(tanggal, b.akhir), awal: b.awal, akhir: b.akhir, ke: i, awalHari: bagian[0].awal },
+  }));
+}
+/** Rentang yang sedang berjalan, untuk pratinjau dan kirim tes: milik kiriman berikutnya hari ini, atau kiriman terakhir bila semuanya sudah lewat. */
+export function rentangKini(config, setelan, now) {
+  const semua = jadwalKirim(config, setelan, wib(now).tanggal);
+  return (semua.find((x) => x.rentang.sampai > now) || semua.at(-1))?.rentang;
+}
+/** Tanpa jadwal: satu hari penuh. */
+const rentangHari = (tanggal, setelan) => ({ dari: dariWib(tanggal, NOL), sampai: dariWib(tanggal, NOL) + SEHARI, awal: setelan.jamBuka || NOL, akhir: "24:00", ke: 0, awalHari: setelan.jamBuka || NOL });
 /** Kiriman pertama setelah `now`, atau undefined bila tidak ada jadwal sama sekali. */
 export function kirimanBerikutnya(config, setelan, now) {
   const hari = wib(now).tanggal;
   return [hari, tambahHari(hari, 1)].flatMap((t) => jadwalKirim(config, setelan, t)).filter((x) => x.pada > now).sort((a, b) => a.pada - b.pada)[0];
 }
 
-/** Sesi yang masuk laporan ini. blok kosong = satu hari penuh. */
-const pilih = (sesi, tanggal, blok) => sesi.filter((s) => s.tanggal === tanggal && (!blok || s.waktu === blok));
-/** Satu baris ringkas untuk rentang hari, "" bila tidak ada leads. */
-function barisRentang(judul, sesi, dari, sampai, setelan, now, nilai) {
-  const r = rekap(sesi.filter((s) => s.tanggal >= dari && s.tanggal <= sampai), setelan, now);
-  return r.leads ? `${judul}: ${ribuan(r.leads)} leads, dalam ${setelan.slaMenit} menit ${pct(r.slaPersen)}, closing ${r.closing} (${pct(r.konversi)})${nilai && r.nilai ? `, ${rp(r.nilai)}` : ""}` : "";
+/** Sesi yang mulai dihitung di antara `dari` dan `sampai`. `toko` = daftar toko, untuk jam bukanya. */
+function pilih(sesi, toko, setelan, dari, sampai) {
+  const cari = new Map(toko.map((t) => [t.kode, t]));
+  return sesi.filter((s) => {
+    const m = Number.isFinite(s.mulai) ? mulaiDihitung(s.mulai, cari.get(s.toko), setelan) : dariWib(s.tanggal || "1970-01-01", "12:00");
+    return m >= dari && m < sampai;
+  });
 }
-function barisBulan(sesi, tanggal, setelan, now, nilai) {
-  const awal = `${tanggal.slice(0, 7)}-01`;
-  if (awal === tanggal) return "";
-  return barisRentang(`Bulan ini sampai ${Number(tanggal.slice(8))} ${BULAN[Number(tanggal.slice(5, 7)) - 1]}`, sesi, awal, tanggal, setelan, now, nilai);
-}
-/** "Kamis, 24 Des 2026", ditambah nama waktu atau "sampai jam 10.00" bila harinya belum selesai. */
-function barisTanggal(tanggal, blok, setelan, now) {
+/** Dua baris kepala: hari dan jam laporan dibuat, lalu chat jam berapa yang dihitung. */
+function kepala(tanggal, r, now, isi, toko, setelan) {
   const w = wib(now);
-  return `${tanggalPanjang(tanggal)}${blok ? ` (${namaWaktu(blok, setelan)})` : w.tanggal === tanggal ? `, sampai jam ${jamTitik(w.hhmm)}` : ""}`;
+  const hariIni = w.tanggal === tanggal;
+  const jalan = hariIni && now < r.sampai; // rentangnya belum selesai: pratinjau atau kirim tes
+  const awal = jalan && now < dariWib(tanggal, r.awal) ? NOL : r.awal;
+  const cari = new Map(toko.map((t) => [t.kode, t]));
+  const tutup = isi.filter((s) => Number.isFinite(s.mulai) && !bukaPada(s.mulai, cari.get(s.toko), setelan)).length;
+  return [
+    `${tanggalPanjang(tanggal)}${hariIni ? `, jam ${jamTitik(w.hhmm)}` : ""}`,
+    `Leads dan waktu respon dari chat yang masuk jam ${jamTitik(awal)}-${jamTitik(jalan ? w.hhmm : r.akhir)}`,
+    ...(tutup ? [`Termasuk ${tutup} chat yang masuk selagi toko tutup, dihitung sejak toko buka`] : []),
+  ];
+}
+/** Satu baris ringkas untuk seluruh hari itu, "" bila tidak ada leads. Hanya ditulis di laporan kedua dan seterusnya. */
+function barisHari(sesi, toko, tanggal, r, setelan, now, nilai) {
+  if (!r.ke) return "";
+  const x = rekap(pilih(sesi, toko, setelan, dariWib(tanggal, NOL), r.sampai), setelan, now);
+  if (!x.leads) return "";
+  const respon = x.slaDasar ? `, rata-rata respon ${durasi(x.responRata)}, dalam ${setelan.slaMenit} menit ${pct(x.slaPersen)}` : "";
+  return `Hari ini jam ${jamTitik(r.awalHari)}-${jamTitik(now < r.sampai ? wib(now).hhmm : r.akhir)}: ${ribuan(x.leads)} leads${respon}, closing ${x.closing} (${pct(x.konversi)})${nilai && x.nilai ? `, ${rp(x.nilai)}` : ""}`;
+}
+/** Baris balasan: berapa chat customer yang sudah dibalas, rata-rata waktu responnya, dan berapa yang dalam target. */
+function barisBalasan(r, setelan) {
+  if (!r.chat) return [];
+  if (!r.slaDasar) return [`Dibalas: belum ada dari ${r.chat} chat customer`];
+  return [
+    `Dibalas: ${r.slaDasar} dari ${r.chat} chat customer, rata-rata respon ${durasi(r.responRata)}`,
+    `Dalam ${setelan.slaMenit} menit: ${pct(r.slaPersen)} (${r.slaOk} dari ${r.slaDasar} yang dibalas), target ${pct(setelan.targetSla)}`,
+  ];
 }
 
 /**
- * Laporan satu toko. `blok` = kode blok waktu bila laporan per blok, kosong bila harian.
- * `sesi` boleh berisi satu bulan: angka hari dan angka bulan dipisah di sini.
+ * Laporan satu toko, hanya untuk hari itu. `rentang` = jam chat yang dilaporkan, dari jadwalKirim atau rentangKini.
+ * `sesi` boleh berisi beberapa hari: yang di luar rentang hanya dipakai untuk chat yang masih menunggu.
  */
-export function teksLaporanToko({ toko, sesi, tanggal, setelan, now = Date.now(), blok = "", putus = false, nilai = false }) {
+export function teksLaporanToko({ toko, sesi, tanggal, setelan, now = Date.now(), rentang, putus = false, nilai = false }) {
+  const rt = rentang || rentangHari(tanggal, setelan);
   const milik = sesi.filter((s) => s.toko === toko.kode);
-  const isi = pilih(milik, tanggal, blok);
+  const isi = pilih(milik, [toko], setelan, rt.dari, rt.sampai);
   const r = rekap(isi, setelan, now);
-  const baris = [`*Laporan WA ${toko.nama}*`, barisTanggal(tanggal, blok, setelan, now), ""];
+  const baris = [`*Laporan WA ${toko.nama}*`, ...kepala(tanggal, rt, now, isi, [toko], setelan), ""];
   if (putus) baris.push("WhatsApp toko sedang tidak tersambung, jadi angkanya bisa kurang. Kepala toko buka menu WhatsApp Toko di aplikasi.", "");
   if (!r.semua) baris.push("Belum ada chat yang tercatat.");
   else {
@@ -82,8 +129,7 @@ export function teksLaporanToko({ toko, sesi, tanggal, setelan, now = Date.now()
     baris.push(
       `Leads: ${r.leads} customer bertanya${r.kontakBaru ? ` (${r.kontakBaru} nomor baru)` : ""}`,
       ...(lain ? [lain] : []),
-      `Respon pertama: ${durasi(r.responMedian)} (median)`,
-      `Dalam ${setelan.slaMenit} menit: ${pct(r.slaPersen)}${r.slaDasar ? ` (${r.slaOk} dari ${r.slaDasar} yang dibalas)` : ""}, target ${pct(setelan.targetSla)}`,
+      ...barisBalasan(r, setelan),
       `Tidak dibalas: ${r.tidakDibalas}`,
       `Hot ${r.hot}, Warm ${r.warm}, Cold ${r.cold}`,
       closing(r, setelan, nilai),
@@ -111,8 +157,8 @@ export function teksLaporanToko({ toko, sesi, tanggal, setelan, now = Date.now()
     baris.push("", "*Per kru*", ...kru.daftar.slice(0, 10).map((k, i) => `${i + 1}. ${k.nama}: ${k.leads} leads, respon ${durasi(k.responMedian)}, closing ${k.closing}`));
     if (kru.tanpa) baris.push(`Belum ada nama kru: ${kru.tanpa} leads`);
   }
-  const bulan = barisBulan(milik, tanggal, setelan, now, nilai);
-  if (bulan) baris.push("", bulan);
+  const hari = barisHari(milik, [toko], tanggal, rt, setelan, now, nilai);
+  if (hari) baris.push("", hari);
   return baris.join("\n");
 }
 
@@ -123,26 +169,27 @@ export const belumTaut = (p) => BELUM_TAUT.has(p?.status || "");
 const sebut = (t) => t.pendek || t.nama;
 
 /**
- * Rekap semua toko dalam satu pesan, untuk grup leader atau manajemen.
- * `perangkat` = { kode: { status } }. `nilai` = tampilkan rupiah closing, biasanya tidak untuk grup leader.
+ * Rekap semua toko dalam satu pesan, untuk grup leader atau manajemen. Isinya hanya hari itu: tidak ada angka kemarin atau angka bulan.
+ * `rentang` = jam chat yang dilaporkan, dari jadwalKirim atau rentangKini. `perangkat` = { kode: { status } }.
+ * `nilai` = tampilkan rupiah closing, biasanya tidak untuk grup leader.
  */
-export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, setelan, now = Date.now(), blok = "", nilai = false }) {
+export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, setelan, now = Date.now(), rentang, nilai = false }) {
+  const rt = rentang || rentangHari(tanggal, setelan);
   const aktif = toko.filter((t) => t.aktif !== false);
   const kode = new Set(aktif.map((t) => t.kode));
   const semua = sesi.filter((s) => kode.has(s.toko));
-  const isi = pilih(semua, tanggal, blok);
+  const isi = pilih(semua, aktif, setelan, rt.dari, rt.sampai);
   const total = rekap(isi, setelan, now);
   const lain = tidakDihitung(total);
   const per = kelompokkan(isi, (s) => s.toko);
+  // Chat yang masih menunggu ditulis apa adanya walaupun masuknya sebelum rentang ini, karena tetap harus dibalas.
   const tunggu = kelompokkan(semua.filter((s) => menungguBalasan(s, now)), (s) => s.toko);
   const nTunggu = [...tunggu.values()].reduce((a, b) => a + b.length, 0);
-  const baris = ["*Rekap WA Inti Warna*", barisTanggal(tanggal, blok, setelan, now), ""];
+  const baris = ["*Rekap WA Inti Warna*", ...kepala(tanggal, rt, now, isi, aktif, setelan), ""];
   if (total.semua)
     baris.push(
       `Leads: ${total.leads} customer bertanya${total.kontakBaru ? ` (${total.kontakBaru} nomor baru)` : ""}`,
-      ...(total.slaDasar
-        ? [`Dibalas dalam ${setelan.slaMenit} menit: ${pct(total.slaPersen)} (${total.slaOk} dari ${total.slaDasar} yang dibalas), target ${pct(setelan.targetSla)}`, `Respon pertama: ${durasi(total.responMedian)} (median)`]
-        : [`Dibalas dalam ${setelan.slaMenit} menit: belum ada yang dibalas`]),
+      ...barisBalasan(total, setelan),
       `Menunggu balasan sekarang: ${nTunggu} chat`,
       closing(total, setelan, nilai),
       ...(lain ? [lain] : []),
@@ -159,25 +206,23 @@ export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, sete
     else if (perangkat[t.kode].status !== "tersambung") daftar.putus.push(sebut(t));
     else if (!r.semua && !n) daftar.sepi.push(sebut(t));
     if (!r.semua && !n) continue;
-    perToko.push(`${sebut(t)}: ${r.leads} leads${r.slaDasar ? `, ${pct(r.slaPersen)}` : ""}${n ? `, menunggu ${n}` : ""}, closing ${r.closing}`);
+    perToko.push(`${sebut(t)}: ${r.leads} leads${r.slaDasar ? `, respon ${durasi(r.responRata)}, ${pct(r.slaPersen)}` : ""}${n ? `, menunggu ${n}` : ""}, closing ${r.closing}`);
     const lambat = r.slaPersen !== null && r.slaPersen < setelan.targetSla;
     const sebab = [lambat && `${r.slaOk ? `hanya ${pct(r.slaPersen)}` : "belum ada yang"} dibalas dalam ${setelan.slaMenit} menit`, n && `${n} chat menunggu`].filter(Boolean);
     if (sebab.length) bantu.push({ skor: (r.slaPersen ?? 1) - n / 20, teks: `${sebut(t)}: ${sebab.join(", ")}` });
   }
-  if (perToko.length) baris.push("", `*Per toko* (persen = dibalas dalam ${setelan.slaMenit} menit)`, ...perToko);
+  if (perToko.length) baris.push("", `*Per toko* (respon = rata-rata, persen = dibalas dalam ${setelan.slaMenit} menit)`, ...perToko);
   bantu.sort((a, b) => a.skor - b.skor);
   if (bantu.length) baris.push("", "*Perlu dibantu lebih dulu*", ...bantu.slice(0, 3).map((b, i) => `${i + 1}. ${b.teks}`));
   const tanpaData = [
-    daftar.sepi.length && `Belum ada chat ${blok ? "di waktu ini" : "hari ini"}: ${daftar.sepi.join(", ")}`,
+    daftar.sepi.length && `Belum ada chat di jam ini: ${daftar.sepi.join(", ")}`,
     daftar.putus.length && `WhatsApp toko terputus, angkanya bisa kurang: ${daftar.putus.join(", ")}`,
     daftar.belum.length && `WhatsApp toko belum ditautkan: ${daftar.belum.length === aktif.length ? "semua toko" : daftar.belum.join(", ")}`,
   ].filter(Boolean);
   if (tanpaData.length) baris.push("", ...tanpaData);
 
-  // Rekap pagi baru berisi beberapa jam, jadi hasil penuh hari sebelumnya ikut ditulis.
-  const kemarin = tambahHari(tanggal, -1);
-  const w = wib(now);
-  const akhir = [!blok && w.tanggal === tanggal && w.jam < 12 && barisRentang("Kemarin", semua, kemarin, kemarin, setelan, now, nilai), barisBulan(semua, tanggal, setelan, now, nilai)].filter(Boolean);
-  if (akhir.length) baris.push("", ...akhir);
+  // Laporan kedua dan seterusnya hanya berisi jamnya sendiri, jadi angka seluruh hari itu ditulis satu baris di bawah.
+  const hari = barisHari(semua, aktif, tanggal, rt, setelan, now, nilai);
+  if (hari) baris.push("", hari);
   return baris.join("\n");
 }

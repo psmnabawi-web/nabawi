@@ -1,0 +1,44 @@
+name: Atur laporan grup WA Tracking IW
+
+# Menjalankan permintaan pemilik di apps/wa-tracking-iw/atur/laporan-grup.json: jam kirim dan grup tujuan rekap.
+# Selama "terapkan" di berkas itu false, yang dijalankan hanya pemeriksaan. Log di repo publik bisa dibaca siapa saja,
+# jadi yang dicetak hanya jumlah dan hasil: nama grup, id grup, dan nomor tidak pernah.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/wa-tracking-iw"]
+    paths:
+      - "apps/wa-tracking-iw/atur/**"
+      - ".github/workflows/atur-laporan-grup-iw.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atur-laporan-grup-iw
+  cancel-in-progress: false
+
+env:
+  FIREBASE_TOOLS: "16.0.1"
+
+jobs:
+  atur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: apps/wa-tracking-iw
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Uji skripnya
+        run: node --test atur/*.test.mjs
+      - name: Siapkan firebase-tools
+        run: npm install --prefix "$RUNNER_TEMP/alat" --no-audit --no-fund "firebase-tools@$FIREBASE_TOOLS"
+      - name: Jalankan permintaan
+        env:
+          FIREBASE_TOKEN: ${{ secrets.SSSG_FIREBASE_TOKEN }}
+          ALAT: ${{ runner.temp }}/alat
+        run: node atur/laporan-grup.mjs

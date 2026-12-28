@@ -477,6 +477,9 @@ details.definisi dt { color: var(--ink); font-weight: 500; }
 .deret-jam { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .satu-jam { display: inline-flex; align-items: center; }
 .satu-jam .inp { width: 128px; }
+.satu-grup { display: flex; gap: 6px; align-items: center; }
+.satu-grup .inp { flex: 1; min-width: 0; }
+.aksi > select.inp { flex: 1 1 220px; width: auto; min-width: 0; }
 .lipat-ket { margin-top: 12px; }
 .deret-isian { display: flex; gap: 10px; }
 .deret-isian .inp { flex: 1; }

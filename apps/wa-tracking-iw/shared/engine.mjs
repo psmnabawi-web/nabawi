@@ -80,6 +80,12 @@ export function detikBuka(a, b, toko, setelan) {
   }
   return Math.round(total / 1000);
 }
+/** Saat sebuah chat mulai dihitung: saat masuk, atau jam buka berikutnya bila masuk selagi toko tutup. Sama dengan cara waktu respon dihitung. */
+export function mulaiDihitung(ms, toko, setelan) {
+  if (bukaPada(ms, toko, setelan)) return ms;
+  const buka = dariWib(wib(ms).tanggal) + jamBuka(toko, setelan).buka * MENIT;
+  return buka > ms ? buka : buka + HARI;
+}
 /** Blok waktu sebuah sesi: kode dari setelan.waktu, atau "luar" bila di luar jam buka. */
 export function kodeWaktu(ms, toko, setelan) {
   if (!bukaPada(ms, toko, setelan)) return "luar";

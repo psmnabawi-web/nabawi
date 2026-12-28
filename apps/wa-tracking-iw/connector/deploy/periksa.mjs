@@ -4,7 +4,7 @@
 // Hasilnya tampil di log repo publik, jadi yang dicetak hanya keadaan dan jumlah. Nama toko, nama grup, nomor telepon, dan isi galat tidak.
 import { Henti, buatApi, cariProyek, catat } from "../../scripts/google.mjs";
 import { LAPORAN_AWAL } from "../../shared/defaults.mjs";
-import { daftarJam } from "../../shared/laporan.mjs";
+import { daftarJam, grupRekap } from "../../shared/laporan.mjs";
 import { NAMA, catatanMesin, halamanPembayaran, pembayaran } from "./mesin-google.mjs";
 
 const api = buatApi();
@@ -34,7 +34,7 @@ if (!ok) throw new Henti("Database tidak terbaca.");
 const isi = Object.fromEntries((j.documents || []).map((d) => [d.name.split("/").pop(), d.fields || {}]));
 const { _penghubung: hub, _pengirim: pengirim, ...toko } = isi;
 const detik = hub ? Math.round((Date.now() - nilai(hub.at)) / 1000) : Infinity;
-catat(hub ? `Penghubung: terakhir melapor ${detik} detik lalu, versi ${nilai(hub.versi) || "-"}` : "Penghubung: belum pernah melapor");
+catat(hub ? `Penghubung: terakhir melapor ${detik} detik lalu, versi ${nilai(hub.versi) || "-"}, programnya menyala sejak ${Math.round((Date.now() - nilai(hub.mulai)) / 60e3)} menit lalu` : "Penghubung: belum pernah melapor");
 const jumlah = {};
 for (const x of Object.values(toko)) jumlah[nilai(x.status) || "belum"] = (jumlah[nilai(x.status) || "belum"] || 0) + 1;
 catat(`Toko: ${Object.entries(jumlah).map(([k, n]) => `${n} ${k}`).join(", ") || "belum ada yang ditautkan"}`);
@@ -53,8 +53,10 @@ const sebab = [[/menolak membuat kode/, "WhatsApp menolak membuat kode"], [/habi
 const gagalTaut = sebab.find(([pola]) => pola.test(nilai(pengirim?.galat) || ""))?.[1];
 const menit = pengirim ? Math.round((Date.now() - nilai(pengirim.sejak)) / 60e3) : 0;
 catat(`Nomor pengirim laporan: ${pengirim ? `${nilai(pengirim.status) || "belum"} sejak ${menit} menit lalu${gagalTaut ? `, terakhir gagal: ${gagalTaut}` : ""}` : "belum pernah dicoba ditautkan"}, ${(grup.daftar || []).length} grup terbaca`);
-catat(`Laporan grup: ${lap.aktif ? "menyala" : "mati"}, lewat ${lap.lewat === "fonnte" ? "Fonnte" : "nomor pengirim"}, ${lap.jadwal === "waktu" ? "setiap akhir pembagian waktu" : `jam ${daftarJam(lap.jam).join(" dan ")} WIB`}, grup semua toko ${lap.grupManajemen ? "sudah" : "belum"} dipilih, ${Object.keys(lap.grupToko || {}).length} grup toko`);
-catat(kirimAkhir ? `Kiriman terakhir: ${kirimAkhir.lewati ? "dilewati" : kirimAkhir.ok ? "berhasil" : "gagal"}, ${new Date(kirimAkhir.at).toISOString()}` : "Kiriman terakhir: belum ada");
+catat(`Laporan grup: ${lap.aktif ? "menyala" : "mati"}, lewat ${lap.lewat === "fonnte" ? "Fonnte" : "nomor pengirim"}, ${lap.jadwal === "waktu" ? "setiap akhir pembagian waktu" : `jam ${daftarJam(lap.jam).join(" dan ")} WIB`}, rekap semua toko ke ${grupRekap(lap).length} grup (${grupRekap(lap).filter((id) => (grup.daftar || []).some((x) => x.id === id && !x.tutup)).length} masih bisa dikirimi nomor pengirim), ${Object.keys(lap.grupToko || {}).length} grup toko`);
+// Dari catatan kirim hanya jumlah grupnya yang dicetak, karena kalimatnya bisa memuat nama grup.
+const nGrup = /(\d+) grup terkirim/.exec(String(kirimAkhir?.teks || ""))?.[1];
+catat(kirimAkhir ? `Kiriman terakhir: ${kirimAkhir.lewati ? "dilewati" : kirimAkhir.ok ? "berhasil" : "gagal"}${nGrup ? `, ${nGrup} grup terkirim` : ""}, ${new Date(kirimAkhir.at).toISOString()}` : "Kiriman terakhir: belum ada");
 
 const [awal, orang, masuk] = await Promise.all([
   api("GET", `${dokumen}/wtAwal/admin`),

@@ -385,6 +385,10 @@ test("Laporan grup dan token: hanya admin, token tidak pernah bisa dibaca", asyn
   const c = (x = {}) => ({ aktif: true, jadwal: "harian", jam: "17:30", grupManajemen: "120363000000000000@g.us", grupToko: { TJ: "120363000000000001@g.us" }, diubahAt: T(), diubahOleh: "Admin Uji", ...x });
   await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), c()));
   await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), c({ lewat: "nomor", nilai: false, jam: ["10:00", "14:00"] })));
+  const G = (n) => `12036300000000000${n}@g.us`;
+  for (const x of [[], [G(2)], [G(2), G(3), G(4), G(5)]]) await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), c({ grupTambahan: x })));
+  for (const x of [G(2), [G(2), "6281234567890"], [G(2), `${G(3)},x`], [G(2), 7], [""], [G(2), G(3), G(4), G(5), G(6)], { a: G(2) }])
+    await assertFails(setDoc(doc(db("adm"), "wtLaporan", "config"), c({ grupTambahan: x })));
   for (const x of [{ grupManajemen: "6281234567890" }, { jam: [] }, { jam: ["10:00", "25:00"] }, { jam: ["10:00", "14:00,15"] }, { jam: ["08:00", "10:00", "12:00", "14:00", "16:00"] }, { jam: [10] }, { lewat: "sms" }, { nilai: 1 }, { asing: true }])
     await assertFails(setDoc(doc(db("adm"), "wtLaporan", "config"), c(x)));
   await assertFails(setDoc(doc(db("adm"), "wtLaporan", "status"), { log: [] }));

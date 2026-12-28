@@ -328,12 +328,13 @@ export function buatContoh() {
 
   const grup = [
     { id: "120363000000000001@g.us", nama: "Contoh: Leader Toko IW" },
+    { id: "120363000000000003@g.us", nama: "Contoh: Koordinator Toko IW" },
     { id: "120363000000000002@g.us", nama: "Contoh: Pengumuman Inti Warna", tutup: true },
     ...toko.slice(0, 3).map((t, i) => ({ id: `1203630000000001${String(i).padStart(2, "0")}@g.us`, nama: `Contoh: Kru ${t.nama}` })),
   ].sort((a, b) => a.nama.localeCompare(b.nama));
   const laporan = {
     ...structuredClone(LAPORAN_AWAL), grupManajemen: "120363000000000001@g.us",
-    log: [["14:00", 0], ["10:00", 0], ["14:00", -1], ["10:00", -1]]
+    log: [["17:00", 0], ["12:00", 0], ["17:00", -1], ["12:00", -1]]
       .map(([jam, h]) => ({ tanggal: tambahHari(hari, h), jam, at: dariWib(tambahHari(hari, h), jam) + 9e3 }))
       .filter((x) => x.at < now)
       .map(({ tanggal, jam, at }) => ({ at, ok: true, teks: `Laporan jam ${jam.replace(":", ".")}, ${tanggalPanjang(tanggal)}: 1 grup terkirim` })),

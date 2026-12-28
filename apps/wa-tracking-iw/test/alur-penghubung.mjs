@@ -303,7 +303,7 @@ try {
   const bukaLaporan = async () => { await a.evaluate(() => (location.hash = "pengaturan/laporan")); await a.waitForSelector("#l-siap li"); };
   const siapPengirim = a.locator("#l-siap li").first();
   /** Jam di laporan mengikuti menit saat dikirim, jadi tidak ikut dibandingkan. */
-  const samakan = (t) => t.replace(/\*/g, "").replace(/sampai jam \d\d\.\d\d/, "sampai jam ini");
+  const samakan = (t) => t.replace(/\*/g, "").replace(/\d\d\.\d\d/g, "jj.mm");
   // Tokonya sudah tersambung, nomor pengirimnya belum: aplikasi harus bilang sendiri bahwa laporannya belum jalan.
   const belumJalan = a.locator("#isi .peringatan", { hasText: "Laporan otomatis ke grup belum jalan" });
   await buka(a, "whatsapp");
@@ -354,18 +354,18 @@ try {
   await a.click("#akar-modal .btn-utama[data-tutup]");
   await sampai(async () => (await a.inputValue('[name="g-manajemen"]')) === GRUP.leader, "grup leader dipilihkan");
   assert.match(await a.textContent("#l-ket-grup"), /Dipilihkan karena namanya cocok/);
-  assert.deepEqual(await a.locator('[name="jam"]').evaluateAll((d) => d.map((y) => y.value)), ["10:00", "14:00"]);
+  assert.deepEqual(await a.locator('[name="jam"]').evaluateAll((d) => d.map((y) => y.value)), ["12:00", "17:00"]);
   await foto(a, "h11-grup-dipilihkan");
   await a.click("text=Simpan laporan grup");
-  await roti(a, "Tersimpan. Laporan dikirim jam 10.00 dan 14.00");
+  await roti(a, "Tersimpan. Laporan dikirim jam 12.00 dan 17.00");
   await a.locator("#l-siap .pil", { hasText: "Menyala" }).waitFor();
   const cfg = await bacaDok("wtLaporan", "config");
-  assert.deepEqual([cfg.aktif, cfg.lewat, cfg.jadwal, cfg.jam, cfg.grupManajemen, cfg.grupToko, cfg.nilai], [true, "nomor", "harian", ["10:00", "14:00"], GRUP.leader, {}, false]);
+  assert.deepEqual([cfg.aktif, cfg.lewat, cfg.jadwal, cfg.jam, cfg.grupManajemen, cfg.grupToko, cfg.nilai], [true, "nomor", "harian", ["12:00", "17:00"], GRUP.leader, {}, false]);
   await sampai(async () => (await bacaDok("wtInternal", "otomatis"))?.pengirim?.[0] === NO.pengirim, "nomor pengirim masuk nomor internal");
   assert.deepEqual((await bacaDok("wtLaporan", "grup")).daftar.map((g) => [g.nama, !!g.tutup]), [["Kru Arifin", false], ["Leader Toko IW", false], ["Pengumuman Leader Regional", true]]);
   for (const h of ["whatsapp", "beranda"]) { await buka(a, h); assert.equal(await belumJalan.count(), 0, `${h}: tidak ada lagi yang perlu disiapkan`); }
   await bukaLaporan();
-  lulus("Selama belum siap, Beranda dan WhatsApp Toko memberi tahu. Nomor pengirim ditautkan lewat kode, nomor toko ditolak, grup Leader Toko IW langsung dipilihkan, jam 10.00 dan 14.00 tersimpan");
+  lulus("Selama belum siap, Beranda dan WhatsApp Toko memberi tahu. Nomor pengirim ditautkan lewat kode, nomor toko ditolak, grup Leader Toko IW langsung dipilihkan, jam 12.00 dan 17.00 tersimpan");
 
   await a.locator("#p-teks", { hasText: "Leads: 1 customer bertanya" }).waitFor();
   const pratinjau = await a.textContent("#p-teks");
@@ -382,17 +382,41 @@ try {
   const lewatTengahMalam = x.hhmm === "00:00" || x.hhmm === "00:01";
   await a.click('[data-lipat="toko"] summary');
   await a.selectOption('[name="g-ARIFIN"]', GRUP.kru);
+  // Rekap semua toko juga dikirim ke grup kedua.
+  assert.equal(await a.locator("#p-grup").isVisible(), false, "satu grup rekap: tidak ada pilihan grup tes");
+  await a.click("[data-tambah-grup]");
+  assert.match(await a.locator(`[name="g-lain"] option[value="${GRUP.umum}"]`).textContent(), /khusus admin grup/);
+  await a.selectOption('[name="g-lain"]', GRUP.kru);
+  assert.deepEqual(await a.locator("#p-grup option").allTextContents(), ["Leader Toko IW", "Kru Arifin"]);
+  await foto(a, "h11b-dua-grup-rekap");
   await a.locator('[name="jam"]').nth(0).fill(x.hhmm);
   await a.locator('[name="jam"]').nth(1).fill(wib(Date.now() + 6 * 60 * MENIT).hhmm);
+  assert.match(await a.textContent("#l-ket-jam"), /^Laporan jam \d\d\.\d\d berisi chat \d\d\.\d\d-\d\d\.\d\d dan jam /);
   await a.click("text=Simpan laporan grup");
-  await sampai(async () => (await bacaDok("wtLaporan", "config")).grupToko.ARIFIN === GRUP.kru, "jam kirim tersimpan");
-  await sampai(() => terkirim.length >= 3, "laporan terjadwal terkirim", 90e3);
+  await sampai(async () => { const c = await bacaDok("wtLaporan", "config"); return c.grupToko.ARIFIN === GRUP.kru && c.grupTambahan?.[0] === GRUP.kru && c.grupManajemen === GRUP.leader; }, "jam kirim dan grup kedua tersimpan");
+  assert.ok((await bacaKoleksi("wtAudit")).some((x) => x.aksi === "Ubah laporan grup" && /rekap semua toko ke Leader Toko IW dan Kru Arifin, 1 grup toko/.test(x.ringkas)), "catatan aktivitas menyebut kedua grupnya");
+  await sampai(() => terkirim.length >= 4, "laporan terjadwal terkirim", 90e3);
   await tunggu(2500);
-  assert.deepEqual(terkirim.slice(1).map((f) => f.jid), [GRUP.leader, GRUP.kru]);
-  assert.match(terkirim[2].teks, /\*Laporan WA IW Arifin Ahmad\*/);
-  await a.locator("#l-riwayat", { hasText: "2 grup terkirim" }).waitFor();
+  assert.deepEqual(terkirim.slice(1).map((f) => f.jid), [GRUP.leader, GRUP.kru, GRUP.kru]);
+  assert.equal(terkirim[1].teks, terkirim[2].teks, "dua grup rekap menerima isi yang sama");
+  assert.match(terkirim[1].teks, /\*Rekap WA Inti Warna\*/);
+  assert.match(terkirim[3].teks, /\*Laporan WA IW Arifin Ahmad\*/);
+  await a.locator("#l-riwayat", { hasText: "3 grup terkirim" }).waitFor();
   await foto(a, "h12-laporan-terkirim");
-  lulus(`Tes sama dengan pratinjau, dan kiriman terjadwal jalan sendiri satu kali per grup dari nomor pengirim${lewatTengahMalam ? " (lewat tengah malam)" : ""}`);
+  // Kirim tes ke grup kedua saja.
+  await a.selectOption("#p-grup", GRUP.kru);
+  await a.click("[data-tes]");
+  await a.getByText('dikirim sekarang ke grup "Kru Arifin"').waitFor();
+  await a.click("[data-ya]");
+  await roti(a, "Terkirim ke Kru Arifin");
+  assert.deepEqual([terkirim.length, terkirim[4].jid], [5, GRUP.kru]);
+  await a.locator("#l-riwayat", { hasText: "Tes Rekap semua toko ke Kru Arifin: terkirim" }).waitFor();
+  // Grup kedua dihapus lagi: kiriman berikutnya kembali ke satu grup.
+  await a.click('[data-hapus-grup="0"]');
+  await a.click("text=Simpan laporan grup");
+  await sampai(async () => (await bacaDok("wtLaporan", "config")).grupTambahan?.length === 0, "grup kedua dihapus");
+  assert.equal(await a.locator("#p-grup").isVisible(), false);
+  lulus(`Tes sama dengan pratinjau, kiriman terjadwal jalan sendiri satu kali per grup dari nomor pengirim, dan rekap semua toko sampai ke dua grup dengan isi yang sama${lewatTengahMalam ? " (lewat tengah malam)" : ""}`);
 
   const banyakSesi = (await bacaKoleksi("wtSesi")).length;
   hp._pengirim.terima(waPesan(NO.jalan, "harga cat tembok 1 pail berapa?", Date.now(), { nama: "Hendra" }));

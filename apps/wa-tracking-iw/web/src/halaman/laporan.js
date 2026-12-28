@@ -3,9 +3,9 @@ import { $, $$, esc, ikon, kapan, kosong, pil, sibuk, tanya, titik, toast } from
 import { cariToko, sekarang, st, tanggalIni, tokoKu } from "../state.js";
 import { muatSesi } from "../muat.js";
 import { JENIS, penghubungHidup, tautkan } from "./whatsapp.js";
-import { KODE_PENGIRIM, MAKS_JAM_LAPORAN, POLA, STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
-import { tambahHari, tampilNomor, wib } from "../../../shared/engine.mjs";
-import { belumTaut, daftarJam, kirimanBerikutnya, teksLaporanManajemen, teksLaporanToko } from "../../../shared/laporan.mjs";
+import { KODE_PENGIRIM, MAKS_GRUP_REKAP, MAKS_JAM_LAPORAN, POLA, STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
+import { keMenit, tambahHari, tampilNomor, wib } from "../../../shared/engine.mjs";
+import { belumTaut, daftarJam, grupRekap, jadwalKirim, kirimanBerikutnya, rentangKini, teksLaporanManajemen, teksLaporanToko } from "../../../shared/laporan.mjs";
 
 const PENGIRIM = { kode: KODE_PENGIRIM, nama: "Nomor pengirim laporan" };
 const kalimat = (sesudah) => ({
@@ -42,13 +42,19 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   let cfg = null; // yang tersimpan, ditambah daftar grup dan riwayat
   let draf = null; // yang sedang diisi di layar
   let ditebak = false; // grupnya dipilihkan aplikasi, belum disimpan
-  let sesi = null; // untuk pratinjau, sejak awal bulan seperti yang dibaca penghubung
+  let sesi = null; // untuk pratinjau: hari ini dan 2 hari sebelumnya, seperti yang dibaca penghubung
   let pratinjau = "manajemen";
+  let tesKe = ""; // grup yang menerima Kirim tes, bila rekapnya dikirim ke beberapa grup
 
-  const dari = (x) => structuredClone({ aktif: x.aktif, lewat: x.lewat, jadwal: x.jadwal, jam: daftarJam(x.jam), grupManajemen: x.grupManajemen, grupToko: x.grupToko || {}, nilai: x.nilai === true });
+  // Rekap semua toko bisa ke beberapa grup: yang pertama di grupManajemen, sisanya di grupTambahan.
+  const dari = (x) => {
+    const rekap = grupRekap(x);
+    return structuredClone({ aktif: x.aktif, lewat: x.lewat, jadwal: x.jadwal, jam: daftarJam(x.jam), grupManajemen: rekap[0] || "", grupTambahan: rekap.slice(1), grupToko: x.grupToko || {}, nilai: x.nilai === true });
+  };
   const berubah = () => { ditebak = false; aturKotor(true); };
   const cariGrup = (id) => cfg.grup.find((g) => g.id === id);
-  const adaTujuan = (x) => !!(x.grupManajemen || Object.keys(x.grupToko || {}).length);
+  const adaTujuan = (x) => !!(grupRekap(x).length || Object.keys(x.grupToko || {}).length);
+  const rekapDraf = () => grupRekap(draf);
 
   /* ---------- kesiapan ---------- */
   function siapPengirim(hidup) {
@@ -65,15 +71,17 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     return { ok: s === "tersambung", teks: [p.nomor && tampilNomor(p.nomor), ket].filter(Boolean).join(". "), pil: s === "belum" ? "" : pil(STATUS_PERANGKAT[s] || s, JENIS[s]), tombol: tombol.join("") };
   }
   function siapGrup() {
-    const g = cariGrup(cfg.grupManajemen);
+    const rekap = grupRekap(cfg);
+    const g = rekap.map(cariGrup);
     if (!adaTujuan(cfg)) {
       const pilihan = ditebak && cariGrup(draf.grupManajemen);
       return { ok: false, teks: pilihan ? `${pilihan.nama} sudah dipilihkan di bawah. Tekan Simpan` : cfg.grup.length ? "Pilih di bawah, lalu tekan Simpan" : cfg.lewat === "fonnte" ? "Tekan Perbarui daftar grup di bawah, lalu pilih" : "Dipilih setelah nomor pengirim ditautkan" };
     }
-    if (!cfg.grupManajemen) return { ok: true, teks: `${Object.keys(cfg.grupToko).length} grup toko` };
-    if (g?.tutup) return { ok: false, teks: `${g.nama}. Di grup ini hanya admin yang bisa mengirim, jadi jadikan nomor pengirim admin grupnya` };
-    if (!g && cfg.grup.length) return { ok: false, teks: "Nomor pengirim tidak ada lagi di grup yang dipilih. Pilih grup lagi di bawah" };
-    return { ok: true, teks: g?.nama || "Sudah dipilih" };
+    if (!rekap.length) return { ok: true, teks: `${Object.keys(cfg.grupToko).length} grup toko` };
+    const tutup = g.find((x) => x?.tutup);
+    if (tutup) return { ok: false, teks: `${tutup.nama}. Di grup ini hanya admin yang bisa mengirim, jadi jadikan nomor pengirim admin grupnya` };
+    if (g.some((x) => !x) && cfg.grup.length) return { ok: false, teks: `Nomor pengirim tidak ada lagi di ${rekap.length > 1 ? "salah satu grup" : "grup"} yang dipilih. Pilih grup lagi di bawah` };
+    return { ok: true, teks: g.every(Boolean) ? gabung(g.map((x) => x.nama)) : "Sudah dipilih" };
   }
   function siapToko() {
     const n = toko.filter((t) => st.perangkat[t.kode]?.status === "tersambung").length;
@@ -111,19 +119,20 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   /* ---------- pratinjau ---------- */
   const tebal = (t) => esc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
   function teks(ke) {
-    const umum = { sesi, tanggal: tanggalIni(), setelan: st.setelan, now: sekarang(), nilai: draf.nilai };
+    // Jam chat yang dihitung mengikuti jadwal yang tersimpan, sama dengan yang dipakai Kirim tes.
+    const umum = { sesi, tanggal: tanggalIni(), rentang: rentangKini(cfg, st.setelan, sekarang()), setelan: st.setelan, now: sekarang(), nilai: draf.nilai };
     return ke === "manajemen" ? teksLaporanManajemen({ ...umum, toko, perangkat: st.perangkat }) : teksLaporanToko({ ...umum, toko: cariToko(ke), putus: st.perangkat[ke]?.status !== "tersambung" });
   }
   function gambarPratinjau() {
     const kotak = $("#p-teks", el);
-    if (kotak) kotak.innerHTML = sesi ? tebal(teks(pratinjau)) : "Memuat angka bulan ini...";
+    if (kotak) kotak.innerHTML = sesi ? tebal(teks(pratinjau)) : "Memuat angka hari ini...";
   }
   let muat = 0;
   async function muatAngka() {
     const ke = ++muat;
     const hari = tanggalIni();
     try {
-      const x = await muatSesi({ dari: [`${hari.slice(0, 7)}-01`, tambahHari(hari, -2)].sort()[0], sampai: hari });
+      const x = await muatSesi({ dari: tambahHari(hari, -2), sampai: hari });
       if (ke !== muat) return;
       sesi = x;
       gambarPratinjau();
@@ -133,18 +142,55 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   }
 
   /* ---------- isian ---------- */
-  function pilihGrup(nama, nilai, label) {
-    return `<select class="inp" name="${nama}" aria-label="${esc(label)}"><option value="">Tidak dikirim</option>${cfg.grup.map((g) => `<option value="${esc(g.id)}" ${g.id === nilai ? "selected" : ""}>${esc(g.nama)}${g.tutup ? " (khusus admin grup)" : ""}</option>`).join("")}${nilai && !cariGrup(nilai) ? `<option value="${esc(nilai)}" selected>Grup yang tidak ada di daftar</option>` : ""}</select>`;
+  function pilihGrup(nama, nilai, label, { kosong = "Tidak dikirim", i } = {}) {
+    return `<select class="inp" name="${nama}"${i === undefined ? "" : ` data-i="${i}"`} aria-label="${esc(label)}"><option value="">${kosong}</option>${cfg.grup.map((g) => `<option value="${esc(g.id)}" ${g.id === nilai ? "selected" : ""}>${esc(g.nama)}${g.tutup ? " (khusus admin grup)" : ""}</option>`).join("")}${nilai && !cariGrup(nilai) ? `<option value="${esc(nilai)}" selected>Grup yang tidak ada di daftar</option>` : ""}</select>`;
   }
   function ketGrup() {
-    if (cariGrup(draf.grupManajemen)?.tutup) return `<span class="teks-bahaya">Di grup ini hanya admin yang bisa mengirim. Jadikan nomor pengirim admin grupnya, lalu tekan Perbarui daftar grup.</span>`;
+    const rekap = rekapDraf();
+    const tutup = rekap.map(cariGrup).find((g) => g?.tutup);
+    if (tutup) return `<span class="teks-bahaya">Di grup ${rekap.length > 1 ? esc(tutup.nama) : "ini"} hanya admin yang bisa mengirim. Jadikan nomor pengirim admin grupnya, lalu tekan Perbarui daftar grup.</span>`;
     if (ditebak) return "<b>Dipilihkan karena namanya cocok. Tekan Simpan supaya laporan dikirim ke sini.</b>";
     if (!cfg.grup.length) return draf.lewat === "fonnte" ? "Tekan Perbarui daftar grup setelah token Fonnte diisi." : statusPengirim() === "tersambung" ? "Daftar grup sedang dibaca, biasanya kurang dari satu menit." : "Daftar grup muncul setelah nomor pengirim ditautkan.";
     return "Isinya angka saja. Nama dan nomor customer tidak ditulis.";
   }
+  /** Chat jam berapa yang dimuat setiap kiriman, supaya akibat jam yang dipilih langsung kelihatan. */
+  function ketJam() {
+    const jam = draf.jam.filter((x) => POLA.jam.test(x));
+    if (!jam.length) return "";
+    const isi = jadwalKirim({ jadwal: "harian", jam }, st.setelan, tanggalIni()).map(({ rentang: r }) => `jam ${jamTitik(r.akhir)} berisi chat ${jamTitik(r.awal)}-${jamTitik(r.akhir)}`);
+    const akhir = daftarJam(jam).at(-1);
+    const { jamBuka, jamTutup } = st.setelan;
+    const sisa = keMenit(jamBuka) < keMenit(jamTutup) && keMenit(akhir) < keMenit(jamTutup) ? ` Chat setelah jam ${jamTitik(akhir)} tidak ikut laporan grup hari itu.` : "";
+    return `Laporan ${gabung(isi)}.${sisa}`;
+  }
   function gambarJam() {
     $("#l-jam", el).innerHTML = `${draf.jam.map((j, i) => `<span class="satu-jam"><input class="inp" type="time" name="jam" data-i="${i}" value="${esc(j)}" aria-label="Jam kirim ${i + 1}">${draf.jam.length > 1 ? `<button type="button" class="tbl-ikon" data-hapus-jam="${i}" aria-label="Hapus jam kirim ${i + 1}">${ikon("x", 18)}</button>` : ""}</span>`).join("")}
       ${draf.jam.length < MAKS_JAM_LAPORAN ? `<button type="button" class="btn btn-garis btn-kecil" data-tambah-jam>${ikon("tambah", 16)}Tambah jam</button>` : ""}`;
+    $("#l-ket-jam", el).textContent = ketJam();
+  }
+  /** Grup lain yang menerima rekap yang sama. Baris yang belum dipilih dan grup yang kembar dibuang saat disimpan. */
+  function gambarGrupLain() {
+    const kotak = $("#l-grup-lain", el);
+    if (!kotak) return;
+    const lain = draf.grupTambahan;
+    const bolehTambah = (draf.grupManajemen || lain.length) && lain.length < MAKS_GRUP_REKAP - 1;
+    kotak.hidden = !lain.length && !bolehTambah;
+    kotak.innerHTML = `${lain.length ? "<span>Grup lain yang menerima rekap yang sama</span>" : ""}
+      ${lain.map((id, i) => `<span class="satu-grup">${pilihGrup("g-lain", id, `Grup lain ke-${i + 1}`, { kosong: "Pilih grup", i })}<button type="button" class="tbl-ikon" data-hapus-grup="${i}" aria-label="Hapus grup lain ke-${i + 1}">${ikon("x", 18)}</button></span>`).join("")}
+      ${bolehTambah ? `<div><button type="button" class="btn btn-garis btn-kecil" data-tambah-grup>${ikon("tambah", 16)}Tambah grup</button></div>` : ""}`;
+  }
+  /** Kirim tes hanya ke satu grup. Bila rekapnya dikirim ke beberapa grup, grupnya dipilih di samping tombolnya. */
+  let tesLama = null;
+  function gambarTes() {
+    const kotak = $("#p-grup", el);
+    if (!kotak) return;
+    const rekap = pratinjau === "manajemen" ? rekapDraf() : [];
+    if (!rekap.includes(tesKe)) tesKe = rekap[0] || "";
+    kotak.hidden = rekap.length < 2;
+    const html = rekap.map((id) => `<option value="${esc(id)}" ${id === tesKe ? "selected" : ""}>${esc(cariGrup(id)?.nama || "Grup yang tidak ada di daftar")}</option>`).join("");
+    if (html === tesLama && kotak.childElementCount) return; // pilihan yang sedang dibuka tidak diganggu
+    tesLama = html;
+    kotak.innerHTML = html;
   }
   function gambarForm() {
     const kotak = $("#l-form", el);
@@ -157,8 +203,9 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
       <div class="form">
         <label class="centang"><input type="checkbox" name="aktif" ${draf.aktif ? "checked" : ""}><span><b>Kirim laporan ke grup secara otomatis</b></span></label>
         <label class="isian"><span>Grup untuk rekap semua toko</span>${pilihGrup("g-manajemen", draf.grupManajemen, "Grup untuk rekap semua toko")}<small id="l-ket-grup">${ketGrup()}</small></label>
+        <div class="isian" id="l-grup-lain"></div>
         <div class="form-2"><label class="isian"><span>Jadwal</span><select class="inp" name="jadwal"><option value="harian" ${draf.jadwal !== "waktu" ? "selected" : ""}>Setiap hari di jam tertentu</option><option value="waktu" ${draf.jadwal === "waktu" ? "selected" : ""}>Setiap akhir pembagian waktu (${esc(st.setelan.waktu.map((w) => w.nama).join(", "))})</option></select></label>
-          <div class="isian" data-jam ${draf.jadwal === "waktu" ? "hidden" : ""}><span>Jam kirim (WIB)</span><div class="deret-jam" id="l-jam"></div></div></div>
+          <div class="isian" data-jam ${draf.jadwal === "waktu" ? "hidden" : ""}><span>Jam kirim (WIB)</span><div class="deret-jam" id="l-jam"></div><small id="l-ket-jam"></small></div></div>
         <label class="centang"><input type="checkbox" name="nilai" ${draf.nilai ? "checked" : ""}><span><b>Tulis nilai rupiah closing</b><small>Biasanya tidak untuk grup leader</small></span></label>
         <details class="definisi" data-lipat="toko" ${buka("toko", perToko > 0)}><summary>Laporan satu toko ke grup tokonya sendiri${perToko ? ` (${perToko})` : ", tidak wajib"}</summary>
           <p class="kecil redup-teks lipat-ket">Laporan per toko memuat nama customer yang menunggu dan 4 angka terakhir nomornya, jadi pilih grup yang isinya kru toko itu saja.</p>
@@ -173,6 +220,7 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
         <div class="aksi" style="margin:0"><button class="btn btn-utama">Simpan laporan grup</button></div>
       </div></section>`;
     gambarJam();
+    gambarGrupLain();
     if (fokus) $(fokus, kotak)?.focus({ preventScroll: true });
   }
   function gambarRiwayat() {
@@ -184,10 +232,12 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     el.innerHTML = `<div class="form"><section class="kartu" id="l-siap"></section><form id="l-form" novalidate autocomplete="off"></form>
       <div class="kolom-2"><section class="kartu"><header class="kartu-kepala"><div><h2>Pratinjau</h2><p>Isi yang sama dengan yang dikirim, memakai angka sekarang</p></div></header>
         <select class="inp" id="p-ke" aria-label="Laporan yang dilihat"><option value="manajemen">Rekap semua toko</option>${toko.map((t) => `<option value="${esc(t.kode)}">${esc(t.nama)}</option>`).join("")}</select>
-        <div class="pratinjau lipat-ket" id="p-teks"></div><div class="aksi"><button type="button" class="btn btn-garis" data-tes>${ikon("kirim", 18)}Kirim tes ke grup ini</button></div></section>
+        <div class="pratinjau lipat-ket" id="p-teks"></div><div class="aksi"><select class="inp" id="p-grup" aria-label="Grup yang menerima tes" hidden></select><button type="button" class="btn btn-garis" data-tes>${ikon("kirim", 18)}Kirim tes ke grup ini</button></div></section>
       <section class="kartu" id="l-riwayat"></section></div></div>`;
+    tesLama = null;
     gambarForm();
     gambarPratinjau();
+    gambarTes();
   }
 
   /* ---------- perubahan di layar ---------- */
@@ -195,12 +245,15 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     const x = e.target;
     if (x.id === "p-ke") {
       pratinjau = x.value;
+      gambarTes();
       return gambarPratinjau();
     }
+    if (x.id === "p-grup") return void (tesKe = x.value);
     if (!x.name || !x.closest("#l-form")) return;
     if (x.name === "aktif" || x.name === "nilai") draf[x.name] = x.checked;
     else if (x.name === "jam") draf.jam[Number(x.dataset.i)] = x.value;
     else if (x.name === "g-manajemen") draf.grupManajemen = x.value;
+    else if (x.name === "g-lain") draf.grupTambahan[Number(x.dataset.i)] = x.value;
     else if (x.name.startsWith("g-")) {
       if (x.value) draf.grupToko[x.name.slice(2)] = x.value;
       else delete draf.grupToko[x.name.slice(2)];
@@ -210,6 +263,9 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     $("[data-fonnte]", el).hidden = draf.lewat !== "fonnte";
     $("#l-ket-grup", el).innerHTML = ketGrup();
     gambarSiap();
+    gambarTes();
+    if (x.name === "jam") $("#l-ket-jam", el).textContent = ketJam();
+    if (x.name === "g-manajemen") gambarGrupLain(); // tombol Tambah grup baru muncul setelah grup pertama dipilih
     if (x.name === "nilai") gambarPratinjau();
   };
   async function simpan(e) {
@@ -219,9 +275,10 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     if (draf.jadwal !== "waktu" && (draf.jam.some((x) => !POLA.jam.test(x)) || new Set(draf.jam).size !== draf.jam.length)) return tolak("Jam kirim belum benar. Isi semua jam, dan jangan ada yang sama.");
     if (draf.aktif && !adaTujuan(draf)) return tolak("Pilih grup tujuannya dulu, atau hilangkan centang Kirim laporan ke grup.");
     if (draf.aktif && draf.lewat === "fonnte" && !cfg.tokenAda) return tolak("Isi token Fonnte dulu.");
-    const baru = { ...structuredClone(draf), jam: daftarJam(draf.jam) };
+    const rekap = rekapDraf();
+    const baru = { ...structuredClone(draf), jam: daftarJam(draf.jam), grupManajemen: rekap[0] || "", grupTambahan: rekap.slice(1) };
     const kapanKirim = baru.jadwal === "waktu" ? "setiap akhir pembagian waktu" : `jam ${gabung(baru.jam.map(jamTitik))}`;
-    const grup = [baru.grupManajemen && `rekap semua toko ke ${cariGrup(baru.grupManajemen)?.nama || "grup yang dipilih"}`, Object.keys(baru.grupToko).length && `${Object.keys(baru.grupToko).length} grup toko`].filter(Boolean).join(", ");
+    const grup = [rekap.length && `rekap semua toko ke ${gabung(rekap.map((id) => cariGrup(id)?.nama || "grup yang dipilih"))}`, Object.keys(baru.grupToko).length && `${Object.keys(baru.grupToko).length} grup toko`].filter(Boolean).join(", ");
     try {
       await sibuk(e.submitter || $(".btn-utama", $("#l-form", el)), "Menyimpan", () => st.data.simpanLaporan({ ...baru, ringkas: (baru.aktif ? `Menyala, ${kapanKirim}, ${grup}` : "Laporan otomatis mati").slice(0, 280) }));
       ditebak = false;
@@ -232,6 +289,7 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
       draf = baru;
       gambarForm();
       gambarSiap();
+      gambarTes();
     } catch (x) {
       tolak(`Gagal disimpan: ${x.message}`);
     }
@@ -266,7 +324,8 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   }
   async function kirimTes(b) {
     const ke = pratinjau;
-    const id = ke === "manajemen" ? draf.grupManajemen : draf.grupToko[ke];
+    const rekap = rekapDraf();
+    const id = ke === "manajemen" ? (rekap.includes(tesKe) ? tesKe : rekap[0]) : draf.grupToko[ke];
     if (!id) return toast(ke === "manajemen" ? "Pilih grup untuk rekap semua toko dulu." : "Pilih grup untuk toko ini dulu.", "awas");
     if (draf.lewat !== "fonnte" && statusPengirim() !== "tersambung") return toast("Tautkan nomor pengirimnya dulu.", "awas");
     const nama = cariGrup(id)?.nama || "grup yang dipilih";
@@ -295,6 +354,20 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
       berubah();
       return gambarJam();
     }
+    if ("tambahGrup" in b.dataset) {
+      draf.grupTambahan.push("");
+      berubah();
+      gambarGrupLain();
+      return $$('[name="g-lain"]', el).at(-1).focus();
+    }
+    if (b.dataset.hapusGrup) {
+      draf.grupTambahan.splice(Number(b.dataset.hapusGrup), 1);
+      berubah();
+      gambarGrupLain();
+      $("#l-ket-grup", el).innerHTML = ketGrup();
+      gambarSiap();
+      return gambarTes();
+    }
     if ("grup" in b.dataset)
       try {
         const n = await sibuk(b, "Membaca", () => st.data.ambilGrup(draf.lewat));
@@ -321,6 +394,7 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     else if (lama !== isiForm()) gambarForm(); // selain itu isian yang sedang diketik tidak diganggu
     gambarSiap();
     gambarRiwayat();
+    gambarTes();
     if (awal) muatAngka();
   });
   return {

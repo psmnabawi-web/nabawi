@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SETELAN_AWAL as S, TOKO_AWAL, setelanDisimpan } from "../shared/defaults.mjs";
 import * as E from "../shared/engine.mjs";
-import { daftarJam, durasi, jadwalKirim, kirimanBerikutnya, tanggalPanjang, teksLaporanManajemen, teksLaporanToko } from "../shared/laporan.mjs";
+import { daftarJam, durasi, grupRekap, jadwalKirim, kirimanBerikutnya, rentangKini, tanggalPanjang, teksLaporanManajemen, teksLaporanToko } from "../shared/laporan.mjs";
 import { CONTOH_CHAT } from "./bantu/contoh-chat.mjs";
 
 const toko = TOKO_AWAL[0];
@@ -416,9 +416,9 @@ test("teks laporan", () => {
   assert.match(t, /…0001/);
   assert.ok(!t.includes("628000000001"), "nomor lengkap tidak ikut terkirim ke grup");
   const m = teksLaporanManajemen({ toko: TOKO_AWAL, sesi: [s], perangkat: { ARIFIN: { status: "tersambung" } }, tanggal: "2026-12-22", setelan: S, now: T("17:15") });
-  assert.match(m, /^\*Rekap WA Inti Warna\*\nSelasa, 22 Des 2026, sampai jam 17\.15\n/);
-  assert.match(m, /Leads: 1 customer bertanya\nDibalas dalam 5 menit: belum ada yang dibalas\nMenunggu balasan sekarang: 1 chat/);
-  assert.match(m, /\*Per toko\* \(persen = dibalas dalam 5 menit\)\nArifin: 1 leads, menunggu 1, closing 0\n/);
+  assert.match(m, /^\*Rekap WA Inti Warna\*\nSelasa, 22 Des 2026, jam 17\.15\nLeads dan waktu respon dari chat yang masuk jam 08\.00-17\.15\n\n/);
+  assert.match(m, /Leads: 1 customer bertanya\nDibalas: belum ada dari 1 chat customer\nMenunggu balasan sekarang: 1 chat/);
+  assert.match(m, /\*Per toko\* \(respon = rata-rata, persen = dibalas dalam 5 menit\)\nArifin: 1 leads, menunggu 1, closing 0\n/);
   assert.match(m, /1\. Arifin: 1 chat menunggu/);
   assert.match(m, /WhatsApp toko belum ditautkan: Tunas Jaya, /);
   assert.ok(!/0001|Contoh/.test(m), "rekap semua toko tidak menulis nama atau nomor customer");
@@ -435,24 +435,78 @@ test("rekap semua toko: dua toko, yang perlu dibantu, dan rupiah hanya bila dimi
   const perangkat = { ARIFIN: { status: "tersambung" }, TJ: { status: "dikeluarkan" }, ALFATIH: { status: "tersambung" } };
   const isi = { toko: TOKO_AWAL, sesi, perangkat, tanggal: "2026-12-22", setelan: S, now: T("10:00") };
   const m = teksLaporanManajemen(isi);
-  assert.match(m, /Selasa, 22 Des 2026, sampai jam 10\.00/);
+  assert.match(m, /Selasa, 22 Des 2026, jam 10\.00/);
   assert.match(m, /Leads: 3 customer bertanya/);
-  assert.match(m, /Dibalas dalam 5 menit: 50% \(1 dari 2 yang dibalas\), target 80%/);
-  assert.match(m, /Arifin: 1 leads, 100%, closing 1/);
+  assert.match(m, /Dibalas: 2 dari 3 chat customer, rata-rata respon 21 mnt\nDalam 5 menit: 50% \(1 dari 2 yang dibalas\), target 80%/, "rata-rata dari 2 menit dan 40 menit");
+  assert.match(m, /Arifin: 1 leads, respon 2 mnt, 100%, closing 1/);
   assert.match(m, new RegExp(`1\\. ${tj.pendek || tj.nama}: belum ada yang dibalas dalam 5 menit, 1 chat menunggu`));
   assert.match(m, new RegExp(`WhatsApp toko terputus, angkanya bisa kurang: ${tj.pendek || tj.nama}`));
   assert.ok(!/Rp/.test(m), "rupiah tidak ditulis untuk grup leader");
   assert.match(teksLaporanManajemen({ ...isi, nilai: true }), /Closing: 1 \(33%\), target 30%, nilai Rp 1\.250\.000/);
-  // Rekap pagi ikut menulis hasil penuh hari sebelumnya, rekap siang tidak.
-  const besok = { ...isi, tanggal: "2026-12-23", now: T("10:00") + 24 * 3600e3 };
-  assert.match(teksLaporanManajemen(besok), /Belum ada chat yang tercatat\.[\s\S]*Kemarin: 3 leads, dalam 5 menit 50%, closing 1/);
-  assert.ok(!/Kemarin/.test(teksLaporanManajemen({ ...besok, now: T("14:00") + 24 * 3600e3 })));
+  // Laporan hanya bicara hari itu: besoknya tidak ada angka kemarin atau angka bulan, hanya chat yang masih menunggu.
+  const besok = teksLaporanManajemen({ ...isi, tanggal: "2026-12-23", now: T("10:00") + 24 * 3600e3 });
+  assert.match(besok, /Belum ada chat yang tercatat\.\nMenunggu balasan sekarang: 1 chat/);
+  assert.match(besok, /: 0 leads, menunggu 1, closing 0\n/, "toko yang chatnya masih menunggu tetap disebut");
+  assert.ok(!/Kemarin|Bulan ini|[1-9] leads/.test(besok));
+});
+
+test("chat mulai dihitung saat masuk, atau saat toko buka bila masuk selagi tutup", () => {
+  assert.equal(E.mulaiDihitung(T("10:15"), toko, S), T("10:15"));
+  assert.equal(E.mulaiDihitung(T("07:30"), toko, S), T("08:00"));
+  assert.equal(E.mulaiDihitung(T("17:00"), toko, S), T("08:00", "2026-12-23"), "tepat jam tutup sudah dihitung besok");
+  assert.equal(E.mulaiDihitung(T("23:50"), toko, S), T("08:00", "2026-12-23"));
+  assert.equal(E.mulaiDihitung(T("07:30"), { jamBuka: "07:00", jamTutup: "21:00" }, S), T("07:30"), "jam buka toko itu sendiri");
+  assert.equal(E.mulaiDihitung(T("03:00"), { jamBuka: "00:00", jamTutup: "00:00" }, S), T("03:00"), "buka 24 jam");
+  assert.equal(E.mulaiDihitung(T("10:00"), { jamBuka: "20:00", jamTutup: "04:00" }, S), T("20:00"), "toko malam");
+});
+
+test("laporan jam 12.00 berisi chat 08.00-12.00, laporan jam 17.00 berisi chat 12.00-17.00", () => {
+  const c = { jadwal: "harian", jam: ["17:00", "12:00"] };
+  const [siang, sore] = jadwalKirim(c, S, "2026-12-22");
+  assert.deepEqual([siang.rentang.awal, siang.rentang.akhir, sore.rentang.awal, sore.rentang.akhir], ["08:00", "12:00", "12:00", "17:00"]);
+  assert.deepEqual([siang.rentang.dari, siang.rentang.sampai, sore.rentang.dari, sore.rentang.sampai], [T("00:00"), T("12:00"), T("12:00"), T("17:00")]);
+  assert.equal(rentangKini(c, S, T("09:00")).akhir, "12:00");
+  assert.equal(rentangKini(c, S, T("12:00")).akhir, "17:00");
+  assert.equal(rentangKini(c, S, T("21:00")).akhir, "17:00", "setelah kiriman terakhir: rentang terakhir");
+  assert.equal(jadwalKirim({ jadwal: "harian", jam: ["06:30"] }, S, "2026-12-22")[0].rentang.awal, "00:00", "jam kirim sebelum toko buka");
+  const perWaktu = jadwalKirim({ jadwal: "waktu" }, S, "2026-12-22").map((x) => [x.rentang.awal, x.rentang.akhir, x.pada]);
+  assert.deepEqual(perWaktu, [["08:00", "12:00", T("12:10")], ["12:00", "17:00", T("17:10")]]);
+
+  const sesi = [
+    { toko: "ARIFIN", nama: "Kemarin siang", nomor: "628000000010", hasil: "", ...hitung([masuk(T("10:00", "2026-12-21"), "harga cat"), keluar(T("10:01", "2026-12-21"), "ada kak")]) },
+    { toko: "ARIFIN", nama: "Tadi malam", nomor: "628000000011", hasil: "", ...hitung([masuk(T("19:30", "2026-12-21"), "harga cat tembok"), keluar(T("08:04"), "pagi kak, ada")]) },
+    { toko: "ARIFIN", nama: "Pagi", nomor: "628000000012", hasil: "closing", nilai: 500000, ...hitung([masuk(T("09:00"), "harga cat"), keluar(T("09:02"), "Rp 250.000 kak")]) },
+    { toko: "TJ", nama: "Siang", nomor: "628000000013", hasil: "", ...hitung([masuk(T("13:00"), "ada cat minyak?"), keluar(T("13:10"), "ada kak")]) },
+  ];
+  const perangkat = { ARIFIN: { status: "tersambung" }, TJ: { status: "tersambung" } };
+  const isi = { toko: TOKO_AWAL, sesi, perangkat, tanggal: "2026-12-22", setelan: S };
+  const a = teksLaporanManajemen({ ...isi, rentang: siang.rentang, now: T("12:00") });
+  assert.match(a, /^\*Rekap WA Inti Warna\*\nSelasa, 22 Des 2026, jam 12\.00\nLeads dan waktu respon dari chat yang masuk jam 08\.00-12\.00\nTermasuk 1 chat yang masuk selagi toko tutup, dihitung sejak toko buka\n\n/);
+  assert.match(a, /Leads: 2 customer bertanya\nDibalas: 2 dari 2 chat customer, rata-rata respon 3 mnt\nDalam 5 menit: 100% \(2 dari 2 yang dibalas\), target 80%/, "chat tadi malam dihitung 4 menit sejak toko buka");
+  assert.match(a, /Arifin: 2 leads, respon 3 mnt, 100%, closing 1/);
+  assert.ok(!/Hari ini jam|Kemarin|Bulan ini/.test(a), "laporan pertama sudah berisi seluruh hari itu");
+  const b = teksLaporanManajemen({ ...isi, rentang: sore.rentang, now: T("17:00") });
+  assert.match(b, /Selasa, 22 Des 2026, jam 17\.00\nLeads dan waktu respon dari chat yang masuk jam 12\.00-17\.00\n\nLeads: 1 customer bertanya\nDibalas: 1 dari 1 chat customer, rata-rata respon 10 mnt\nDalam 5 menit: 0% /);
+  assert.ok(!/Arifin: /.test(b.split("*Perlu")[0].split("*Per toko*")[1]), "toko tanpa chat di jam itu tidak ditulis di Per toko");
+  assert.match(b, /Belum ada chat di jam ini: Arifin/);
+  assert.match(b, /\n\nHari ini jam 08\.00-17\.00: 3 leads, rata-rata respon 5 mnt, dalam 5 menit 67%, closing 1 \(33%\)$/);
+  assert.ok(!/Kemarin|Bulan ini|Rp/.test(b));
+  // Pratinjau di tengah rentang: jamnya sampai saat itu.
+  assert.match(teksLaporanManajemen({ ...isi, rentang: rentangKini(c, S, T("09:30")), now: T("09:30") }), /jam 09\.30\nLeads dan waktu respon dari chat yang masuk jam 08\.00-09\.30\n/);
+  assert.match(teksLaporanManajemen({ ...isi, rentang: rentangKini(c, S, T("07:00")), now: T("07:00") }), /chat yang masuk jam 00\.00-07\.00\n/);
+  // Laporan satu toko mengikuti rentang yang sama.
+  const t1 = teksLaporanToko({ toko, sesi, tanggal: "2026-12-22", setelan: S, rentang: siang.rentang, now: T("12:00") });
+  assert.match(t1, /^\*Laporan WA .+\*\nSelasa, 22 Des 2026, jam 12\.00\nLeads dan waktu respon dari chat yang masuk jam 08\.00-12\.00\n/);
+  assert.match(t1, /Leads: 2 customer bertanya\nDibalas: 2 dari 2 chat customer, rata-rata respon 3 mnt\n/);
+  const t2 = teksLaporanToko({ toko, sesi, tanggal: "2026-12-22", setelan: S, rentang: sore.rentang, now: T("17:00") });
+  assert.match(t2, /Belum ada chat yang tercatat\.\n\nHari ini jam 08\.00-17\.00: 2 leads, rata-rata respon 3 mnt, dalam 5 menit 100%, closing 1 \(50%\)$/);
+  assert.ok(!/Bulan ini/.test(t1 + t2));
 });
 
 test("jam kirim laporan", () => {
   assert.deepEqual(daftarJam(["14:00", "10:00", "14:00", "", "25:00"]), ["10:00", "14:00"]);
   assert.deepEqual(daftarJam("17:15"), ["17:15"], "pengaturan lama yang isinya satu jam tetap terbaca");
-  assert.deepEqual(daftarJam([]), ["10:00", "14:00"]);
+  assert.deepEqual(daftarJam([]), ["12:00", "17:00"], "bawaannya jam 12.00 dan 17.00");
   assert.deepEqual(daftarJam(["08:00", "09:00", "10:00", "11:00", "12:00"]).length, 4);
   const c = { jadwal: "harian", jam: ["10:00", "14:00"] };
   assert.deepEqual(jadwalKirim(c, S, "2026-12-22").map((x) => [x.kunci, x.pada]), [["2026-12-22_10:00", T("10:00")], ["2026-12-22_14:00", T("14:00")]]);
@@ -463,6 +517,17 @@ test("jam kirim laporan", () => {
   assert.equal(perWaktu.length, S.waktu.length);
   assert.equal(perWaktu[0].blok, S.waktu[0].kode);
   assert.equal(kirimanBerikutnya({ jadwal: "waktu" }, { ...S, waktu: [] }, T("10:00")), undefined);
+});
+
+test("grup rekap semua toko: grup pertama lalu tambahannya, tanpa kembar dan tanpa yang tidak sah", () => {
+  const G = (n) => `12036300000000000${n}@g.us`;
+  assert.deepEqual(grupRekap({ grupManajemen: G(1) }), [G(1)], "pengaturan lama yang isinya satu grup");
+  assert.deepEqual(grupRekap({ grupManajemen: G(1), grupTambahan: [G(2), G(1), "", "628123456789", null, G(2)] }), [G(1), G(2)]);
+  assert.deepEqual(grupRekap({ grupManajemen: "", grupTambahan: [G(3)] }), [G(3)], "grup pertama kosong: yang berikutnya naik");
+  assert.deepEqual(grupRekap({ grupManajemen: G(1), grupTambahan: "bukan daftar" }), [G(1)]);
+  assert.deepEqual(grupRekap({ grupManajemen: G(1), grupTambahan: [2, 3, 4, 5, 6, 7].map(G) }).length, 5, "paling banyak lima grup");
+  assert.deepEqual(grupRekap({}), []);
+  assert.deepEqual(grupRekap(null), []);
 });
 
 test("nomor pengirim laporan dianggap internal di semua toko", () => {
