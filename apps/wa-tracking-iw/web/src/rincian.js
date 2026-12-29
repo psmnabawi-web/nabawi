@@ -24,7 +24,7 @@ export function hasilHtml(s) {
 export function responHtml(s) {
   if (s.jenis === "internal") return `<span class="redup-teks">Tidak dihitung</span>`;
   if (!s.awalMasuk) return `<span class="redup-teks">Follow up toko</span>`;
-  if (s.respon === null || s.respon === undefined) return s.menunggu ? `<span class="lama lewat">Belum dibalas</span>` : `<span class="redup-teks">Tidak perlu dibalas</span>`;
+  if (s.respon === null || s.respon === undefined) return s.menunggu && s.dilanjutkan ? `<span class="redup-teks">Di chat berikutnya</span>` : s.menunggu ? `<span class="lama lewat">Belum dibalas</span>` : `<span class="redup-teks">Tidak perlu dibalas</span>`;
   return `<span class="lama ${dalamSla(s, st.setelan) === false ? "lewat" : ""}">${durasi(s.respon)}</span>`;
 }
 /** Penanda masalah: menunggu lama, balas lambat, tanpa ajakan beli, tanpa salam. */
@@ -113,6 +113,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
       ${s.alasanSuhu?.length || s.indikasiKet ? `<p class="kecil redup-teks">${s.alasanSuhu?.length ? `Label ${SUHU[s.suhu]} karena: ${esc(s.alasanSuhu.join(", "))}. ` : ""}${s.indikasiKet ? `Tanda closing dari ${esc(s.indikasiKet)}.` : ""}</p>` : ""}
       ${belumBertanya(s) ? `<p class="kecil redup-teks">Belum terbaca bertanya, jadi belum dihitung leads. Pesan suara tidak bisa dibaca aplikasi. Kalau ini memang calon pembeli, tandai hasilnya di bawah.</p>` : ""}
       ${tanda ? `<div class="deret">${tanda}</div>` : ""}
+      ${s.menunggu && s.dilanjutkan ? `<p class="kecil redup-teks" id="r-lanjut">Percakapan ini berlanjut di chat berikutnya dari nomor ini, jadi tidak dihitung menunggu balasan. Lihat daftar chat lain di bawah.</p>` : ""}
       ${menungguBalasan(s, sekarang()) ? `<div class="peringatan">${ikon("balas", 20)}<p><b>${s.jenis === "cek" ? "Chat ini" : "Customer"} menunggu balasan sejak ${kapanKalimat(s.menungguSejak, sekarang())}.</b> Balas lewat HP toko, aplikasi ini hanya membaca chat.</p></div>` : ""}`;
   }
 
@@ -293,7 +294,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
       const lain = kenali(await st.data.riwayatKontak(s));
       if (!lain.length || !document.contains(el)) return;
       el.hidden = false;
-      el.innerHTML = `<h3>Chat sebelumnya dari nomor ini</h3><div class="daftar">${lain.map((x) => `<button class="baris" data-id="${esc(x.id)}"><span class="b1"><b>${esc(tglPendek(x.tanggal))}, ${jamTitik(x.mulai)}</b></span><span class="b2">${esc(x.teksAkhir)}</span><span class="b3">${hasilHtml(x)}</span></button>`).join("")}</div>`;
+      el.innerHTML = `<h3>${lain.some((x) => x.mulai > s.mulai) ? "Chat lain dari nomor ini" : "Chat sebelumnya dari nomor ini"}</h3><div class="daftar">${lain.map((x) => `<button class="baris" data-id="${esc(x.id)}"><span class="b1"><b>${esc(tglPendek(x.tanggal))}, ${jamTitik(x.mulai)}</b></span><span class="b2">${esc(x.teksAkhir)}</span><span class="b3">${hasilHtml(x)}</span></button>`).join("")}</div>`;
       $$("[data-id]", el).forEach((b) => (b.onclick = () => { const x = lain.find((y) => y.id === b.dataset.id); d.tutup(); bukaRincian(x, { saatUbah }); }));
     } catch {
       /* riwayat hanya pelengkap */
