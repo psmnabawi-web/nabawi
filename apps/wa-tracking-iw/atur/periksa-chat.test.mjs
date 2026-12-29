@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ringkas, tertinggal } from "./periksa-chat.mjs";
+
+const JAM = 3600e3;
+const now = Date.UTC(2026, 0, 10, 5);
+const s = (kontak, mulaiJamLalu, x = {}) => ({ kontak, mulai: now - mulaiJamLalu * JAM, akhir: now - mulaiJamLalu * JAM + 60e3, menunggu: false, menungguSejak: 0, nKeluar: 1, awalMasuk: true, jenis: "", hasil: "", ...x });
+const tunggu = (kontak, jamLalu, x = {}) => s(kontak, jamLalu, { menunggu: true, menungguSejak: now - jamLalu * JAM + 60e3, ...x });
+
+test("chat yang tertulis menunggu padahal toko sudah menulis lagi di chat berikutnya", () => {
+  const r = tertinggal([
+    tunggu("A_1", 40), s("A_1", 16.2, { awalMasuk: false }), // toko menulis lagi 23,8 jam kemudian
+    tunggu("A_2", 30), s("A_2", 10), // customer menulis lagi lalu dibalas
+    tunggu("A_3", 30), tunggu("A_3", 5, { nKeluar: 0 }), // customer menulis lagi, belum dibalas: nomor yang sama dua kali
+    tunggu("A_4", 3), // benar-benar menunggu
+    tunggu("A_5", 60), // lewat 48 jam, tidak dihitung
+    tunggu("A_6", 20, { jenis: "internal" }),
+  ], now);
+  assert.equal(r.tunggu, 5);
+  assert.deepEqual(r.ditulisLagi.map((x) => [Math.round(x.jarak * 10) / 10, x.dimulaiToko]), [[23.8, true], [20, false]]);
+  assert.equal(r.ganda, 1);
+  const baris = ringkas(r);
+  assert.match(baris[0], /40% sudah ditulis toko lagi.*20% nomor yang sama/);
+  assert.match(baris[3], /ya$/);
+  assert.ok(!baris.join(" ").includes("A_"), "kunci kontak tidak ikut tercetak");
+  assert.deepEqual(ringkas(tertinggal([], now)), ["Tidak ada chat yang tertulis menunggu balasan."]);
+});

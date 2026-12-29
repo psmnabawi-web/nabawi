@@ -1,0 +1,93 @@
+// Hanya membaca. Mencari chat yang masih tertulis "menunggu balasan" padahal toko sudah menulis lagi ke nomor yang sama
+// sesudah jeda sesi (bawaan 12 jam), sehingga balasannya tercatat di chat berikutnya.
+//   FIREBASE_TOKEN=... node atur/periksa-chat.mjs
+//
+// Hasilnya tampil di log repo publik, jadi yang dicetak hanya persen dan jarak waktu. Toko, nama, nomor, isi chat, dan jumlah chat tidak.
+import { pathToFileURL } from "node:url";
+import { Henti, buatApi, cariProyek, catat } from "../scripts/google.mjs";
+import { SETELAN_AWAL } from "../shared/defaults.mjs";
+import { kenaliSemua, menungguBalasan } from "../shared/engine.mjs";
+
+const JAM = 3600e3;
+
+/**
+ * sesi: [{ kontak, mulai, akhir, menunggu, menungguSejak, nKeluar, awalMasuk, jenis, hasil }], semuanya yang berakhir dalam 48 jam terakhir.
+ * Hasil: tunggu = yang sekarang tertulis menunggu, ditulisLagi = toko sudah menulis lagi di chat berikutnya (jarak dalam jam),
+ * ganda = nomor yang sama dihitung menunggu lebih dari sekali.
+ */
+export function tertinggal(sesi, now) {
+  const per = new Map();
+  for (const s of sesi) {
+    if (!per.has(s.kontak)) per.set(s.kontak, []);
+    per.get(s.kontak).push(s);
+  }
+  const hasil = { tunggu: 0, ditulisLagi: [], ganda: 0 };
+  for (const daftar of per.values()) {
+    daftar.sort((a, b) => a.mulai - b.mulai);
+    daftar.forEach((s, i) => {
+      if (!menungguBalasan(s, now)) return;
+      hasil.tunggu++;
+      const sesudah = daftar.slice(i + 1);
+      const lanjut = sesudah.find((x) => x.nKeluar > 0);
+      if (lanjut) hasil.ditulisLagi.push({ jarak: (lanjut.mulai - (s.menungguSejak || s.akhir)) / JAM, dimulaiToko: !lanjut.awalMasuk });
+      else if (sesudah.some((x) => menungguBalasan(x, now))) hasil.ganda++;
+    });
+  }
+  return hasil;
+}
+
+const persen = (n, dari) => (dari ? `${Math.round((n / dari) * 1000) / 10}%` : "0%");
+/** Kalimat untuk log. */
+export function ringkas({ tunggu, ditulisLagi, ganda }) {
+  if (!tunggu) return ["Tidak ada chat yang tertulis menunggu balasan."];
+  const kelompok = [[12, 18], [18, 24], [24, 36], [36, 48]].map(([a, b]) => [`${a} sampai ${b} jam`, ditulisLagi.filter((x) => x.jarak >= a && x.jarak < b).length]).filter(([, n]) => n);
+  return [
+    `Dari chat yang sekarang tertulis menunggu balasan: ${persen(ditulisLagi.length, tunggu)} sudah ditulis toko lagi di chat berikutnya, ${persen(ganda, tunggu)} nomor yang sama terhitung dua kali`,
+    `Yang ditulis lagi: ${persen(ditulisLagi.filter((x) => x.dimulaiToko).length, ditulisLagi.length)} toko yang menulis lebih dulu, sisanya customer menulis lagi lalu dibalas`,
+    `Jarak dari chat customer terakhir ke chat berikutnya: ${kelompok.map(([k, n]) => `${k} ${persen(n, ditulisLagi.length)}`).join(", ") || "-"}`,
+    `Ada yang jaraknya 23,5 sampai 24 jam dan toko menulis lebih dulu: ${ditulisLagi.some((x) => x.dimulaiToko && x.jarak >= 23.5 && x.jarak < 24) ? "ya" : "tidak"}`,
+  ];
+}
+
+/* ---------- Firestore lewat REST ---------- */
+const biasa = (v) => {
+  if (v?.mapValue) return bacaIsi(v.mapValue.fields);
+  if (v?.arrayValue) return (v.arrayValue.values || []).map(biasa);
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("nullValue" in v) return null;
+  return v.stringValue ?? v.timestampValue ?? Number(v.integerValue ?? v.doubleValue ?? 0);
+};
+const bacaIsi = (f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, biasa(v)]));
+
+async function jalan() {
+  const api = buatApi();
+  const proyek = await cariProyek(api);
+  if (!proyek) throw new Henti("Project WA Tracking Inti Warna belum ada.");
+  const alamat = `https://firestore.googleapis.com/v1/projects/${proyek}/databases/(default)/documents`;
+  const now = Date.now();
+  // Customer, perlu dicek, atau internal ditentukan dengan cara yang sama dengan aplikasi: daftar nomor dan pengaturan terbaru.
+  const [setelan, manual, otomatis] = await Promise.all(["wtSetelan/app", "wtInternal/manual", "wtInternal/otomatis"].map(async (x) => {
+    const d = await api("GET", `${alamat}/${x}`);
+    if (!d.ok && d.status !== 404) throw new Henti("Pengaturan atau daftar nomor internal tidak terbaca.");
+    return bacaIsi(d.j?.fields);
+  }));
+  const daftar = { isi: manual.isi || {}, customer: manual.customer || {}, tokoIw: otomatis.tokoIw || {}, pengirim: otomatis.pengirim || [], grup: otomatis.grup || {}, multi: otomatis.multi || {}, sering: otomatis.sering || {} };
+  const kolom = ["kontak", "nomor", "nama", "namaWa", "kataDalam", "mulai", "akhir", "menunggu", "menungguSejak", "nKeluar", "awalMasuk", "hasil"];
+  const r = await api("POST", `${alamat}:runQuery`, {
+    structuredQuery: {
+      from: [{ collectionId: "wtSesi" }],
+      where: { fieldFilter: { field: { fieldPath: "akhir" }, op: "GREATER_THAN_OR_EQUAL", value: { integerValue: String(now - 48 * JAM) } } },
+      select: { fields: kolom.map((fieldPath) => ({ fieldPath })) },
+    },
+  });
+  if (!r.ok || !Array.isArray(r.j)) throw new Henti("Daftar chat tidak terbaca.");
+  const sesi = r.j.filter((x) => x.document).map((x) => bacaIsi(x.document.fields)).filter((s) => s.kontak);
+  ringkas(tertinggal(kenaliSemua(sesi, daftar, { ...SETELAN_AWAL, ...setelan }), now)).forEach(catat);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+  jalan().catch((e) => {
+    console.error(e instanceof Henti ? `BERHENTI: ${e.message}` : "BERHENTI: pemeriksaan gagal.");
+    process.exit(1);
+  });
+}
