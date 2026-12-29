@@ -1,6 +1,6 @@
 {
-  "catatan": "Permintaan pemilik di thread project, 29 Des 2026: laporan dikirim jam 12.00 dan 17.00, dan satu grup lagi menerima rekap semua toko. Nama grup tidak ditulis di repo publik, yang disimpan sidik jarinya. Diterapkan ketiga kali 29 Des 11.10 WIB: jam kirim diubah lagi lewat aplikasi jam 09.46 WIB menjadi empat kali sehari dan grup kedua terlepas, sehingga rekap terkirim jam 11.00. Pemilik meminta tetap 12.00 dan 17.00.",
-  "terapkan": true,
+  "catatan": "Permintaan pemilik di thread project, 29 Des 2026: laporan dikirim jam 12.00 dan 17.00, dan satu grup lagi menerima rekap semua toko. Nama grup tidak ditulis di repo publik, yang disimpan sidik jarinya. Diterapkan ketiga kali 29 Des 11.10 WIB: jam kirim diubah lagi lewat aplikasi jam 09.46 WIB menjadi empat kali sehari dan grup kedua terlepas, sehingga rekap terkirim jam 11.00. Pemilik meminta tetap 12.00 dan 17.00. Sudah diterapkan, jadi kembali ke pemeriksaan saja.",
+  "terapkan": false,
   "berlakuSampai": "2026-12-31",
   "oleh": "Claude, atas permintaan pemilik",
   "jam": [
