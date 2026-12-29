@@ -184,7 +184,9 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
     const el = $("#r-hasil", d.isi);
     el.hidden = !boleh("tandai") || s.jenis === "internal";
     if (el.hidden) return;
-    const ringkas = s.hasil
+    const ringkas = s.hasilNota
+      ? `<p class="redup-teks" id="r-nota">Closing otomatis${s.nilai ? `, ${rupiah(s.nilai)}` : ""}: toko mengirim nota belanja dari kasir di chat ini.</p><p class="kecil redup-teks">Tidak perlu ditandai lagi. Kalau ternyata bukan penjualan dari chat ini, pilih Tidak closing atau Bukan calon pembeli lalu simpan.</p>`
+      : s.hasil
       ? `<p class="redup-teks">${esc(HASIL[s.hasil])}${s.hasil === "tidak" ? `, ${esc(namaAlasan(s.alasan, st.setelan))}` : ""}${s.nilai ? `, ${rupiah(s.nilai)}` : ""}${s.kru ? `. Kru: ${esc(s.kru)}` : ""}${s.catatan ? `. ${esc(s.catatan)}` : ""}</p><p class="kecil redup-teks">Ditandai ${esc(s.ditandaiOleh || "-")}, ${s.ditandaiAt ? kapanKalimat(s.ditandaiAt, sekarang()) : "-"}</p>`
       : s.indikasi ? `<p class="redup-teks">Di chat ada kata yang biasanya berarti jadi beli. Pastikan lalu tandai.</p>` : "";
     el.innerHTML = `<h3>Hasil chat ini</h3>${ringkas}
@@ -201,7 +203,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
           <div class="isian" data-untuk="closing tidak"><span>Suhu</span><div class="pilihan rapat">${Object.entries(SUHU).map(([k, n]) => `<label><input type="radio" name="suhu" value="${k}" ${suhuSesi(s) === k ? "checked" : ""}><span>${n}${s.suhu === k ? " (otomatis)" : ""}</span></label>`).join("")}</div></div>
           <label class="isian"><span>Catatan</span><input class="inp" name="catatan" maxlength="300" autocomplete="off" value="${esc(s.catatan)}" placeholder="Boleh dikosongkan"></label>
           <div class="salah" role="alert"></div>
-          <div class="aksi" style="margin:0">${s.hasil ? `<button type="button" class="btn btn-garis" data-hapus>Hapus tanda</button>` : ""}<button class="btn btn-utama">Simpan hasil</button></div>
+          <div class="aksi" style="margin:0">${s.hasil && !s.hasilNota ? `<button type="button" class="btn btn-garis" data-hapus>Hapus tanda</button>` : ""}<button class="btn btn-utama">Simpan hasil</button></div>
         </div>
       </form>`;
     const f = $("form", el);

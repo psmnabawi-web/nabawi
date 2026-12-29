@@ -76,7 +76,7 @@ function dataSesi(wb, sesi) {
       tanggalXl(s.tanggal), (w.jam * 60 + w.menit) / 1440, namaToko(s.toko), cariToko(s.toko)?.area || "", namaWaktu(s.waktu, st.setelan), s.nama || "Tanpa nama", boleh("nomorPenuh") ? String(s.nomor || "") : samarkanNomor(s.nomor),
       JENIS[s.jenis], kelompokSesi(s), internal ? BAGIAN[s.bagian] || BAGIAN.lain : "", !s.awalMasuk ? "Toko" : internal ? "Internal" : s.jenis === "cek" ? "Belum pasti" : "Customer", ya(s.kontakBaru), ya(lead), internal ? "" : SUHU[suhuSesi(s)], internal ? "" : HASIL[s.hasil || ""], s.hasil === "closing" ? Number(s.nilai) || 0 : 0, s.hasil === "tidak" ? namaAlasan(s.alasan, st.setelan) : "",
       !chat ? "" : dalamSla(s, st.setelan) !== null ? "Dibalas" : tidakDibalas(s) ? "Tidak dibalas" : s.menunggu && s.dilanjutkan ? "Dibalas di chat berikutnya" : s.menunggu && ditanganiLuar(s) ? `Di luar chat: ${LUAR[s.luar] || LUAR.lain}` : "Tidak perlu dibalas", chat ? menit(s.respon) : null, s.balasN ? menit(s.balasTotal / s.balasN) : null, s.balasN ? menit(s.balasMaks) : null,
-      s.nMasuk || 0, s.nKeluar || 0, ya(s.ajak), s.salam === true ? "Ya" : s.salam === false ? "Tidak" : "", ya(s.indikasi), kruSesi(s) || TANPA_KRU, s.review?.skor ?? null, s.review?.catatan || "", s.catatan || "", s.teksAkhir || "", s.sebabJenis || "", s.id,
+      s.nMasuk || 0, s.nKeluar || 0, ya(s.ajak), s.salam === true ? "Ya" : s.salam === false ? "Tidak" : "", ya(s.indikasi), kruSesi(s) || TANPA_KRU, s.review?.skor ?? null, s.review?.catatan || "", s.catatan || (s.hasilNota ? "Closing otomatis dari nota belanja" : ""), s.teksAkhir || "", s.sebabJenis || "", s.id,
     ]);
   }
   const akhir = Math.max(2, sesi.length + 1);

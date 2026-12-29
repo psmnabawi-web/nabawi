@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import { FieldValue } from "firebase-admin/firestore";
 import { KODE_PENGIRIM, LAPORAN_AWAL, SETELAN_AWAL } from "../../shared/defaults.mjs";
-import { wib } from "../../shared/engine.mjs";
+import { VERSI_ANGKA, wib } from "../../shared/engine.mjs";
 import { Alur } from "./alur.mjs";
 import { buatCatatan } from "./catat.mjs";
 import { Tolak, ms } from "./galat.mjs";
@@ -51,11 +51,13 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
 
   /* ---------- hanya satu penghubung yang boleh menyala ---------- */
   const hub = db.collection("wtPerangkat").doc("_penghubung");
+  let angka = 0; // VERSI_ANGKA yang sudah dihitung untuk chat lama, lihat lengkapiAngka
   const lapor = () =>
     db.runTransaction(async (t) => {
       const x = (await t.get(hub)).data() || {};
       if (x.mesin && x.mesin !== mesin && Date.now() - ms(x.at) < LEPAS_GILIRAN) throw new Error("Penghubung lain masih menyala di mesin yang berbeda. Matikan salah satunya.");
-      t.set(hub, { at: Date.now(), versi: VERSI, mulai, mesin });
+      angka = Math.max(angka, Number(x.angka) || 0);
+      t.set(hub, { at: Date.now(), versi: VERSI, mulai, mesin, angka });
       return ms(x.at);
     });
   const terakhirHidup = await lapor();
@@ -403,8 +405,29 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     await alur.hitungLagiNomor(internal);
     catat.info({ chat, perintah: lama }, "data lama dirapikan");
   }
+  let tahanLengkap = 0;
+  /**
+   * Sekali sesudah versi dengan angka baru menyala: angka itu dihitung juga untuk chat lama (lihat VERSI_ANGKA dan Alur.lengkapi).
+   * Sesudah selesai dicatat di dokumen penghubung, jadi tidak diulang setiap kali penghubung dinyalakan.
+   */
+  async function lengkapiAngka() {
+    if (angka >= VERSI_ANGKA || sedangHitung || Date.now() < tahanLengkap) return null;
+    sedangHitung = true;
+    try {
+      const h = await alur.lengkapi();
+      angka = VERSI_ANGKA;
+      await lapor();
+      return h;
+    } catch (e) {
+      tahanLengkap = Date.now() + 30 * MENIT; // membaca semua chat itu berat, jangan diulang setiap menit
+      throw e;
+    } finally {
+      sedangHitung = false;
+    }
+  }
   berkala(w.menit, "merapikan data lama", async () => {
     alur.bersihkan();
+    await lengkapiAngka();
     await rapikanHarian();
   });
 
@@ -429,5 +452,5 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     })();
     return berhenti;
   }
-  return { tutup, db, auth, alur, gudang, internal, laporan, perintah, perangkat, keadaan, toko, pengguna, rapikanHarian };
+  return { tutup, db, auth, alur, gudang, internal, laporan, perintah, perangkat, keadaan, toko, pengguna, rapikanHarian, lengkapiAngka };
 }

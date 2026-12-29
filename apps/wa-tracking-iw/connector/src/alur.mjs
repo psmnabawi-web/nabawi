@@ -298,6 +298,26 @@ export class Alur {
    * Yang ditulis hanya yang angkanya berubah. Hasil dan review dari orang tidak disentuh.
    */
   async hitungUlang() {
+    const { n, berubah } = await this.#semuaSesi((hasil, lama) => (Object.keys(hasil).every((x) => sama(hasil[x], lama[x])) ? null : hasil));
+    this.catat.info({ n, berubah }, "hitung ulang selesai");
+    return n;
+  }
+
+  /**
+   * Angka yang baru ada di versi ini, misalnya nota belanja, dihitung juga untuk chat lama yang isinya masih disimpan.
+   * Yang ditulis hanya angka yang belum ada di sesi itu dan ada isinya. Angka lain, hasil, dan review tidak disentuh.
+   */
+  async lengkapi() {
+    const h = await this.#semuaSesi((hasil, lama) => {
+      const baru = Object.entries(hasil).filter(([k, v]) => !(k in lama) && v !== null && v !== false && v !== 0 && v !== "" && !(Array.isArray(v) && !v.length));
+      return baru.length ? Object.fromEntries(baru) : null;
+    });
+    this.catat.info(h, "angka baru dilengkapi di chat lama");
+    return h;
+  }
+
+  /** Hitung setiap sesi yang isi chatnya masih ada. `pilih(hasil, lama)` memberi isi yang ditulis, atau null bila tidak ada yang perlu ditulis. */
+  async #semuaSesi(pilih) {
     await this.gudang.kuras({ paksa: true });
     let n = 0;
     let berubah = 0;
@@ -306,17 +326,16 @@ export class Alur {
       // Lewat antrean toko, dan memakai isi terbaru di memori, supaya chat yang masuk di saat yang sama tidak hilang.
       await this.#antre(toko, () => {
         const hidup = this.#ruang(toko).kontak.get(kontak.slice(toko.length + 1))?.sesi.find((s) => s.id === id)?.pesan;
-        const hasil = hitungSesi(urutkanPesan(hidup || pesan), this.toko(toko), this.setelan(), { kru: this.kru(toko) });
-        if (Object.keys(hasil).every((x) => sama(hasil[x], lama[x]))) return;
-        this.gudang.simpanSesi(id, hasil);
+        const isi = pilih(hitungSesi(urutkanPesan(hidup || pesan), this.toko(toko), this.setelan(), { kru: this.kru(toko) }), lama);
+        if (!isi) return;
+        this.gudang.simpanSesi(id, isi);
         berubah++;
       });
       n++;
       if (n % 400 === 0) await this.gudang.kuras({ paksa: true });
     }
     await this.gudang.kuras({ paksa: true });
-    this.catat.info({ n, berubah }, "hitung ulang selesai");
-    return n;
+    return { n, berubah };
   }
 }
 const sama = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);

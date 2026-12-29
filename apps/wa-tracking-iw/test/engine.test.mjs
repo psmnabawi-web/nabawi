@@ -659,3 +659,59 @@ test("toko yang memulai chat ke penjual makanan: perlu dicek, tidak dihitung men
   const h = E.hitungSesi([p("keluar", "kak pesan nasi bungkus 3 ya", 0), p("masuk", "siap kak, pakai sambal?", 5)], toko, S, {});
   assert.equal(h.kataDalam, "nasi bungkus");
 });
+
+const NOTA = "Terima kasih telah berbelanja di Inti Warna.\n*Tanggal:* 23-12-2026 07:32\n\n*Rincian Belanja:*\n\n- CAT EKSTERIOR 3.5L x2.0: Rp 526,012.00\n\n- HADIAH BAJU x1.0: Rp 0.00\n\n\n*Total Belanja:* Rp 526,012.00\n\nSemoga hari Anda menyenangkan!";
+
+test("nota belanja dari kasir terbaca berikut totalnya, penawaran harga tidak", () => {
+  assert.equal(E.notaBelanja(NOTA, S), 526012);
+  assert.equal(E.notaBelanja("*Rincian Belanja:*\n- Cat x1: Rp 100.000\nSubtotal: Rp 100.000\nDiskon: Rp 10.000\nTotal: Rp 90.000\nTunai: Rp 100.000\nKembali: Rp 10.000", S), 90000, "baris total, bukan subtotal, uang tunai, atau kembalian");
+  assert.equal(E.notaBelanja("Totalnya Rp 526.000 ya kak, bisa transfer ke rekening toko", S), 0, "penawaran harga bukan nota");
+  assert.equal(E.notaBelanja("Rincian belanja kakak saya kirim sebentar lagi ya", S), 0, "tanpa baris total bukan nota");
+  assert.equal(E.notaBelanja("*Rincian Belanja:*\n- HADIAH BAJU x1.0: Rp 0.00\n*Total Belanja:* Rp 0.00", S), 0, "nota nol rupiah bukan penjualan");
+  assert.equal(E.notaBelanja("", S), 0);
+  assert.deepEqual(["Rp 526,012.00", "Rp526.012", "Rp 1.250.000,50", "rp. 75.000,-", "Rp 0.00", "tanpa angka"].map(E.rupiahDiTeks), [526012, 526012, 1250000, 75000, 0, 0]);
+  // Daftar tandanya bisa diubah admin, dan pengaturan lama tanpa daftar ini tidak membuat galat.
+  const { kataNota: _k, ...lama } = S;
+  assert.equal(E.notaBelanja(NOTA, lama), 0);
+  assert.equal(E.notaBelanja(NOTA.replace("Rincian Belanja", "Detail Pembelian"), { ...S, kataNota: ["detail pembelian"] }), 526012);
+  assert.ok(DAFTAR_KATA.some((x) => x.kunci === "kataNota"), "daftarnya tampil di Pengaturan");
+});
+
+test("chat yang memuat nota belanja dihitung closing dengan nilai notanya, tanpa ditandai orang", () => {
+  const now = T("16:00");
+  const sesi = (id, nomor, pesan, x = {}) => ({ id, toko: "ARIFIN", nomor, kontak: `ARIFIN_${nomor}`, nama: "", namaWa: "", hasil: "", nilai: 0, ditandaiOleh: "", ...hitung(pesan), ...x });
+  const tanya = [masuk(T("09:00"), "ada cat eksterior putih 3.5 liter?"), keluar(T("09:02"), "Ada Pak, mau berapa?"), masuk(T("09:03"), "2 ya, saya ke toko")];
+  const daftar = [
+    sesi("nota", "6281200000031", [...tanya, keluar(T("10:00"), NOTA)]),
+    sesi("dua", "6281200000032", [...tanya, keluar(T("10:00"), NOTA), keluar(T("10:01"), NOTA), keluar(T("11:00"), NOTA.replaceAll("526,012.00", "100,000.00"))]), // nota yang sama dikirim dua kali, lalu belanja lagi
+    sesi("datang", "6281200000033", [keluar(T("10:00"), NOTA), masuk(T("10:05"), "ok makasih")]), // pembeli yang datang ke toko: notanya dikirim sebelum ia menulis apa pun
+    sesi("follow", "6281200000034", [keluar(T("09:00"), "Pagi Pak, stok warna yang Bapak tanyakan sudah masuk"), masuk(T("09:10"), "oke saya ambil hari ini"), keluar(T("11:00"), NOTA)]), // follow up toko yang berujung beli
+    sesi("orang", "6281200000035", [...tanya, keluar(T("10:00"), NOTA)], { hasil: "tidak", alasan: "harga", ditandaiOleh: "Dewi" }), // tanda dari orang menang
+    sesi("ragu", "6281200000036", [...tanya, keluar(T("10:00"), NOTA)], { nama: "Kurir JNE Andi" }), // perlu dicek: tidak dihitung sampai dipastikan
+    sesi("biasa", "6281200000037", tanya),
+  ];
+  assert.deepEqual(daftar.map((s) => [s.nota, s.notaNilai]), [[true, 526012], [true, 626012], [false, 0], [true, 526012], [true, 526012], [true, 526012], [false, 0]]);
+  assert.equal(daftar[0].indikasiKet, "kru: nota belanja");
+  const hasil = E.kenaliSemua(daftar, {}, S);
+  const dari = (id, dalam = hasil) => dalam.find((x) => x.id === id);
+  assert.deepEqual(hasil.map((s) => [s.id, s.hasil, s.nilai, s.hasilNota]), [
+    ["nota", "closing", 526012, true], ["dua", "closing", 626012, true], ["datang", "", 0, false], ["follow", "closing", 526012, true],
+    ["orang", "tidak", 0, false], ["ragu", "", 0, false], ["biasa", "", 0, false],
+  ]);
+  assert.equal(dari("ragu").jenis, "cek");
+  const r = E.rekap(hasil, S, now);
+  assert.deepEqual([r.leads, r.closing, r.nilai, r.tidak, r.belum, r.followUp, r.followUpClosing, r.followUpNilai, r.cek], [4, 2, 1152024, 1, 1, 2, 1, 526012, 1]);
+  assert.equal(E.perluDitandai(dari("nota"), S, now + 5 * 3600e3), false, "tidak minta ditandai lagi");
+  // Dikenali ulang, sendirian atau bersama, hasilnya sama.
+  assert.deepEqual(E.kenaliSemua(hasil, {}, S).map((s) => [s.hasil, s.nilai, s.hasilNota]), hasil.map((s) => [s.hasil, s.nilai, s.hasilNota]));
+  // Orang menandai chat yang closing otomatis: tandanya yang dipakai. Tandanya dihapus: kembali closing otomatis.
+  const ditandai = E.kenaliSemua([{ ...dari("nota"), hasil: "bukan", nilai: 0, ditandaiOleh: "Dewi" }], {}, S)[0];
+  assert.deepEqual([ditandai.hasil, ditandai.hasilNota, E.leadSah(ditandai)], ["bukan", false, false]);
+  const dipastikan = E.kenaliSemua([{ ...dari("nota"), hasil: "closing", nilai: 500000, ditandaiOleh: "Dewi" }], {}, S)[0];
+  assert.deepEqual([dipastikan.hasil, dipastikan.nilai, dipastikan.hasilNota], ["closing", 500000, false]);
+  const dihapus = E.kenaliSemua([{ ...ditandai, hasil: "", nilai: 0, ditandaiOleh: "" }], {}, S)[0];
+  assert.deepEqual([dihapus.hasil, dihapus.nilai, dihapus.hasilNota], ["closing", 526012, true]);
+  // Laporan grup ikut menghitungnya, bentuknya tidak berubah.
+  const teks = teksLaporanManajemen({ toko: TOKO_AWAL, sesi: hasil, tanggal: "2026-12-22", setelan: S, now });
+  assert.match(teks, /Closing: 2 \(50%\)/);
+});

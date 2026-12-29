@@ -133,6 +133,7 @@ function siapkan(daftar) {
   return hasil;
 }
 /** Kata atau frasa yang ditemukan sebagai kata utuh ("harga*" juga cocok dengan "harganya"), atau "" bila tidak ada. */
+const TANPA_KATA = [];
 export function kataKena(teks, daftar) {
   const t = ` ${normalTeks(teks)} `;
   const k = siapkan(daftar).find((x) => t.includes(x.cari));
@@ -284,6 +285,31 @@ export function balasanOtomatis(keluar, belumDibalasSejak, setelan) {
 const PANAS = { cold: 0, warm: 1, hot: 2 };
 
 /**
+ * Naikkan bila hitungSesi mendapat angka baru. Penghubung lalu menghitung angka baru itu sekali untuk chat lama yang isinya masih disimpan.
+ * 2 = nota belanja (nota, notaNilai).
+ */
+export const VERSI_ANGKA = 2;
+
+/** Rupiah pertama di sebuah teks: "Rp 526,012.00", "Rp526.012", "Rp 1.250.000,50". Sen dibuang. 0 bila tidak ada. */
+export function rupiahDiTeks(teks) {
+  const m = /rp\.?\s*([\d.,]*\d)/i.exec(String(teks || ""));
+  if (!m) return 0;
+  // Satu atau dua angka sesudah pemisah terakhir adalah sen, tiga angka adalah ribuan.
+  return Number(m[1].replace(/[.,]\d{1,2}$/, "").replace(/[.,]/g, "")) || 0;
+}
+const BUKAN_TOTAL = /sub ?total|diskon|potongan|bayar|tunai|kembali/i;
+/**
+ * Nota belanja dari kasir (POS) yang dikirim toko: memuat tanda nota, misalnya "Rincian Belanja", dan baris total dengan rupiahnya.
+ * Hasilnya total belanja dalam rupiah, 0 bila bukan nota. Penawaran harga biasa tidak memuat tanda nota, jadi tidak terbaca.
+ */
+export function notaBelanja(teks, setelan) {
+  if (!teks || !kataKena(teks, setelan.kataNota || TANPA_KATA)) return 0;
+  const baris = String(teks).split("\n").filter((b) => /total/i.test(b) && /rp/i.test(b));
+  const total = baris.find((b) => /total belanja/i.test(b)) || baris.filter((b) => !BUKAN_TOTAL.test(b)).pop();
+  return total ? rupiahDiTeks(total.slice(total.search(/total/i))) : 0;
+}
+
+/**
  * Angka satu sesi dari daftar pesan yang sudah urut. Hasilnya yang ditulis penghubung ke Firestore.
  * saatPesan(pesan, { otomatis, detik }) dipanggil untuk setiap pesan, dipakai web untuk menulis "dibalas 3 mnt" di gelembung chat.
  */
@@ -307,6 +333,8 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
   let bicara = false; // customer sudah menulis lebih dari sapaan
   let tanya = false; // customer sudah bertanya, atau menyebut barang, harga, pesanan, atau toko
   let kataDalam = ""; // kata yang biasanya bukan dari customer, misalnya "setoran"
+  let notaNilai = 0; // jumlah total nota belanja yang dikirim toko sesudah customer menulis
+  const notaTeks = new Set(); // nota yang dikirim dua kali dihitung sekali
 
   for (const p of pesan) {
     const ket = { otomatis: false, detik: null };
@@ -353,6 +381,13 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
         const k = kruDiPesan(p.teks, kru);
         if (k) kruAuto = k;
       }
+      // Nota yang dikirim sebelum customer menulis apa pun adalah nota pembeli yang datang ke toko, bukan hasil chat ini.
+      const total = nMasuk > 0 ? notaBelanja(p.teks, setelan) : 0;
+      if (total && !notaTeks.has(p.teks)) {
+        notaTeks.add(p.teks);
+        notaNilai += total;
+        indikasiKet = "kru: nota belanja";
+      }
     }
     if (saatPesan) saatPesan(p, ket);
   }
@@ -381,6 +416,8 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
     alasanSuhu,
     indikasi: !!indikasiKet,
     indikasiKet,
+    nota: notaNilai > 0, // toko mengirim nota belanja dari kasir di chat ini
+    notaNilai,
     ajak,
     salam, // null = belum ada balasan kru
     kruAuto,
@@ -433,7 +470,6 @@ const tebakIsi = (kata) => (TEBAK_ISI.find(([, daftar]) => adaKata(kata, daftar)
  * Urutannya dari yang paling pasti: ditandai orang, nomor WhatsApp toko IW, anggota grup internal, nama kontak.
  * Tanda yang masih bisa salah tidak langsung dibuang ke internal, tetapi masuk "Perlu dicek" supaya customer tidak hilang.
  */
-const TANPA_KATA = [];
 export function kenaliSesi(s, daftar, setelan) {
   const n = s.nomor;
   const d = daftar || {};
@@ -508,12 +544,21 @@ export function punyaLanjutan(sesi) {
 /**
  * Pasang jenis, bagian, dan sebab ke setiap sesi. Dipakai web dan penghubung, jadi hasilnya selalu sama.
  * `dilanjutkan` ikut dipasang, lihat punyaLanjutan. Tanda yang sudah ada dipertahankan, supaya satu chat yang dikenali ulang sendirian tidak kehilangan tandanya.
+ *
+ * Closing dari nota: chat customer yang belum ditandai orang dan memuat nota belanja dari kasir dihitung closing dengan nilai notanya
+ * (`hasilNota`). Tidak disimpan ke database, jadi tanda dari orang selalu menang: begitu orang menandai hasilnya, tanda itu yang dipakai.
  */
 export const kenaliSemua = (sesi, daftar, setelan) => {
   const lanjut = punyaLanjutan(sesi);
-  return sesi.map((s) => {
+  return sesi.map((asal) => {
+    // Closing yang dipasang di sini pada putaran sebelumnya dihitung lagi dari awal. Yang ditandai orang punya `ditandaiOleh`.
+    const s = asal.hasilNota && !asal.ditandaiOleh ? { ...asal, hasil: "", nilai: 0 } : asal;
     const k = kenaliSesi(s, daftar, setelan);
-    return { ...s, jenis: k.jenis, bagian: k.bagian, sebabJenis: k.sebab, jenisManual: k.manual, dilanjutkan: lanjut.has(s) || !!s.dilanjutkan };
+    const dariNota = !s.hasil && !!s.nota && k.jenis === "customer";
+    return {
+      ...s, jenis: k.jenis, bagian: k.bagian, sebabJenis: k.sebab, jenisManual: k.manual, dilanjutkan: lanjut.has(asal) || !!s.dilanjutkan,
+      hasilNota: dariNota, ...(dariNota ? { hasil: "closing", nilai: Number(s.notaNilai) || 0 } : {}),
+    };
   });
 };
 

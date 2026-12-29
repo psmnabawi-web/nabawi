@@ -68,6 +68,18 @@ Tidak semua chat selesai di WhatsApp toko: ada customer yang ditelepon, datang k
 - Yang bisa menandai dan membatalkan: Admin, Manajemen, dan Kepala Toko untuk tokonya. Tim Toko tidak bisa, supaya chat yang terlambat dibalas tidak bisa dikeluarkan dari hitungan oleh yang membalasnya. Dijaga `firestore.rules`, dan setiap tanda masuk Catatan Aktivitas dengan nama dan alasannya. Di Excel tertulis "Di luar chat" beserta alasannya.
 - Penipu, spam, atau salah sambung tidak memakai tombol ini: tandai **Bukan calon pembeli** di Hasil chat, dan chatnya keluar dari hitungan leads, respon, dan menunggu.
 
+## Closing dari nota belanja kasir
+
+Kasir (POS) mengirim nota belanja lewat WhatsApp toko. Nota itu bukti jadi beli, jadi chatnya tidak perlu ditandai orang lagi.
+
+- Pesan toko dibaca sebagai nota bila memuat tanda nota (awalnya "Rincian Belanja", daftar `kataNota` yang bisa diubah di Pengaturan, Kata kunci) dan baris total dengan rupiahnya (`notaBelanja` di `shared/engine.mjs`). Penawaran harga biasa, misalnya "totalnya Rp 500.000 ya Kak", tidak terbaca sebagai nota.
+- Chat customer yang memuat nota dan belum ditandai orang dihitung **Closing** dengan nilai dari total nota, di aplikasi, Excel, dan laporan grup. Di rincian chat tertulis "Closing otomatis". Dua nota berbeda di satu chat dijumlahkan, nota yang sama dikirim dua kali dihitung sekali.
+- Nota yang dikirim sebelum customer menulis apa pun tidak dihitung: itu nota pembeli yang datang langsung ke toko, bukan hasil chat. Dengan begitu konversi chat tidak ikut naik karena penjualan di toko.
+- Tanda dari orang selalu menang. Closing otomatis tidak disimpan sebagai tanda (`hasilNota` dipasang saat dibaca, lihat `kenaliSemua`), jadi begitu ada yang memilih Tidak closing atau Bukan calon pembeli, pilihan itu yang dipakai. Bila tandanya dihapus, chatnya kembali closing otomatis.
+- Chat yang masih Perlu dicek tidak dihitung closing sampai dipastikan customer.
+- Chat lama: penghubung membaca ulang chat yang isinya masih disimpan satu kali sesudah versi ini menyala (`VERSI_ANGKA` di `shared/engine.mjs`, `lengkapi` di `connector/src/alur.mjs`). Yang ditulis hanya angka nota di chat yang memuat nota. Angka lain dan tanda dari orang tidak disentuh.
+- Batasnya: customer yang bertanya hari ini lalu membeli lebih dari 12 jam kemudian mendapat notanya di chat baru yang dimulai toko, jadi chat pertanyaannya belum otomatis closing dan masih perlu ditandai.
+
 ## Memasang aplikasinya
 
 Push ke branch `claude/wa-tracking-iw`, atau jalankan workflow **Deploy WA Tracking IW**. Dari komputer sendiri:
@@ -173,6 +185,7 @@ npm --prefix firebase ci
 npx firebase-tools@16.0.1 emulators:exec --only firestore --project demo-wa-iw "npm --prefix firebase test"          # aturan akses
 npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-web.mjs"         # alur di browser, butuh Playwright
 npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-penghubung.mjs"  # penghubung bersama aplikasinya, butuh Playwright
+npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-lengkapi.mjs"    # penghubung melengkapi chat lama sekali, tanpa browser
 ```
 
 `test/alur-penghubung.mjs` memakai jam yang sebenarnya dan membuat satu chat 3 menit sebelum "sekarang". Bila dijalankan dalam 5 menit sesudah jam 12.00 WIB, atau sesudah jam 17.00 WIB sampai tengah malam, chat itu jatuh di luar rentang laporan yang sedang berjalan dan langkah pratinjau (langkah 12) gagal. Jalankan di jam buka toko.

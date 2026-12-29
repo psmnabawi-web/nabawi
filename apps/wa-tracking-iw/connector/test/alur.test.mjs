@@ -266,6 +266,28 @@ test("hitung ulang memakai jam buka terbaru dan hanya menulis yang berubah", asy
   assert.equal(sesi(x.gudang)[0].respon, 70 * 60);
 });
 
+test("angka baru dilengkapi di chat lama: hanya yang belum ada yang ditulis, angka lain dan tanda dari orang tidak disentuh", async () => {
+  const NOTA = "*Rincian Belanja:*\n- CAT EKSTERIOR 3.5L x2.0: Rp 526,012.00\n\n*Total Belanja:* Rp 526,012.00";
+  const x = siapkan();
+  await x.alur.muat();
+  await x.alur.terima("ARIFIN", [p("masuk", T("09:00"), "ada cat eksterior?"), p("keluar", T("09:04"), "Ada Pak"), p("keluar", T("09:30"), NOTA)]);
+  await x.alur.terima("ARIFIN", [p("masuk", T("09:10"), "ada kuas?", { nomor: "6281234567802" }), p("keluar", T("09:12"), "Ada Bu", { nomor: "6281234567802" })]);
+  assert.deepEqual(sesi(x.gudang).map((s) => [s.nota, s.notaNilai]), [[true, 526012], [false, 0]], "chat baru langsung membawa angka nota");
+  // Seperti sesi yang ditulis versi lama: belum punya angka nota, angka lainnya dari hitungan lama, dan sudah ada tanda dari orang.
+  for (const s of x.gudang.sesi.values()) {
+    delete s.nota;
+    delete s.notaNilai;
+    Object.assign(s, { respon: 999, hasil: "tidak", catatan: "ditandai orang" });
+  }
+  x.gudang.tulisSesi = 0;
+  assert.deepEqual(await x.alur.lengkapi(), { n: 2, berubah: 1 });
+  assert.equal(x.gudang.tulisSesi, 1, "sesi tanpa nota tidak ditulis sama sekali");
+  const [a, b] = sesi(x.gudang);
+  assert.deepEqual([a.nota, a.notaNilai, a.respon, a.hasil, a.catatan], [true, 526012, 999, "tidak", "ditandai orang"]);
+  assert.deepEqual(["nota" in b, b.respon, b.hasil], [false, 999, "tidak"]);
+  assert.deepEqual(await x.alur.lengkapi(), { n: 2, berubah: 0 }, "dijalankan lagi tidak menulis apa pun");
+});
+
 test("chat dua nomor yang datang bersamaan tidak saling menimpa", async () => {
   const { alur, gudang } = siapkan();
   await alur.muat();

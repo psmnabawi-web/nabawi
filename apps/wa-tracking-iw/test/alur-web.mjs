@@ -383,6 +383,38 @@ try {
   await a.fill('[name="cari"]', "");
   lulus("Hasil yang ditandai Tim Toko langsung terlihat di layar admin");
 
+  /* ---------- nota belanja dari kasir: closing tanpa ditandai orang ---------- */
+  const nota = sesi.find((x) => x.nota);
+  assert.deepEqual([nota.hasil, nota.hasilNota, nota.nilai, (await bacaDok("wtSesi", nota.id)).hasil], ["closing", true, 395000, ""], "closing dihitung saat dibaca, di database tetap belum ditandai");
+  await a.fill('[name="cari"]', nota.nama);
+  const barisNota = a.locator(`#l-tabel [data-buka="${nota.id}"]`);
+  await barisNota.locator(".pil", { hasText: "Closing" }).waitFor();
+  await barisNota.locator(".tautan-baris").click();
+  await a.locator("#r-nota", { hasText: "Closing otomatis, Rp 395.000" }).waitFor();
+  await a.locator("#r-fakta", { hasText: "Tanda closing dari kru: nota belanja" }).waitFor();
+  assert.equal(await a.locator("#r-hasil [data-hapus]").count(), 0, "tidak ada tanda dari orang yang bisa dihapus");
+  assert.equal(await a.inputValue('#r-hasil [name="nilai"]'), "395.000", "nilai nota sudah terisi");
+  await foto(a, "08a-closing-dari-nota");
+  // Orang boleh mengoreksi: tandanya yang dipakai. Begitu tandanya dihapus, kembali closing otomatis.
+  await a.waitForFunction(() => !document.querySelector("#akar-toast .toast")); // pemberitahuan langkah sebelumnya menutupi pilihan hasil
+  await a.locator('#r-hasil [name="hasil"][value="tidak"]').check({ force: true });
+  await a.locator('#r-hasil [name="alasan"][value="harga"]').check({ force: true });
+  await a.click("#r-hasil .btn-utama");
+  await roti(a, "ditandai tidak closing");
+  await barisNota.locator(".pil", { hasText: "Tidak closing" }).waitFor();
+  assert.equal(await a.locator("#r-nota").count(), 0);
+  s = await bacaDok("wtSesi", nota.id);
+  assert.deepEqual([s.hasil, s.alasan, s.nilai], ["tidak", "harga", 0]);
+  await a.click("#r-hasil [data-hapus]");
+  await a.click("#akar-modal [data-ya]");
+  await roti(a, "Tanda hasil dihapus");
+  await a.locator("#r-nota", { hasText: "Closing otomatis, Rp 395.000" }).waitFor();
+  await barisNota.locator(".pil", { hasText: "Closing" }).waitFor();
+  assert.equal((await bacaDok("wtSesi", nota.id)).hasil, "");
+  await a.locator("#akar-modal [data-tutup]").first().click();
+  await a.fill('[name="cari"]', "");
+  lulus("Chat yang memuat nota belanja dari kasir langsung Closing dengan nilai notanya. Tanda dari orang tetap menang, dan kembali otomatis begitu tandanya dihapus");
+
   /* ---------- customer sudah dilayani di luar chat ---------- */
   const tunggu = sesi.filter((x) => menungguBalasan(x, Date.now()) && x.jenis === "customer" && x.nama && x.id !== target && x.id !== barisReview.id).sort((p, q) => q.akhir - p.akhir)[0];
   assert.ok(tunggu, "data uji punya chat customer yang menunggu balasan");

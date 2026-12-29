@@ -86,6 +86,9 @@ const FOLLOW_UP = [
   ["Selamat pagi Pak, minggu ini ada promo cat eksterior di Inti Warna", null],
 ];
 
+// Nota belanja dari kasir yang dikirim toko lewat WhatsApp. Barang dan harganya karangan.
+const NOTA_CONTOH = "Terima kasih telah berbelanja di Inti Warna.\n\n*Rincian Belanja:*\n- CAT TEMBOK PUTIH 5 KG x2.0: Rp 370,000.00\n- KUAS 3 INCI x1.0: Rp 25,000.00\n\n*Total Belanja:* Rp 395,000.00\n\nSemoga hari Anda menyenangkan!";
+
 const TUTUP = ["Baik Kak, terima kasih sudah menghubungi Inti Warna", "Siap Pak, ditunggu kabarnya. Murah rezeki", "Baik Bu, kalau perlu bantuan hitung cat kabari kami ya"];
 
 function pilih(r, a) { return a[Math.floor(r() * a.length)]; }
@@ -302,6 +305,17 @@ export function buatContoh() {
     if (i !== 2) p.push({ id: "c2", arah: "keluar", tipe: "teks", teks: "Sebentar ya Pak, saya cek dulu", at: at + (6 + i) * MENIT });
     simpan(t, acak(`cek-${i}`), p, { ...k, baru: true });
   });
+
+  // Chat yang ditutup dengan nota belanja dari kasir: langsung dihitung closing dengan nilai notanya, tanpa ditandai orang.
+  {
+    const at = now - 190 * MENIT;
+    simpan(toko.find((x) => x.kode === "HR"), acak("nota"), [
+      { id: "n1", arah: "masuk", tipe: "teks", teks: "Siang kak, cat tembok putih 5 kg ready? Saya ambil 2 siang ini", at },
+      { id: "n2", arah: "keluar", tipe: "teks", teks: "Selamat siang, dengan Inti Warna. Ready Bu, saya siapkan 2 ya. Mau diambil jam berapa?", at: at + 3 * MENIT },
+      { id: "n3", arah: "masuk", tipe: "teks", teks: "Setengah jam lagi saya sampai", at: at + 5 * MENIT },
+      { id: "n4", arah: "keluar", tipe: "teks", teks: NOTA_CONTOH, at: at + 48 * MENIT },
+    ], { nomor: "628000009201", nama: "Bu Marni", namaWa: "Marni", baru: true });
+  }
 
   const perangkat = {};
   for (const t of toko) {

@@ -141,6 +141,8 @@ export const SETELAN_AWAL = {
     "pembayaran diterima", "pembayaran sudah", "sudah kami terima", "pesanan diproses", "pesanan sudah", "barang dikirim", "sudah dikirim", "sudah kami kirim",
     "sudah diantar", "sedang diantar", "dalam perjalanan", "otw", "terima kasih sudah order", "terima kasih sudah belanja", "terima kasih sudah berbelanja", "terima kasih telah berbelanja",
   ],
+  // Tanda nota belanja dari kasir (POS) yang dikirim toko. Pesan yang memuat kata ini dan baris total dengan rupiahnya dihitung closing, lihat notaBelanja.
+  kataNota: ["rincian belanja"],
   // Kru mengajak beli.
   kataAjakan: [
     "total", "totalnya", "rekening*", "norek", "transfer ke", "bisa transfer", "silakan transfer", "silahkan transfer", "silakan datang", "silahkan datang",
@@ -261,6 +263,7 @@ export const DAFTAR_KATA = [
   { kunci: "kataSetuju", kelompok: "chat", nama: "Setuju setelah diajak beli", ket: "Jawaban singkat customer setelah kru mengajak beli. Dibaca Hot." },
   { kunci: "kataClosing", kelompok: "chat", nama: "Tanda closing dari customer", ket: "Customer bilang sudah bayar atau barang sudah diterima." },
   { kunci: "kataClosingKru", kelompok: "chat", nama: "Tanda closing dari kru", ket: "Kru bilang pembayaran masuk atau barang dikirim." },
+  { kunci: "kataNota", kelompok: "chat", nama: "Tanda nota belanja dari kasir", ket: "Pesan toko yang memuat kata ini dan baris total rupiah dianggap nota belanja. Chatnya langsung dihitung closing bila customer sudah menulis lebih dulu." },
   { kunci: "kataAjakan", kelompok: "chat", nama: "Ajakan beli dari kru", ket: "Kru menyebut total, rekening, nota, kirim, atau mengajak datang." },
   { kunci: "kataSalam", kelompok: "chat", nama: "Salam pembuka dari kru", ket: "Dicari di balasan pertama kru." },
   { kunci: "kataPenutup", kelompok: "chat", nama: "Penutup dari customer", ket: "Chat seperti ini tidak dianggap menunggu balasan." },

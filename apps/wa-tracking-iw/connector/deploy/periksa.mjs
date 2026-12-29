@@ -35,6 +35,8 @@ const isi = Object.fromEntries((j.documents || []).map((d) => [d.name.split("/")
 const { _penghubung: hub, _pengirim: pengirim, ...toko } = isi;
 const detik = hub ? Math.round((Date.now() - nilai(hub.at)) / 1000) : Infinity;
 catat(hub ? `Penghubung: terakhir melapor ${detik} detik lalu, versi ${nilai(hub.versi) || "-"}, programnya menyala sejak ${Math.round((Date.now() - nilai(hub.mulai)) / 60e3)} menit lalu` : "Penghubung: belum pernah melapor");
+// 2 = VERSI_ANGKA di shared/engine.mjs: nota belanja sudah dihitung untuk chat lama.
+if (hub) catat(`Chat lama: ${Number(nilai(hub.angka)) >= 2 ? "sudah dibaca ulang untuk nota belanja" : "belum dibaca ulang untuk nota belanja, dikerjakan penghubung sekitar 1 menit sesudah menyala"}`);
 const jumlah = {};
 for (const x of Object.values(toko)) jumlah[nilai(x.status) || "belum"] = (jumlah[nilai(x.status) || "belum"] || 0) + 1;
 catat(`Toko: ${Object.entries(jumlah).map(([k, n]) => `${n} ${k}`).join(", ") || "belum ada yang ditautkan"}`);
