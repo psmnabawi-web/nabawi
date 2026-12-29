@@ -95,6 +95,8 @@ async function jalan() {
   const daftar = (bacaIsi(grup.j.fields).daftar || []).filter((g) => g && typeof g.id === "string");
   const versi = String(bacaIsi(hub.j.fields).versi || "");
   catat(`Sekarang: ${daftarJam(lap.jam).length} jam kirim, ${grupRekap(lap).length} grup rekap, ${daftar.length} grup terbaca dari nomor pengirim, penghubung versi ${versi.split("+")[0] || "-"}`);
+  // Siapa yang terakhir mengubah tidak dicetak, hanya kapan dan lewat mana. Namanya ada di Catatan Aktivitas aplikasi.
+  catat(`Pengaturan terakhir diubah ${lap.diubahAt || "-"}, ${lap.diubahOleh === minta.oleh ? "oleh alat ini" : "lewat aplikasi oleh akun admin"}`);
 
   const { baru, kabar, ringkas } = susun(lap, daftar, minta);
   kabar.forEach((k) => catat(k[0].toUpperCase() + k.slice(1)));
