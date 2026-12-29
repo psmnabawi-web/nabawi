@@ -496,6 +496,25 @@ const batasDetik = (setelan) => (setelan.slaMenit || 5) * 60;
 export const dalamSla = (s, setelan) => (chatCustomer(s) && adaRespon(s) ? s.respon <= batasDetik(setelan) : null);
 export const tidakDibalas = (s) => chatCustomer(s) && !adaRespon(s) && !!s.menunggu;
 
+/**
+ * Rata-rata waktu respon yang ikut menghitung chat yang belum dibalas: lamanya dihitung sampai `now`, misalnya saat laporan dikirim.
+ * Sepuluh chat, sembilan dibalas dengan jumlah 55 menit dan satu belum dibalas sejak 4 jam: (55 + 240) / 10 = 29,5 menit.
+ * Semua dalam detik jam buka. `cariToko(kode)` memberi tokonya, untuk jam buka toko itu. Chat yang ditutup customer sendiri ("ok", stiker) tidak ikut.
+ */
+export function responBerjalan(sesi, cariToko, setelan, now = Date.now()) {
+  let total = 0, dibalas = 0, belum = 0;
+  for (const s of sesi) {
+    if (!chatCustomer(s)) continue;
+    if (adaRespon(s)) {
+      total += s.respon;
+      dibalas++;
+    } else if (s.menunggu && s.menungguSejak) {
+      total += detikBuka(s.menungguSejak, now, cariToko(s.toko), setelan);
+      belum++;
+    }
+  }
+  return { rata: bagi(total, dibalas + belum), dibalas, belum, n: dibalas + belum };
+}
 /** Menunggu balasan yang masih relevan: chat terakhir belum lewat 48 jam. Yang perlu dicek ikut, karena bisa saja customer. */
 export function menungguBalasan(s, now = Date.now()) {
   return !!s.menunggu && jenisSesi(s) !== "internal" && s.hasil !== "bukan" && now - s.akhir < 48 * JAM;

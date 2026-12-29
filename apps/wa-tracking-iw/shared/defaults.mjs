@@ -5,7 +5,7 @@ export const APP = {
   nama: "WA Tracking",
   klien: "Inti Warna",
   slogan: "Memberi Warna untuk Bahagia",
-  versi: "1.5.0",
+  versi: "1.5.1",
 };
 
 export const PERAN = {

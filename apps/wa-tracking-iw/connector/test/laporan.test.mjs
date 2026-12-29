@@ -65,7 +65,8 @@ test("laporan harian: satu kali per grup, internal tidak dihitung leads, token t
   assert.match(manajemen, /1 chat internal/);
   assert.match(arifin, /Leads: 1 customer bertanya/);
   assert.match(manajemen, /jam 17\.15\nLeads dan waktu respon dari chat yang masuk jam 08\.00-17\.15\n/);
-  assert.match(manajemen, /Dibalas: 2 dari 2 chat customer, rata-rata respon 12 mnt/, "rata-rata dari 3 menit dan 20 menit");
+  assert.match(manajemen, /Rata-rata respon: 12 mnt \(target 5 mnt\)\nDari 2 chat customer: 2 dibalas\n/, "rata-rata dari 3 menit dan 20 menit");
+  assert.equal(/dalam 5 menit/i.test(x.kirim.map((k) => k.message).join()), false, "persen dibalas dalam target tidak ditulis");
   assert.equal(/Bulan ini|Kemarin/.test(x.kirim.map((k) => k.message).join()), false, "laporan hanya berisi hari itu, chat tanggal 5 tidak ikut");
   assert.match(tj, /WhatsApp toko sedang tidak tersambung/);
   assert.equal(/628123/.test(x.kirim.map((k) => k.message).join()), false, "nomor customer tidak pernah utuh");
@@ -122,12 +123,12 @@ test("lewat nomor pengirim: jam 10.00 dan 14.00, satu pesan untuk semua toko, ta
   assert.equal(await x.l.cek(), 1);
   assert.deepEqual(x.kirim.map((k) => k.target), [G(1), G(1)]);
   assert.match(x.kirim[0].message, /Selasa, 22 Des 2026, jam 10\.00\nLeads dan waktu respon dari chat yang masuk jam 08\.00-10\.00\n/);
-  assert.match(x.kirim[0].message, /Leads: 1 customer bertanya\nDibalas: 1 dari 1 chat customer, rata-rata respon 3 mnt\n/);
+  assert.match(x.kirim[0].message, /Leads: 1 customer bertanya\nRata-rata respon: 3 mnt \(target 5 mnt\)\nDari 1 chat customer: 1 dibalas\n/);
   assert.match(x.kirim[0].message, /Closing: 1 /);
   assert.equal(/Hari ini jam/.test(x.kirim[0].message), false);
   assert.match(x.kirim[1].message, /jam 14\.00\nLeads dan waktu respon dari chat yang masuk jam 10\.00-14\.00\n/);
-  assert.match(x.kirim[1].message, /Leads: 1 customer bertanya\nDibalas: 1 dari 1 chat customer, rata-rata respon 20 mnt\n/, "chat jam 09.00 sudah dilaporkan jam 10.00");
-  assert.match(x.kirim[1].message, /Hari ini jam 08\.00-14\.00: 2 leads, rata-rata respon 12 mnt, dalam 5 menit 50%, closing 1 \(50%\)/);
+  assert.match(x.kirim[1].message, /Leads: 1 customer bertanya\nRata-rata respon: 20 mnt \(target 5 mnt\)\nDari 1 chat customer: 1 dibalas\n/, "chat jam 09.00 sudah dilaporkan jam 10.00");
+  assert.match(x.kirim[1].message, /Hari ini jam 08\.00-14\.00: 2 leads, rata-rata respon 12 mnt, closing 1 \(50%\)/);
   assert.equal(/Rp/.test(x.kirim.map((k) => k.message).join()), false, "nilai rupiah tidak ikut kecuali dinyalakan");
   assert.notEqual(x.kirim[0].id, x.kirim[1].id);
   assert.match(x.kirim[0].id, /^3EB0[0-9A-F]{18}$/);

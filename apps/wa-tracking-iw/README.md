@@ -81,7 +81,8 @@ Satu pesan berisi rekap semua toko, terkirim sendiri setiap hari jam 12.00 dan 1
 
 - Isinya hanya hari itu. Setiap kiriman melaporkan jamnya sendiri: jam 12.00 berisi chat yang masuk 08.00 sampai 12.00, jam 17.00 berisi chat 12.00 sampai 17.00. Jamnya tertulis di baris kedua pesan, dan mengikuti jam kirim yang dipilih.
 - Chat yang masuk selagi toko tutup ikut kiriman pertama hari berikutnya, karena waktu responnya memang baru dihitung sejak toko buka.
-- Yang ditulis: leads, chat yang dibalas, rata-rata waktu respon, persen yang dibalas dalam target, chat yang masih menunggu, closing, lalu angka yang sama per toko. Kiriman kedua dan seterusnya menutup dengan satu baris angka seluruh hari itu.
+- Yang ditulis: leads, rata-rata waktu respon, chat yang masih menunggu, closing, lalu angka yang sama per toko. Kiriman kedua dan seterusnya menutup dengan satu baris angka seluruh hari itu.
+- Rata-rata waktu respon ikut menghitung chat yang belum dibalas: lamanya dihitung sampai laporan dikirim. Sepuluh chat, sembilan dibalas dengan jumlah 55 menit dan satu belum dibalas sejak 4 jam, rata-ratanya (55 + 240) / 10 = 29,5 menit. Persen "dibalas dalam 5 menit" tidak ditulis di laporan grup, tetapi tetap ada di Beranda dan Dashboard.
 - Rekap yang sama bisa dikirim ke beberapa grup, paling banyak lima: tombol **Tambah grup** di bawah grup pertama. Semua grup menerima isi yang sama, dan grup yang gagal dicoba lagi sendiri tanpa mengulang grup yang sudah terkirim.
 
 - Pengirimnya nomor WhatsApp lain yang khusus, bukan nomor toko, dan harus sudah menjadi anggota grup tujuan. Hanya admin yang bisa menautkannya.

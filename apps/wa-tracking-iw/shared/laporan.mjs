@@ -1,5 +1,5 @@
 // Teks laporan WhatsApp untuk grup. Dipakai penghubung (kirim) dan web (pratinjau), jadi isi pratinjau = isi yang dikirim.
-import { rekap, rekapKru, menungguBalasan, samarkanNomor, wib, dariWib, tambahHari, kelompokkan, tandaSesi, keMenit, mulaiDihitung, bukaPada } from "./engine.mjs";
+import { rekap, rekapKru, menungguBalasan, samarkanNomor, wib, dariWib, tambahHari, kelompokkan, tandaSesi, keMenit, mulaiDihitung, bukaPada, responBerjalan } from "./engine.mjs";
 import { LAPORAN_AWAL, MAKS_GRUP_REKAP, MAKS_JAM_LAPORAN, POLA } from "./defaults.mjs";
 
 const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
@@ -97,19 +97,24 @@ function kepala(tanggal, r, now, isi, toko, setelan) {
 /** Satu baris ringkas untuk seluruh hari itu, "" bila tidak ada leads. Hanya ditulis di laporan kedua dan seterusnya. */
 function barisHari(sesi, toko, tanggal, r, setelan, now, nilai) {
   if (!r.ke) return "";
-  const x = rekap(pilih(sesi, toko, setelan, dariWib(tanggal, NOL), r.sampai), setelan, now);
+  const isi = pilih(sesi, toko, setelan, dariWib(tanggal, NOL), r.sampai);
+  const x = rekap(isi, setelan, now);
   if (!x.leads) return "";
-  const respon = x.slaDasar ? `, rata-rata respon ${durasi(x.responRata)}, dalam ${setelan.slaMenit} menit ${pct(x.slaPersen)}` : "";
-  return `Hari ini jam ${jamTitik(r.awalHari)}-${jamTitik(now < r.sampai ? wib(now).hhmm : r.akhir)}: ${ribuan(x.leads)} leads${respon}, closing ${x.closing} (${pct(x.konversi)})${nilai && x.nilai ? `, ${rp(x.nilai)}` : ""}`;
+  const respon = responBerjalan(isi, pencari(toko), setelan, now);
+  return `Hari ini jam ${jamTitik(r.awalHari)}-${jamTitik(now < r.sampai ? wib(now).hhmm : r.akhir)}: ${ribuan(x.leads)} leads${respon.n ? `, rata-rata respon ${durasi(respon.rata)}` : ""}, closing ${x.closing} (${pct(x.konversi)})${nilai && x.nilai ? `, ${rp(x.nilai)}` : ""}`;
 }
-/** Baris balasan: berapa chat customer yang sudah dibalas, rata-rata waktu responnya, dan berapa yang dalam target. */
-function barisBalasan(r, setelan) {
-  if (!r.chat) return [];
-  if (!r.slaDasar) return [`Dibalas: belum ada dari ${r.chat} chat customer`];
-  return [
-    `Dibalas: ${r.slaDasar} dari ${r.chat} chat customer, rata-rata respon ${durasi(r.responRata)}`,
-    `Dalam ${setelan.slaMenit} menit: ${pct(r.slaPersen)} (${r.slaOk} dari ${r.slaDasar} yang dibalas), target ${pct(setelan.targetSla)}`,
-  ];
+const pencari = (toko) => {
+  const cari = new Map(toko.map((t) => [t.kode, t]));
+  return (kode) => cari.get(kode);
+};
+/**
+ * Baris waktu respon: rata-rata dari semua chat customer di rentang itu. Yang belum dibalas ikut dirata-rata,
+ * lamanya dihitung sampai laporan dibuat, jadi toko yang membiarkan chat tidak bisa terlihat cepat.
+ */
+function barisRespon(respon, now, setelan) {
+  if (!respon.n) return [];
+  const belum = respon.belum ? `, ${respon.belum} belum dibalas dan dihitung sampai jam ${jamTitik(wib(now).hhmm)}` : "";
+  return [`Rata-rata respon: ${durasi(respon.rata)} (target ${setelan.slaMenit} mnt)`, `Dari ${respon.n} chat customer: ${respon.dibalas} dibalas${belum}`];
 }
 
 /**
@@ -121,6 +126,7 @@ export function teksLaporanToko({ toko, sesi, tanggal, setelan, now = Date.now()
   const milik = sesi.filter((s) => s.toko === toko.kode);
   const isi = pilih(milik, [toko], setelan, rt.dari, rt.sampai);
   const r = rekap(isi, setelan, now);
+  const respon = responBerjalan(isi, () => toko, setelan, now);
   const baris = [`*Laporan WA ${toko.nama}*`, ...kepala(tanggal, rt, now, isi, [toko], setelan), ""];
   if (putus) baris.push("WhatsApp toko sedang tidak tersambung, jadi angkanya bisa kurang. Kepala toko buka menu WhatsApp Toko di aplikasi.", "");
   if (!r.semua) baris.push("Belum ada chat yang tercatat.");
@@ -129,8 +135,7 @@ export function teksLaporanToko({ toko, sesi, tanggal, setelan, now = Date.now()
     baris.push(
       `Leads: ${r.leads} customer bertanya${r.kontakBaru ? ` (${r.kontakBaru} nomor baru)` : ""}`,
       ...(lain ? [lain] : []),
-      ...barisBalasan(r, setelan),
-      `Tidak dibalas: ${r.tidakDibalas}`,
+      ...barisRespon(respon, now, setelan),
       `Hot ${r.hot}, Warm ${r.warm}, Cold ${r.cold}`,
       closing(r, setelan, nilai),
     );
@@ -180,6 +185,7 @@ export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, sete
   const semua = sesi.filter((s) => kode.has(s.toko));
   const isi = pilih(semua, aktif, setelan, rt.dari, rt.sampai);
   const total = rekap(isi, setelan, now);
+  const cariToko = pencari(aktif);
   const lain = tidakDihitung(total);
   const per = kelompokkan(isi, (s) => s.toko);
   // Chat yang masih menunggu ditulis apa adanya walaupun masuknya sebelum rentang ini, karena tetap harus dibalas.
@@ -189,7 +195,7 @@ export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, sete
   if (total.semua)
     baris.push(
       `Leads: ${total.leads} customer bertanya${total.kontakBaru ? ` (${total.kontakBaru} nomor baru)` : ""}`,
-      ...barisBalasan(total, setelan),
+      ...barisRespon(responBerjalan(isi, cariToko, setelan, now), now, setelan),
       `Menunggu balasan sekarang: ${nTunggu} chat`,
       closing(total, setelan, nilai),
       ...(lain ? [lain] : []),
@@ -206,13 +212,15 @@ export function teksLaporanManajemen({ toko, sesi, perangkat = {}, tanggal, sete
     else if (perangkat[t.kode].status !== "tersambung") daftar.putus.push(sebut(t));
     else if (!r.semua && !n) daftar.sepi.push(sebut(t));
     if (!r.semua && !n) continue;
-    perToko.push(`${sebut(t)}: ${r.leads} leads${r.slaDasar ? `, respon ${durasi(r.responRata)}, ${pct(r.slaPersen)}` : ""}${n ? `, menunggu ${n}` : ""}, closing ${r.closing}`);
-    const lambat = r.slaPersen !== null && r.slaPersen < setelan.targetSla;
-    const sebab = [lambat && `${r.slaOk ? `hanya ${pct(r.slaPersen)}` : "belum ada yang"} dibalas dalam ${setelan.slaMenit} menit`, n && `${n} chat menunggu`].filter(Boolean);
-    if (sebab.length) bantu.push({ skor: (r.slaPersen ?? 1) - n / 20, teks: `${sebut(t)}: ${sebab.join(", ")}` });
+    const respon = responBerjalan(per.get(t.kode) || [], cariToko, setelan, now);
+    perToko.push(`${sebut(t)}: ${r.leads} leads${respon.n ? `, respon ${durasi(respon.rata)}` : ""}${n ? `, menunggu ${n}` : ""}, closing ${r.closing}`);
+    const lambat = respon.n > 0 && respon.rata > setelan.slaMenit * 60;
+    const sebab = [lambat && `rata-rata respon ${durasi(respon.rata)}`, n && `${n} chat menunggu`].filter(Boolean);
+    // Yang paling lama rata-rata responnya di atas. Setiap chat yang menunggu dihitung seperti tambahan 10 menit.
+    if (sebab.length) bantu.push({ skor: (lambat ? respon.rata : 0) + n * 600, teks: `${sebut(t)}: ${sebab.join(", ")}` });
   }
-  if (perToko.length) baris.push("", `*Per toko* (respon = rata-rata, persen = dibalas dalam ${setelan.slaMenit} menit)`, ...perToko);
-  bantu.sort((a, b) => a.skor - b.skor);
+  if (perToko.length) baris.push("", "*Per toko* (respon = rata-rata, yang belum dibalas ikut dihitung)", ...perToko);
+  bantu.sort((a, b) => b.skor - a.skor);
   if (bantu.length) baris.push("", "*Perlu dibantu lebih dulu*", ...bantu.slice(0, 3).map((b, i) => `${i + 1}. ${b.teks}`));
   const tanpaData = [
     daftar.sepi.length && `Belum ada chat di jam ini: ${daftar.sepi.join(", ")}`,
