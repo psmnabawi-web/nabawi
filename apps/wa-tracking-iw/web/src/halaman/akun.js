@@ -44,7 +44,7 @@ export const akun = {
         <section class="kartu"><header class="kartu-kepala"><div><h2>Ganti kata sandi</h2><p>Minimal 8 karakter, gabungan huruf dan angka</p></div>${st.data.mode === "contoh" ? pil("Data contoh", "awas") : ""}</header>
           <form class="form" novalidate>${isianSandi("lama", "Kata sandi sekarang", "current-password")}${isianSandi("baru", "Kata sandi baru", "new-password")}${isianSandi("ulang", "Ulangi kata sandi baru", "new-password")}
           <div class="salah" role="alert"></div><div class="aksi" style="margin:0"><button class="btn btn-utama">Ganti kata sandi</button></div></form></section></div>
-      <p class="kecil redup-teks">${esc(APP.nama)} ${esc(APP.klien)}, versi ${esc(APP.versi)}</p>`;
+      <p class="kecil redup-teks">${esc(APP.nama)} ${esc(APP.klien)}, versi ${esc(__VERSI__)}</p>`;
     pasangLihat(el);
     el.querySelectorAll('[name="tema"]').forEach((r) => (r.onchange = () => pasangTema(r.value)));
     const k = $("[data-keluar]", el);

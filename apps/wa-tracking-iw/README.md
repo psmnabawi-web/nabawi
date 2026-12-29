@@ -19,6 +19,7 @@ Gaya dashboard: latar terang, menu samping putih, bilah atas tembus pandang, dan
 - Tombol di kiri logo menyembunyikan menu samping di laptop. Pilihannya diingat di perangkat itu.
 - Di HP menu pindah ke bawah layar, tabel berubah jadi kartu.
 - Semua gaya ada di `web/src/styles.css`. Warna diatur lewat variabel di bagian atas file itu, terang dan gelap.
+- Versi aplikasi web ada di `web/package.json` dan tampil di halaman Akun Saya. Versi penghubung ada di `connector/package.json`. Rilis yang hanya mengubah `web/` tidak menyalakan ulang penghubung.
 
 ## Siapa yang dihitung leads
 
