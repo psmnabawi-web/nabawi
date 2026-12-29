@@ -24,7 +24,7 @@ export const review = {
     let tampilSudah = SEKALI;
 
     el.innerHTML = `${kepala("Review Chat", bisa ? `Nilai cara kru melayani dengan ${st.setelan.review.length} pertanyaan Ya atau Tidak, lalu pakai hasilnya untuk coaching.` : "Hasil penilaian chat di toko Anda. Lihat poin yang perlu diperbaiki.")}
-      <div class="saring" id="r-saring">${pilihanPeriode(saringan)}</div><div class="isi-halaman" id="r-isi">${kosong("Memuat chat...")}</div>`;
+      <div class="saring" id="r-saring">${pilihanPeriode(saringan, undefined, { segmen: true })}</div><div class="isi-halaman" id="r-isi">${kosong("Memuat chat...")}</div>`;
 
     function baris(s) {
       const banyak = tokoKonteks().length > 1;

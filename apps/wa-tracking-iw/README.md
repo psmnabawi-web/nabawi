@@ -11,6 +11,15 @@ Memantau chat WhatsApp setiap toko Inti Warna: siapa yang benar-benar customer, 
 | `scripts/` | Pemasangan ke Firebase dan pemeriksaan sesudahnya |
 | `test/` | Uji hitungan, uji alur di browser, dan uji pemasangan penghubung di mesin Linux |
 
+## Tampilan
+
+Gaya dashboard: latar terang, menu samping putih, bilah atas tembus pandang, dan kepala halaman biru tua berisi kartu angka dengan garis 7 hari. Huruf Plus Jakarta Sans. Warna Inti Warna tetap jadi warna utama, dan warna toko tampil di pita atas, kartu toko, dan titik di setiap baris.
+
+- `Ctrl K` (Mac: `⌘ K`) membuka pencarian menu: pindah halaman, pindah toko, ganti terang atau gelap.
+- Tombol di kiri logo menyembunyikan menu samping di laptop. Pilihannya diingat di perangkat itu.
+- Di HP menu pindah ke bawah layar, tabel berubah jadi kartu.
+- Semua gaya ada di `web/src/styles.css`. Warna diatur lewat variabel di bagian atas file itu, terang dan gelap.
+
 ## Siapa yang dihitung leads
 
 Leads = customer yang chat lebih dulu **dan** bertanya, atau menyebut barang, harga, pesanan, atau toko. Setiap nomor dinilai dari atas ke bawah, berhenti di aturan pertama yang cocok (`kenaliSesi` di `shared/engine.mjs`):

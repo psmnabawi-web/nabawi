@@ -4,7 +4,8 @@ import { isianSandi, pasangLihat, periksaSandi } from "./akun.js";
 import { APP, POLA, TOKO_AWAL, USERNAME_TOKO } from "../../../shared/defaults.mjs";
 
 function layar(el, isi) {
-  el.innerHTML = `<div class="masuk"><div class="masuk-gambar" aria-hidden="true">${TOKO_AWAL.map((t) => `<i style="background:${t.warna}"></i>`).join("")}</div>
+  el.innerHTML = `<div class="masuk"><div class="masuk-gambar" aria-hidden="true"><div class="masuk-salam"><span class="alis">Toko Cat ${esc(APP.klien)}</span><b>${esc(APP.nama)}</b><span>Pantau respon chat WhatsApp setiap toko ${esc(APP.klien)}.</span></div>
+      <div class="masuk-pita">${TOKO_AWAL.map((t) => `<i style="background:${t.warna}"></i>`).join("")}</div></div>
     <div class="masuk-isi">${isi}</div></div>`;
   pasangLihat(el);
 }

@@ -32,6 +32,14 @@ export function tglPendek(t) {
   const [, m, d] = t.split("-").map(Number);
   return `${d} ${BULAN[m - 1]}`;
 }
+const BULAN_PANJANG = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+const HARI_PANJANG = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+/** "Selasa, 29 Desember 2026" dari "2026-12-29". */
+export function tglPanjang(t) {
+  if (!t) return "-";
+  const [y, m, d] = t.split("-").map(Number);
+  return `${HARI_PANJANG[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}, ${d} ${BULAN_PANJANG[m - 1]} ${y}`;
+}
 export function namaHari(t) {
   const [y, m, d] = t.split("-").map(Number);
   return HARI[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
@@ -199,9 +207,15 @@ export async function sibuk(tombol, teks, kerja) {
 }
 export const kosong = (judul, ket = "", aksi = "") => `<div class="kosong"><b>${esc(judul)}</b>${ket ? `<p>${esc(ket)}</p>` : ""}${aksi}</div>`;
 export const pil = (teks, jenis = "") => `<span class="pil ${jenis}">${esc(teks)}</span>`;
-/** Kepala halaman: judul, keterangan, tombol halaman, dan tombol "Cara pakai" (dibuka oleh main.js). */
-export const kepala = (judul, ket = "", aksi = "") =>
-  `<div class="kepala"><div><h1>${esc(judul)}</h1>${ket ? `<p>${ket}</p>` : ""}</div><div class="aksi">${aksi}<button class="btn btn-garis" data-panduan>${ikon("buku", 18)}Cara pakai</button></div></div>`;
+const IKON_HALAMAN = { Beranda: "house", Dashboard: "dashboard", "Leads & Chat": "chat", "Review Chat": "review", "WhatsApp Toko": "hp", "Nomor Internal": "kontak", Toko: "toko", Pengguna: "orang", Pengaturan: "atur", "Catatan Aktivitas": "riwayat", "Akun Saya": "akun" };
+const HALAMAN_KELOLA = new Set(["Nomor Internal", "Toko", "Pengguna", "Pengaturan", "Catatan Aktivitas"]);
+/** Kepala halaman: bidang navy berisi tulisan kecil di atas judul, judul, keterangan, tombol halaman, dan tombol "Cara pakai" (dibuka oleh main.js).
+ *  pilihan.alis = tulisan kecil di atas judul (HTML), pilihan.bawah = isi tambahan di dalam bidang, misalnya kartu angka. */
+export const kepala = (judul, ket = "", aksi = "", { ikon: gambar = IKON_HALAMAN[judul] || "house", alis = HALAMAN_KELOLA.has(judul) ? "Kelola" : judul === "Akun Saya" ? "Akun" : "Ruang kerja", bawah = "", panduan = true, judulHtml = "" } = {}) =>
+  `<div class="kepala"><span class="kepala-ikon">${ikon(gambar, 24)}</span><div class="kepala-teks"><span class="alis">${alis}</span><h1>${judulHtml || esc(judul)}</h1>${ket ? `<p>${ket}</p>` : ""}</div>${aksi || panduan ? `<div class="aksi">${aksi}${panduan ? `<button class="btn btn-garis" data-panduan>${ikon("buku", 18)}Cara pakai</button>` : ""}</div>` : ""}${bawah}</div>`;
+/** Satu kartu angka di kepala halaman. status: "baik", "awas", "bahaya", atau kosong. banding dan ket berupa HTML. */
+export const ubin = ({ nama, nilai, status = "", banding = "", ket = "", garis = "" }) =>
+  `<div class="ubin ${status}"><dt>${esc(nama)}</dt><dd><b class="ubin-nilai">${esc(nilai)}</b>${banding ? `<span class="ubin-banding">${banding}</span>` : ""}${ket ? `<span class="ubin-ket">${ket}</span>` : ""}</dd>${garis}</div>`;
 /** Buka pemilih file lalu kembalikan isinya. */
 export function pilihFile(terima) {
   return new Promise((selesai) => {

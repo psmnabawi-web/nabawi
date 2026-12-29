@@ -1,7 +1,7 @@
 // WA Tracking Inti Warna: kerangka aplikasi, navigasi, pilih toko, dan langganan data.
 import "./styles.css";
-import { $, $$, dialog, esc, ikon, inisial, kelasToko, kosong, toast } from "./ui.js";
-import { akunToko, awalLive, bacaLokal, boleh, daftarArea, dengar, gantiKonteks, gelap, judulKonteks, kabari, kenali, pasangWarna, rapikanKonteks, sekarang, sesiKonteks, st, tokoKonteks, tokoKu } from "./state.js";
+import { $, $$, dialog, esc, ikon, inisial, kelasToko, kosong, titik, toast } from "./ui.js";
+import { akunToko, awalLive, bacaLokal, boleh, daftarArea, dengar, gantiKonteks, gelap, judulKonteks, kabari, kenali, pasangWarna, rapikanKonteks, sekarang, sesiKonteks, simpanLokal, st, tokoKonteks, tokoKu } from "./state.js";
 import { menungguBalasan } from "../../shared/engine.mjs";
 import { APP, PERAN, SETELAN_AWAL } from "../../shared/defaults.mjs";
 import { lupakan } from "./muat.js";
@@ -76,17 +76,21 @@ function bangun() {
   const kelola = punya.filter((m) => m.kelola);
   const bawah = ["beranda", "leads", "review", boleh("dashboard") ? "dashboard" : "whatsapp"].map((k) => MENU.find((m) => m.kunci === k));
   app.innerHTML = `<div class="pita" aria-hidden="true"></div>
-    <div class="rangka">
-      <aside class="sisi"><div class="merek"><span class="plat"><img src="./brand/logo-iw.png" alt="${esc(APP.klien)}" width="640" height="240"></span><b>${esc(APP.nama)}</b></div>
-        <nav class="nav" aria-label="Menu utama">${punya.filter((m) => !m.kelola).map(tautMenu).join("")}${kelola.length ? `<span class="judul-nav">Kelola</span>${kelola.map(tautMenu).join("")}` : ""}</nav>
+    <div class="rangka" id="k-rangka" ${bacaLokal("sisi") === "tutup" ? 'data-sisi="tutup"' : ""}>
+      <header class="atas"><button class="tbl-ikon hanya-meja" id="k-sisi" aria-controls="k-samping">${ikon("sisi", 20)}</button>
+        <a class="merek" href="#beranda" aria-label="${esc(APP.nama)} ${esc(APP.klien)}, ke Beranda"><span class="plat"><img src="./brand/logo-iw.png" alt="${esc(APP.klien)}" width="640" height="240"></span><span class="merek-teks"><b>${esc(APP.nama)}</b><small>Pantau chat WhatsApp toko</small></span></a>
+        <a class="merek-hp" href="#beranda" aria-label="${esc(APP.klien)}, ke Beranda"><img src="./brand/lambang.png" alt="" width="128" height="128"></a>
+        <div class="atas-kanan"><button class="pilih-toko" id="k-toko"></button>
+          <button class="tbl-ikon" id="k-lonceng">${ikon("lonceng", 20)}<span class="lencana" hidden></span></button>
+          <button class="cari-menu hanya-meja" id="k-cari" aria-label="Cari menu atau toko">${ikon("cari", 17)}<span>Cari menu...</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? "\u2318K" : "Ctrl K"}</kbd></button>
+          ${diPratinjau() ? "" : `<button class="tbl-ikon hanya-lebar" id="k-tema"></button>`}
+          <a class="avatar" href="#akun" id="k-akun"></a></div></header>
+      <aside class="sisi" id="k-samping">
+        <nav class="nav" aria-label="Menu utama"><span class="judul-nav">Menu</span>${punya.filter((m) => !m.kelola).map(tautMenu).join("")}${kelola.length ? `<span class="judul-nav">Kelola</span>${kelola.map(tautMenu).join("")}` : ""}</nav>
         <a class="sisi-bawah" href="#whatsapp" id="k-hub"></a></aside>
       <div class="utama">
         ${barisContoh()}
         ${barisLuring()}
-        <header class="atas"><a class="merek-hp" href="#beranda" aria-label="${esc(APP.klien)}, ke Beranda"><img src="./brand/lambang.png" alt="" width="128" height="128"></a><button class="pilih-toko" id="k-toko"></button><div class="atas-kanan">
-          ${diPratinjau() ? "" : `<button class="tbl-ikon hanya-lebar" id="k-tema"></button>`}
-          <button class="tbl-ikon" id="k-lonceng">${ikon("lonceng", 22)}<span class="lencana" hidden></span></button>
-          <a class="avatar" href="#akun" id="k-akun"></a></div></header>
         <main class="isi" id="isi"></main>
       </div></div>
     <nav class="bawah" aria-label="Menu">${bawah.map((m) => `<a href="#${m.kunci}" data-menu="${m.kunci}">${ikon(m.ikon, 22)}<span>${esc(m.pendek || m.nama)}</span><span class="lencana" data-lencana="${m.kunci}" hidden></span></a>`).join("")}<button type="button" id="k-menu">${ikon("menu", 22)}<span>Menu</span></button></nav>`;
@@ -94,6 +98,24 @@ function bangun() {
   $("#k-toko").onclick = pilihToko;
   $("#k-lonceng").onclick = () => bukaLeads({ status: "menunggu", periode: "7" });
   $("#k-menu").onclick = menuHp;
+  $("#k-cari").onclick = cariMenu;
+  // Menu samping bisa disembunyikan supaya tabel dan grafik lebih lebar. Pilihannya diingat di perangkat ini.
+  const sisi = $("#k-sisi");
+  const tandaiSisi = () => {
+    const tutup = $("#k-rangka").dataset.sisi === "tutup";
+    sisi.setAttribute("aria-expanded", String(!tutup));
+    sisi.setAttribute("aria-label", tutup ? "Tampilkan menu samping" : "Sembunyikan menu samping");
+    sisi.title = tutup ? "Tampilkan menu samping" : "Sembunyikan menu samping";
+  };
+  sisi.onclick = () => {
+    const r = $("#k-rangka");
+    const tutup = r.dataset.sisi !== "tutup";
+    if (tutup) r.dataset.sisi = "tutup";
+    else delete r.dataset.sisi;
+    simpanLokal("sisi", tutup ? "tutup" : "buka");
+    tandaiSisi();
+  };
+  tandaiSisi();
   const tema = $("#k-tema");
   if (tema) tema.onclick = () => pasangTema(gelap() ? "light" : "dark");
   pasangContoh();
@@ -109,7 +131,7 @@ function gambarKerangka() {
   $(".pita").innerHTML = daftar.map((t) => `<i class="${kelasToko(t)}${sebagian && pilih.includes(t) ? " aktif" : ""}"></i>`).join("");
   const b = $("#k-toko");
   if (!b) return; // kerangka akun toko tidak punya menu dan lencana
-  b.innerHTML = `${ikon("toko", 20)}<span>${esc(judulKonteks())}</span>${daftar.length > 1 ? ikon("bawah", 18) : ""}`;
+  b.innerHTML = `<i class="pilih-ikon">${ikon("toko", 17)}</i><span class="pilih-teks"><small>Toko</small><b>${esc(judulKonteks())}</b></span>${daftar.length > 1 ? ikon("bawah", 16) : ""}`;
   b.disabled = daftar.length < 2;
   b.setAttribute("aria-label", daftar.length > 1 ? `Ganti toko, sekarang ${judulKonteks()}` : judulKonteks());
   const n = menunggu();
@@ -127,7 +149,7 @@ function gambarKerangka() {
   a.title = `${st.user.nama}, ${PERAN[st.user.peran]}`;
   const tema = $("#k-tema");
   if (tema) {
-    tema.innerHTML = ikon(gelap() ? "matahari" : "bulan", 21);
+    tema.innerHTML = ikon(gelap() ? "matahari" : "bulan", 20);
     tema.setAttribute("aria-label", gelap() ? "Ganti ke tampilan terang" : "Ganti ke tampilan gelap");
   }
   const hidup = penghubungHidup();
@@ -183,6 +205,62 @@ function menuHp() {
       <p class="kecil redup-teks" style="margin-top:14px">${hidup ? "Penghubung menyala" : "Penghubung tidak menyala"}, ${tokoKonteks().length - jumlahPutus()} dari ${tokoKonteks().length} toko tersambung.</p>`,
   });
   d.isi.onclick = (e) => e.target.closest("a") && d.tutup();
+}
+
+/** Cari halaman atau toko dari mana saja: tombol di bilah atas, atau Ctrl+K. */
+function cariMenu() {
+  if ($("#c-kata")) return;
+  const daftar = tokoKu();
+  const butir = [
+    ...menuKu().map((m) => ({ grup: "Halaman", nama: m.nama, ikon: m.ikon, ket: aktif?.kunci === m.kunci ? "Sedang dibuka" : m.kelola ? "Kelola" : "", pilih: () => (location.hash = m.kunci) })),
+    ...(daftar.length > 1
+      ? [
+          { grup: "Toko", nama: `Semua toko (${daftar.length})`, ikon: "toko", ket: st.konteks === "ALL" ? "Sedang dibuka" : "", pilih: () => gantiKonteks("ALL") },
+          ...daftar.map((t) => ({ grup: "Toko", nama: t.nama, lain: `${t.pendek || ""} ${t.area || ""} ${t.kode}`, toko: t, ket: st.konteks === t.kode ? "Sedang dibuka" : t.area || "", pilih: () => gantiKonteks(t.kode) })),
+        ]
+      : []),
+    ...(diPratinjau() ? [] : [{ grup: "Lainnya", nama: gelap() ? "Ganti ke tampilan terang" : "Ganti ke tampilan gelap", ikon: gelap() ? "matahari" : "bulan", pilih: () => pasangTema(gelap() ? "light" : "dark") }]),
+    { grup: "Lainnya", nama: "Cara pakai halaman ini", ikon: "buku", pilih: () => bukaPanduan(aktif?.kunci || "beranda") },
+  ];
+  const d = dialog({
+    judul: "Cari menu",
+    isi: `<div class="cari-kotak">${ikon("cari", 18)}<input class="inp" type="search" id="c-kata" placeholder="Ketik nama halaman atau toko" aria-label="Cari halaman atau toko" aria-controls="c-hasil" autocomplete="off" spellcheck="false" autofocus></div>
+      <div class="cari-hasil" id="c-hasil" role="listbox" aria-label="Hasil pencarian"></div>
+      <p class="cari-kaki hanya-lebar"><span><kbd>\u2191</kbd> <kbd>\u2193</kbd> pindah</span><span><kbd>Enter</kbd> buka</span><span><kbd>Esc</kbd> tutup</span></p>`,
+  });
+  let cocok = [];
+  let pilih = 0;
+  const gambar = () => {
+    const kata = $("#c-kata", d.isi).value.trim().toLowerCase();
+    cocok = butir.filter((b) => !kata || `${b.nama} ${b.lain || ""} ${b.grup}`.toLowerCase().includes(kata));
+    pilih = Math.max(0, Math.min(pilih, cocok.length - 1));
+    let grup = "";
+    $("#c-hasil", d.isi).innerHTML = cocok.length
+      ? cocok.map((b, i) => `${b.grup !== grup ? `<span class="alis">${esc((grup = b.grup))}</span>` : ""}<button type="button" role="option" data-i="${i}" aria-selected="${i === pilih}">${b.toko ? titik(b.toko) : ikon(b.ikon, 18)}<span>${esc(b.nama)}</span>${b.ket ? `<small>${esc(b.ket)}</small>` : ""}</button>`).join("")
+      : `<p class="redup-teks" style="padding:10px">Tidak ada halaman atau toko yang cocok.</p>`;
+    $('[aria-selected="true"]', d.isi)?.scrollIntoView({ block: "nearest" });
+  };
+  const jalankan = (i) => {
+    const b = cocok[i];
+    if (!b) return;
+    d.tutup();
+    b.pilih();
+  };
+  $("#c-kata", d.isi).oninput = () => { pilih = 0; gambar(); };
+  d.isi.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!cocok.length) return;
+      pilih = (pilih + (e.key === "ArrowDown" ? 1 : cocok.length - 1)) % cocok.length;
+      gambar();
+    }
+    if (e.key === "Enter") { e.preventDefault(); jalankan(pilih); }
+  };
+  d.isi.onclick = (e) => {
+    const b = e.target.closest("[data-i]");
+    if (b) jalankan(Number(b.dataset.i));
+  };
+  gambar();
 }
 
 /* ---------- navigasi ---------- */
@@ -336,6 +414,12 @@ dengar((apa) => {
 });
 // Tautan admin pertama bisa ditempel di tab yang sudah menampilkan halaman login, jadi yang berubah hanya ujung alamatnya.
 addEventListener("hashchange", () => (!st.user && /^#(mulai-|tautkan)/.test(location.hash) ? keluar() : rute()));
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "k") return;
+  if (!st.user || !dasarSiap || akunToko() || !$("#k-cari")) return;
+  e.preventDefault();
+  cariMenu();
+});
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-panduan]")) bukaPanduan(aktif?.kunci || "beranda");
   if (e.target.closest("[data-muat-ulang]")) location.reload();

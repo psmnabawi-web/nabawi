@@ -26,18 +26,31 @@ export function rentangSebelum({ dari, sampai }) {
 }
 export const teksRentang = ({ dari, sampai }) => (dari === sampai ? tgl(dari) : `${dari.slice(0, 4) === sampai.slice(0, 4) ? tglPendek(dari) : tgl(dari)} sampai ${tgl(sampai)}`);
 
-export function pilihanPeriode(f, kunci = Object.keys(PERIODE)) {
+const PENDEK = { hari: "Hari ini", kemarin: "Kemarin", 7: "7 hari", 30: "30 hari", bulan: "Bulan ini", bulanlalu: "Bulan lalu", pilih: "Pilih tanggal" };
+/** segmen: di layar lebar pilihannya berjajar dan cukup sekali klik. Di HP tetap daftar pilihan supaya hemat tempat. */
+export function pilihanPeriode(f, kunci = Object.keys(PERIODE), { segmen = false } = {}) {
   // Object.keys mengurutkan kunci angka lebih dulu, jadi urutannya ditulis sendiri.
   const urut = ["hari", "kemarin", "7", "30", "bulan", "bulanlalu", "pilih"].filter((k) => kunci.includes(k));
   const batas = tanggalIni();
-  return `<select class="inp" id="f-periode" aria-label="Periode">${urut.map((k) => `<option value="${k}" ${String(f.periode) === k ? "selected" : ""}>${PERIODE[k]}</option>`).join("")}</select>
+  const jajar = segmen
+    ? `<div class="pilihan rapat segmen hanya-meja" role="radiogroup" aria-label="Periode">${urut.map((k) => `<label><input type="radio" name="f-periode-jajar" value="${k}" ${String(f.periode) === k ? "checked" : ""}><span>${PENDEK[k]}</span></label>`).join("")}</div>`
+    : "";
+  return `${jajar}<select class="inp ${segmen ? "hanya-hp" : ""}" id="f-periode" aria-label="Periode">${urut.map((k) => `<option value="${k}" ${String(f.periode) === k ? "selected" : ""}>${PERIODE[k]}</option>`).join("")}</select>
     <label class="tgl" data-pilih-tgl ${f.periode === "pilih" ? "" : "hidden"}><input class="inp" type="date" id="f-dari" aria-label="Dari tanggal" max="${batas}" value="${esc(f.dari || "")}"> sampai <input class="inp" type="date" id="f-sampai" aria-label="Sampai tanggal" max="${batas}" value="${esc(f.sampai || "")}"></label>`;
 }
 /** Pasang pendengar. saat() dipanggil bila rentangnya sudah lengkap. */
 export function pasangPeriode(akar, f, saat) {
+  const jajar = [...akar.querySelectorAll('[name="f-periode-jajar"]')];
+  for (const r of jajar)
+    r.onchange = () => {
+      const s = $("#f-periode", akar);
+      s.value = r.value;
+      s.onchange({ target: s });
+    };
   $("#f-periode", akar).onchange = (e) => {
     const lama = rentang(f);
     f.periode = e.target.value;
+    for (const r of jajar) r.checked = r.value === String(f.periode);
     const pilih = f.periode === "pilih";
     $("[data-pilih-tgl]", akar).hidden = !pilih;
     if (pilih && !f.dari) {

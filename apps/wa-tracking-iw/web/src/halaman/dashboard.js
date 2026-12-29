@@ -1,9 +1,9 @@
 // Dashboard: target dan aktual, temuan utama, pola jam ramai, dan perbandingan antar toko.
-import { $, $$, angka, durasi, esc, ikon, kepala, kosong, namaHari, persen, rupiah, sibuk, tgl, tglPendek, titik, toast } from "../ui.js";
+import { $, $$, angka, durasi, esc, ikon, kepala, kosong, namaHari, persen, rupiah, sibuk, tgl, tglPendek, titik, toast, ubin } from "../ui.js";
 import { gantiKonteks, judulKonteks, sekarang, st, tokoKonteks } from "../state.js";
 import { jamBuka, namaWaktu, rekap, rekapAlasan, rekapHarian, rekapInternal, rekapJam, rekapKru, sebaranRespon, selisihHari } from "../../../shared/engine.mjs";
 import { BAGIAN } from "../../../shared/defaults.mjs";
-import { batangUrut, bingkai, garisPersen, kolom, meter, pasangTombolTabel, sembunyikanTip, terbagi } from "../grafik.js";
+import { batangUrut, bingkai, garisPersen, kilas, kolom, meter, pasangTombolTabel, sembunyikanTip, terbagi } from "../grafik.js";
 import { pasangPeriode, pilihanPeriode, rentang, rentangSebelum, teksRentang } from "../periode.js";
 import { muatSesi, pencatatMuat } from "../muat.js";
 import { bukaLeads } from "./leads.js";
@@ -68,8 +68,8 @@ export const dashboard = {
     let giliran = 0;
     const pemuatan = pencatatMuat();
 
-    el.innerHTML = `${kepala("Dashboard", `<span id="d-ket"></span>`, `<button class="btn btn-garis" data-excel>${ikon("unduh", 18)}Unduh Excel</button>`)}
-      <div class="saring" id="d-saring">${pilihanPeriode(saringan)}</div><div class="isi-halaman" id="d-isi">${kosong("Memuat angka...")}</div>`;
+    el.innerHTML = `${kepala("Dashboard", `<span id="d-ket"></span>`, `<button class="btn btn-garis" data-excel>${ikon("unduh", 18)}Unduh Excel</button>`, { bawah: `<dl class="kepala-angka" id="d-ubin"></dl>` })}
+      <div class="saring" id="d-saring">${pilihanPeriode(saringan, undefined, { segmen: true })}</div><div class="isi-halaman" id="d-isi">${kosong("Memuat angka...")}</div>`;
 
     const milik = (sesi) => {
       const kode = new Set(tokoKonteks().map((t) => t.kode));
@@ -89,6 +89,7 @@ export const dashboard = {
       $("#d-ket", el).innerHTML = `${esc(judulKonteks())}, ${esc(teksRentang(rent))}.${lalu ? ` Naik atau turun dibanding ${esc(teksRentang(rentangSebelum(rent)))}.` : ""}`;
       sembunyikanTip();
       if (!r.semua) {
+        $("#d-ubin", el).innerHTML = "";
         $("#d-isi", el).innerHTML = kosong("Belum ada chat di periode ini", "Ganti periode, atau pastikan WhatsApp toko sudah tersambung.", `<a class="btn btn-garis" href="#whatsapp">Buka WhatsApp Toko</a>`);
         return;
       }
@@ -115,15 +116,20 @@ export const dashboard = {
         ["Hasil sudah ditandai", r.ditandaiPersen, mutu],
       ];
 
+      // Empat angka utama di kepala halaman, dengan pembanding periode sebelumnya, status terhadap target, dan garis per hari.
+      const capai = (v, target) => (v === null || v === undefined ? "" : `<b>${v >= target ? "Tercapai" : "Di bawah target"}</b> · `);
+      $("#d-ubin", el).innerHTML = [
+        ubin({ nama: "Leads", nilai: angka(r.leads), banding: beda(r.leads, p.leads, { jenis: "relatif" }), ket: `Dari <b>${angka(r.semua)}</b> chat, ${angka(r.kontakBaru)} nomor baru`, garis: kilas(harian.map((h) => h.leads), "Leads per hari") }),
+        ubin({ nama: "Respon pertama", nilai: durasi(r.responMedian), status: Number.isFinite(r.responMedian) ? (r.responMedian <= S.slaMenit * 60 ? "baik" : "bahaya") : "", banding: beda(r.responMedian, p.responMedian, { jenis: "durasi", turunBagus: true }), ket: `Semua balasan rata-rata ${durasi(r.balasRata)}`, garis: kilas(harian.map((h) => h.responMedian), "Respon pertama per hari") }),
+        ubin({ nama: `Dalam ${S.slaMenit} menit`, nilai: persen(r.slaPersen), status: r.slaPersen === null ? "" : r.slaPersen >= S.targetSla ? "baik" : "bahaya", banding: beda(r.slaPersen, p.slaPersen, { jenis: "persen" }), ket: `${capai(r.slaPersen, S.targetSla)}target ${persen(S.targetSla)}`, garis: kilas(harian.map((h) => h.slaPersen), "Dibalas dalam target per hari") }),
+        ubin({ nama: "Konversi", nilai: persen(r.konversi, 1), status: r.leads ? (r.konversi >= S.targetKonversi ? "baik" : "bahaya") : "", banding: beda(r.konversi, p.konversi, { jenis: "persen" }), ket: `${r.leads ? capai(r.konversi, S.targetKonversi) : ""}target ${persen(S.targetKonversi)}`, garis: kilas(harian.map((h) => (h.leads ? h.closing / h.leads : 0)), "Konversi per hari") }),
+      ].join("");
+
       $("#d-isi", el).innerHTML = `
         <dl class="angka-angka delapan">
-          <div><dt>Leads</dt><dd>${angka(r.leads)}</dd>${beda(r.leads, p.leads, { jenis: "relatif" })}<small>Dari ${angka(r.semua)} chat, ${angka(r.kontakBaru)} nomor baru</small></div>
-          <div><dt>Respon pertama</dt><dd>${durasi(r.responMedian)}</dd>${beda(r.responMedian, p.responMedian, { jenis: "durasi", turunBagus: true })}<small>Semua balasan rata-rata ${durasi(r.balasRata)}</small></div>
-          <div><dt>Dalam ${S.slaMenit} menit</dt><dd>${persen(r.slaPersen)}</dd>${beda(r.slaPersen, p.slaPersen, { jenis: "persen" })}<small>Target ${persen(S.targetSla)}</small></div>
           <div><dt>Tidak dibalas</dt><dd>${angka(r.tidakDibalas)}</dd>${beda(r.tidakDibalas, p.tidakDibalas, { turunBagus: true })}<small>${persen(r.chat ? r.tidakDibalas / r.chat : null, 1)} dari chat customer</small></div>
           <div><dt>Prospek (Hot dan Warm)</dt><dd>${angka(r.prospek)}</dd>${beda(r.prospek, p.prospek, { jenis: "relatif" })}<small>${angka(r.hot)} Hot, ${angka(r.warm)} Warm</small></div>
           <div><dt>Closing</dt><dd>${angka(r.closing)}</dd>${beda(r.closing, p.closing, { jenis: "relatif" })}<small>${rupiah(r.nilai)}</small></div>
-          <div><dt>Konversi</dt><dd>${persen(r.konversi, 1)}</dd>${beda(r.konversi, p.konversi, { jenis: "persen" })}<small>Target ${persen(S.targetKonversi)}</small></div>
           <div><dt>Skor review</dt><dd>${angka(r.skorReview ?? NaN)}</dd>${beda(r.skorReview, p.skorReview)}<small>${angka(r.direview)} chat, target ${S.targetSkor}</small></div>
         </dl>
         <section class="kartu"><header class="kartu-kepala"><div><h2>Temuan utama</h2><p>Dibaca dari data periode ini</p></div></header>

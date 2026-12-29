@@ -112,7 +112,7 @@ export function sesiKonteks() {
 
 /* ---------- warna ---------- */
 const WARNA_IW = { terang: "#0071BF", gelap: "#3E97DD" };
-const LATAR = { terang: "#FFFFFF", gelap: "#0B1D3B" };
+const LATAR = { terang: "#FFFFFF", gelap: "#0F1B2D" };
 const PUTIH_HANGAT = "#F6F2E8";
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const hex = (c) => `#${c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("")}`;

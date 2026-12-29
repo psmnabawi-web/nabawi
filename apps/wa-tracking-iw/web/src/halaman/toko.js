@@ -26,7 +26,7 @@ function sunting(lama) {
         <label class="isian"><span>Area</span><input class="inp" name="area" maxlength="24" value="${esc(t.area)}" list="t-area" autocomplete="off" placeholder="Contoh: Area 1"><datalist id="t-area">${daftarArea(st.toko).map((a) => `<option value="${esc(a)}">`).join("")}</datalist></label>
       </div>
       <div class="isian"><span>Warna toko</span>
-        <div class="contoh-warna"><div class="chip" aria-hidden="true"><span class="chip-warna"><strong>5</strong><small>menunggu balasan</small></span><span class="chip-label"><b></b><span>Contoh kartu di Beranda</span></span></div>
+        <div class="contoh-warna"><div class="chip menunggu" aria-hidden="true"><span class="chip-atas"><i class="titik"></i><b></b></span><span class="chip-nilai"><strong>5</strong><small>menunggu balasan</small></span><span class="chip-label">Contoh kartu di Beranda</span></div>
           <div><div class="warna-pilih" role="group" aria-label="Pilih warna"></div><small id="t-ket" aria-live="polite"></small></div></div></div>
       <div class="form-2">
         <label class="isian"><span>Jam buka</span><input class="inp" type="time" name="jamBuka" value="${esc(t.jamBuka)}"><small>Kosongkan untuk ikut jam umum (${esc(st.setelan.jamBuka)} sampai ${esc(st.setelan.jamTutup)})</small></label>
@@ -47,7 +47,7 @@ function sunting(lama) {
     $$("[data-w]", f).forEach((b) => (b.onclick = () => { warna = b.dataset.w; gambarWarna(); }));
     $('.warna-pilih input[type="color"]', f).onchange = (e) => { warna = e.target.value.toUpperCase(); gambarWarna(); };
   }
-  const nama = () => ($(".contoh-warna .chip-label b", f).textContent = f.pendek.value.trim() || f.nama.value.trim() || "Nama toko");
+  const nama = () => ($(".contoh-warna .chip-atas b", f).textContent = f.pendek.value.trim() || f.nama.value.trim() || "Nama toko");
   f.oninput = nama;
   nama();
   gambarWarna();

@@ -52,11 +52,13 @@ import balas from "lucide-static/icons/reply.svg?raw";
 import offline from "lucide-static/icons/wifi-off.svg?raw";
 import tabel from "lucide-static/icons/table.svg?raw";
 import kalender from "lucide-static/icons/calendar-days.svg?raw";
+import sisi from "lucide-static/icons/panel-left.svg?raw";
+import enter from "lucide-static/icons/corner-down-left.svg?raw";
 
 const DATA = {
   house, chat, review, dashboard, hp, riwayat, toko, orang, atur, akun, menu, x, keluar, kiri, kanan, bawah, naik, matahari, bulan, lonceng, buku, jam,
   centang, centangBulat, peringatan, info, unduh, unggah, cari, saring, tambah, pensil, kunci, mata, mataTutup, qr, tautan, putus, ulang, api,
-  keranjang, target, kirim, luar, kontak, customer, internal, cekOrang, salin, balas, offline, tabel, kalender,
+  keranjang, target, kirim, luar, kontak, customer, internal, cekOrang, salin, balas, offline, tabel, kalender, sisi, enter,
 };
 const ISI = Object.fromEntries(
   Object.entries(DATA).map(([k, svg]) => [k, svg.replace(/<!--[\s\S]*?-->/g, "").replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>[\s\S]*$/, "").replace(/\s+/g, " ").trim()]),

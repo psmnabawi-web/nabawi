@@ -10,7 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource/poppins": "^5.2.0",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "exceljs": "^4.4.0",
     "firebase": "13.5.1",
     "qrcode-generator": "^2.0.4"

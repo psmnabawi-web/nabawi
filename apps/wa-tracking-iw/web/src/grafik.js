@@ -194,6 +194,17 @@ export function garisPersen(el, { data, target, namaTarget, tinggi = 210, nama, 
   });
 }
 
+/* ---------- garis kecil di kartu angka ---------- */
+/** Garis tren tanpa sumbu. nilai: deret angka dari yang paling lama; yang kosong dihitung 0. Kosong bila belum ada angka. */
+export function kilas(nilai, label = "") {
+  const v = nilai.map((x) => (Number.isFinite(x) ? x : 0));
+  const maks = Math.max(...v, 0);
+  if (v.length < 2 || maks <= 0) return "";
+  const W = 100, H = 32;
+  const garis = v.map((x, i) => `${i ? "L" : "M"}${((i / (v.length - 1)) * W).toFixed(2)},${(H - 4 - (x / maks) * (H - 10)).toFixed(2)}`).join("");
+  return `<svg class="ubin-garis" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}"><path class="kilas-isi" d="${garis}L${W},${H}L0,${H}Z"/><path class="kilas-garis" d="${garis}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
 /* ---------- batang mendatar di dalam tabel ---------- */
 /** nilai dan target 0..1. Garis tegak = target. Status ditulis dengan ikon dan teks, bukan warna saja. */
 export function meter(nilai, target, teks) {
