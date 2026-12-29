@@ -475,7 +475,9 @@ try {
   await a.fill('[name="cari"]', "Dona");
   await a.locator("#l-tabel", { hasText: "Chat 11 kali dalam 30 hari" }).waitFor();
   await foto(a, "h13-sering-chat");
-  await a.locator('#l-tabel [data-kenali="internal"]').first().click();
+  // Tombol di baris Dona sendiri: pencarian baru menyaring tabel 200 milidetik sesudah diketik, dan sebelum itu baris pertama bisa milik nomor lain.
+  await a.locator("#l-tabel tbody tr", { hasText: "Dona" }).first().locator('[data-kenali="internal"]').click();
+  await a.locator("#akar-modal .dialog", { hasText: "Dona dari bagian mana?" }).waitFor();
   await a.click('#akar-modal [data-bagian="kru"]');
   await roti(a, "Dona masuk Internal (Kru toko)");
   await a.locator('[name="jenis"][value="internal"]').check({ force: true });

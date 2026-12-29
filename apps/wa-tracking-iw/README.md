@@ -47,6 +47,14 @@ Leads = customer yang chat lebih dulu **dan** bertanya, atau menyebut barang, ha
 - Semua kata bisa diubah di Pengaturan, Kata kunci, dan batas 3 toko dan 10 kali di Pengaturan, Target & waktu. Angka dan daftar awalnya ASUMSI.
 - Daftar kata yang tidak diubah admin mengikuti daftar awal versi terbaru.
 
+## Kapan satu chat dianggap selesai
+
+- Satu chat (sesi) selesai bila 12 jam tidak ada pesan. Pesan sesudah itu jadi chat baru. Jedanya bisa diubah di Pengaturan.
+- Pengecualian: selama customer masih menunggu balasan, chatnya belum selesai sampai 48 jam sejak pesan terakhirnya. Balasan toko yang datang dalam masa itu masuk ke chat yang sama, dan lamanya dihitung sebagai waktu balas di jam buka (`#sesiMenunggu` di `connector/src/alur.mjs`). Lewat 48 jam, chatnya jadi "tidak dibalas" dan tulisan toko berikutnya adalah chat baru.
+- Chat customer yang datang sesudah jeda 12 jam tetap jadi chat baru, supaya hitungan seberapa sering sebuah nomor chat tidak berubah.
+- Chat yang masih tertulis menunggu padahal percakapannya berlanjut di chat berikutnya (toko sudah menulis lagi, atau customer menulis lagi dan chat barunya yang menunggu) diberi tanda `dilanjutkan` saat dibaca (`punyaLanjutan` di `shared/engine.mjs`). Chat itu tidak ikut Menunggu balasan, Tidak dibalas, dan rata-rata respon berjalan, di aplikasi maupun di laporan grup. Ini menutup chat yang tercatat sebelum versi 1.3.2 dan kasus customer menulis lagi.
+- Pemeriksaan data asli tanpa membuka aplikasi: `atur/periksa-chat.mjs`, ikut jalan di workflow "Atur laporan grup WA Tracking IW". Yang dicetak hanya persen dan jarak waktu.
+
 ## Memasang aplikasinya
 
 Push ke branch `claude/wa-tracking-iw`, atau jalankan workflow **Deploy WA Tracking IW**. Dari komputer sendiri:
@@ -153,5 +161,7 @@ npx firebase-tools@16.0.1 emulators:exec --only firestore --project demo-wa-iw "
 npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-web.mjs"         # alur di browser, butuh Playwright
 npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-penghubung.mjs"  # penghubung bersama aplikasinya, butuh Playwright
 ```
+
+`test/alur-penghubung.mjs` memakai jam yang sebenarnya dan membuat satu chat 3 menit sebelum "sekarang". Bila dijalankan dalam 5 menit sesudah jam kirim laporan (12.00 atau 17.00 WIB), chat itu jatuh di rentang laporan sebelumnya dan langkah pratinjau gagal. Jalankan lagi sesudahnya.
 
 `test/uji-mesin.mjs` memasang penghubung di mesin Linux sungguhan lalu meminta QR ke server WhatsApp yang asli. Uji ini mengubah sistem, jadi hanya dijalankan di GitHub Actions.
