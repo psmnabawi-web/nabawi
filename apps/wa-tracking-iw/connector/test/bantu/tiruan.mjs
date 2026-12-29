@@ -68,7 +68,7 @@ export class GudangTiruan {
     const lama = this.kontak.get(id) || {};
     this.kontak.set(id, { ...lama, ...x, sesi: (lama.sesi || 0) + (x.sesi || 0) });
   }
-  #ringkas = ([id, x]) => ({ id, toko: x.toko, nomor: x.nomor, kontak: x.kontak, mulai: x.mulai, akhir: x.akhir, nama: x.nama || "", namaWa: x.namaWa || "", kontakBaru: !!x.kontakBaru });
+  #ringkas = ([id, x]) => ({ id, toko: x.toko, nomor: x.nomor, kontak: x.kontak, mulai: x.mulai, akhir: x.akhir, nama: x.nama || "", namaWa: x.namaWa || "", kontakBaru: !!x.kontakBaru, menunggu: !!x.menunggu });
   async sesiTerbuka(sejak) {
     this.#cek();
     return [...this.sesi].filter(([, x]) => x.akhir >= sejak).map(this.#ringkas);

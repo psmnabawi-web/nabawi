@@ -55,6 +55,60 @@ test("jeda lebih dari 12 jam jadi sesi baru dan bukan nomor baru lagi", async ()
   assert.equal(gudang.kontak.get(`ARIFIN_${NOMOR}`).sesi, 2);
 });
 
+test("balasan toko yang datang sesudah jeda sesi masuk ke chat yang masih menunggu, bukan chat baru", async () => {
+  const { alur, gudang, jam } = siapkan({ kini: T("12:30", "2026-12-23") });
+  await alur.muat();
+  await alur.terima("ARIFIN", [p("masuk", T("12:16"), "penutup saluran air ada kak?"), p("keluar", T("12:17"), "Yang biasa ada kak"), p("masuk", T("12:28"), "harganya berapa?")]);
+  assert.equal(sesi(gudang)[0].menunggu, true);
+  // Hampir 24 jam kemudian toko baru menjawab.
+  await alur.terima("ARIFIN", [p("keluar", T("12:13", "2026-12-23"), "150 ribu kak")]);
+  const [s, ...lain] = sesi(gudang);
+  assert.equal(lain.length, 0, "tidak ada chat baru");
+  assert.deepEqual([s.menunggu, s.nKeluar, s.akhir, s.tanggal], [false, 2, T("12:13", "2026-12-23"), "2026-12-22"]);
+  assert.equal(gudang.isiChat.get(s.id).pesan.length, 4);
+  assert.equal(gudang.kontak.get(`ARIFIN_${NOMOR}`).sesi, 1);
+  // Pesan yang sama dikirim ulang WhatsApp: tidak menggandakan dan tidak membuat chat baru.
+  const n = gudang.tulisSesi;
+  await alur.terima("ARIFIN", [p("keluar", T("12:13", "2026-12-23"), "150 ribu kak", { id: gudang.isiChat.get(s.id).pesan.at(-1).id })]);
+  assert.equal(gudang.tulisSesi, n);
+  // Sesudah dijawab, chatnya selesai seperti biasa: pesan toko 13 jam kemudian adalah follow up, jadi chat baru.
+  jam.kini = T("09:00", "2026-12-24");
+  await alur.terima("ARIFIN", [p("keluar", T("08:30", "2026-12-24"), "Kak, jadi ambil?")]);
+  assert.deepEqual(sesi(gudang).map((x) => [x.awalMasuk, x.menunggu]), [[true, false], [false, false]]);
+});
+
+test("chat yang masih menunggu: lewat 48 jam balasannya jadi chat baru, dan chat customer berikutnya tetap chat baru", async () => {
+  const { alur, gudang, jam } = siapkan({ kini: T("09:00", "2026-12-25") });
+  await alur.muat();
+  await alur.terima("ARIFIN", [p("masuk", T("09:00"), "ada cat jotun putih?")]);
+  await alur.terima("ARIFIN", [p("masuk", T("09:30", "2026-12-23"), "halo kak, ada?")]);
+  assert.equal(sesi(gudang).length, 2, "customer menulis lagi sesudah jeda sesi: chat baru, supaya hitungan seberapa sering nomor ini chat tidak berubah");
+  await alur.terima("ARIFIN", [p("keluar", T("10:00", "2026-12-25"), "Maaf baru balas, ada kak")]);
+  const semua = sesi(gudang);
+  assert.deepEqual(semua.map((x) => [x.tanggal, x.menunggu, x.nKeluar]), [["2026-12-22", true, 0], ["2026-12-23", true, 0], ["2026-12-25", false, 1]], "48 jam 30 menit sesudah chat terakhir: sudah tidak dianggap balasannya");
+  jam.kini = T("09:00", "2026-12-26");
+});
+
+test("balasan yang terlambat tetap masuk chat yang benar sesudah penghubung dinyalakan ulang dan saat riwayat datang sekaligus", async () => {
+  const gudang = new GudangTiruan();
+  const a = siapkan({ gudang, kini: T("17:00") });
+  await a.alur.muat();
+  await a.alur.terima("ARIFIN", [p("masuk", T("16:50"), "cat tembok 25 kg berapa?")]);
+  // Penghubung baru: sesinya datang dari database tanpa isi chat.
+  const b = siapkan({ gudang, kini: T("09:10", "2026-12-23") });
+  await b.alur.muat(T("17:00"));
+  await b.alur.terima("ARIFIN", [p("keluar", T("09:00", "2026-12-23"), "Rp 1.250.000 kak")]);
+  const [s, ...lain] = sesi(gudang);
+  assert.equal(lain.length, 0);
+  assert.deepEqual([s.menunggu, s.dibalas, s.respon], [false, true, 70 * 60], "10 menit sampai toko tutup dan 60 menit sejak buka");
+  // Riwayat satu nomor datang sekaligus: chat, lalu balasan 20 jam kemudian.
+  const c = siapkan({ kini: T("12:00", "2026-12-23") });
+  await c.alur.muat();
+  const lainNomor = { nomor: "6281234567802" };
+  await c.alur.terima("ARIFIN", [p("keluar", T("11:00", "2026-12-23"), "Ada kak", lainNomor), p("masuk", T("15:00"), "ada thinner?", lainNomor)]);
+  assert.deepEqual(sesi(c.gudang).map((x) => [x.nMasuk, x.nKeluar, x.menunggu]), [[1, 1, false]]);
+});
+
 test("riwayat lama yang menyusul memundurkan awal sesi, nomor sesinya tetap", async () => {
   const { alur, gudang } = siapkan();
   await alur.muat();

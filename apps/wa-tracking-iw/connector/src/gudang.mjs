@@ -24,7 +24,7 @@ export function sambungFirebase({ proyek, kunci = "" }) {
 }
 
 const KOLEKSI = { sesi: "wtSesi", chat: "wtChat", kontak: "wtKontak", perangkat: "wtPerangkat", taut: "wtTaut" };
-const RINGKAS = ["toko", "nomor", "kontak", "mulai", "akhir", "nama", "namaWa", "kontakBaru"];
+const RINGKAS = ["toko", "nomor", "kontak", "mulai", "akhir", "nama", "namaWa", "kontakBaru", "menunggu"];
 /** Galat yang tidak akan berhasil walaupun diulang, misalnya isi dokumen tidak sah. */
 const PERMANEN = new Set([3, 5, 6, 7, 9, 11, 12, "invalid-argument"]);
 
@@ -157,7 +157,7 @@ export class Gudang {
 
   /* ---------- membaca ---------- */
   #sesiRingkas(id, x) {
-    return { id, toko: x.toko, nomor: x.nomor, kontak: x.kontak, mulai: x.mulai, akhir: x.akhir, nama: x.nama || "", namaWa: x.namaWa || "", kontakBaru: !!x.kontakBaru };
+    return { id, toko: x.toko, nomor: x.nomor, kontak: x.kontak, mulai: x.mulai, akhir: x.akhir, nama: x.nama || "", namaWa: x.namaWa || "", kontakBaru: !!x.kontakBaru, menunggu: !!x.menunggu };
   }
   /** Sesi semua toko yang chat terakhirnya masih baru. Satu permintaan saat penghubung menyala. */
   async sesiTerbuka(sejak) {

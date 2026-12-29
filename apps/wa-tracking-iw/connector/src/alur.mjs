@@ -1,6 +1,6 @@
 // Alur chat: pesan masuk → sesi yang tepat → dihitung ulang dengan mesin yang sama dengan web → ditulis ke database.
 // Urutan datangnya pesan tidak penting: riwayat lama, pesan yang tertunda, dan pesan kembar semuanya jatuh di sesi yang benar.
-import { hitungSesi, urutkanPesan } from "../../shared/engine.mjs";
+import { MAKS_TUNGGU, hitungSesi, urutkanPesan } from "../../shared/engine.mjs";
 
 const JAM = 3600e3;
 const HARI = 24 * JAM;
@@ -25,6 +25,10 @@ export class Alur {
   #jeda() {
     return (this.setelan().jedaSesiJam || 12) * JAM;
   }
+  /** Sejauh ini ke belakang sesi harus ada di memori: chat yang customer-nya masih menunggu belum selesai walaupun jeda sesinya sudah lewat. */
+  #mundur() {
+    return Math.max(this.#jeda(), MAKS_TUNGGU);
+  }
   #ruang(kode) {
     if (!this.keadaan.has(kode)) this.keadaan.set(kode, { kontak: new Map(), antre: Promise.resolve() });
     return this.keadaan.get(kode);
@@ -44,7 +48,7 @@ export class Alur {
   /** Dipanggil sekali saat menyala. terakhirHidup = kapan penghubung terakhir melapor sebelum mati. */
   async muat(terakhirHidup = 0) {
     const kini = this.jam();
-    const mundur = this.#jeda() + JAM;
+    const mundur = this.#mundur() + JAM;
     const sejak = Math.max(Math.min(kini, terakhirHidup || kini) - mundur, kini - 14 * HARI);
     const semua = await this.gudang.sesiTerbuka(sejak);
     for (const s of semua) {
@@ -109,12 +113,12 @@ export class Alur {
     isi.sort((a, b) => a.pesan.at - b.pesan.at);
     const lid = isi.find((m) => m.lid && m.lid !== nomor)?.lid;
     if (lid) this.#sambungLid(kode, lid, nomor);
-    const k = await this.#kontak(kode, nomor, isi[0].pesan.at - jeda);
+    const k = await this.#kontak(kode, nomor, isi[0].pesan.at - this.#mundur());
     const berubah = new Set();
     const baru = [];
     let n = 0;
     for (const { pesan } of isi) {
-      const s = await this.#cariSesi(k, pesan, jeda);
+      const s = await this.#cariSesi(k, pesan, jeda, berubah);
       if (s === null) continue; // isi sesinya sudah dihapus karena lewat masa simpan
       if (s) {
         if (s.pesan.some((x) => x.id === pesan.id)) continue;
@@ -139,9 +143,9 @@ export class Alur {
   }
 
   /** Sesi tempat pesan ini berada, undefined bila perlu sesi baru, null bila isi sesinya sudah tidak disimpan. */
-  async #cariSesi(k, pesan, jeda) {
+  async #cariSesi(k, pesan, jeda, berubah) {
     const cocok = k.sesi.filter((s) => pesan.at >= s.mulai - jeda && pesan.at <= s.akhir + jeda);
-    if (!cocok.length) return undefined;
+    if (!cocok.length) return pesan.arah === "keluar" ? this.#sesiMenunggu(k, pesan, berubah) : undefined;
     const jarak = (s) => (pesan.at < s.mulai ? s.mulai - pesan.at : pesan.at > s.akhir ? pesan.at - s.akhir : 0);
     // Pesan yang sudah pernah dicatat harus kembali ke sesinya sendiri, jadi semua sesi yang cocok diperiksa isinya.
     let pilih;
@@ -155,6 +159,20 @@ export class Alur {
       if (!pilih && isi.length < MAKS_PESAN) pilih = s;
     }
     return pilih;
+  }
+
+  /**
+   * Balasan toko yang datang sesudah jeda sesi. Bila chat terakhir nomor ini masih menunggu balasan dan belum lewat batas menunggu,
+   * balasannya milik chat itu, bukan chat baru. Chat customer yang datang sesudah jeda sesi tetap jadi chat baru.
+   */
+  async #sesiMenunggu(k, pesan, berubah) {
+    const s = k.sesi.findLast((x) => x.akhir < pesan.at);
+    if (!s || pesan.at - s.akhir >= MAKS_TUNGGU) return undefined;
+    // Tanda di memori hanya penyaring. Sesi yang baru saja diisi di rombongan ini belum dihitung ulang, jadi dilihat dari isinya.
+    if (!s.menunggu && !berubah.has(s)) return undefined;
+    const isi = await this.#isiChat(s);
+    if (!isi || !isi.length || isi.length >= MAKS_PESAN) return undefined;
+    return hitungSesi(urutkanPesan(isi), this.toko(s.toko), this.setelan(), { kru: this.kru(s.toko) }).menunggu ? s : undefined;
   }
 
   /** Nomor baru atau bukan, sudah chat ke berapa toko, dan seberapa sering. Satu permintaan untuk setiap sesi baru. */
@@ -205,6 +223,7 @@ export class Alur {
     const hasil = hitungSesi(pesan, this.toko(s.toko), this.setelan(), { kru: this.kru(s.toko) });
     s.mulai = hasil.mulai;
     s.akhir = hasil.akhir;
+    s.menunggu = hasil.menunggu;
     const isi = { ...hasil, toko: s.toko, kontak: s.kontak, nomor: s.nomor };
     // Nama yang belum terbaca, misalnya sesudah HP toko ditautkan ulang, tidak menghapus nama yang sudah tersimpan.
     if (s.baru || nama.nama) Object.assign(isi, nama);
@@ -261,10 +280,13 @@ export class Alur {
 
   /** Buang dari memori sesi yang pasti sudah selesai. */
   bersihkan() {
-    const batas = this.jam() - this.#jeda() - JAM;
+    const batas = this.jam() - this.#mundur() - JAM;
+    const lepasIsi = this.jam() - this.#jeda() - JAM;
     for (const r of this.keadaan.values())
       for (const [nomor, k] of r.kontak) {
         k.sesi = k.sesi.filter((s) => s.akhir >= batas);
+        // Sesi yang jeda sesinya sudah lewat hanya diingat ringkasnya. Isinya sudah ditulis, dan dibaca lagi dari database bila ternyata dibalas.
+        for (const s of k.sesi) if (s.akhir < lepasIsi) s.pesan = undefined;
         k.sejak = null;
         if (!k.sesi.length) r.kontak.delete(nomor);
       }
