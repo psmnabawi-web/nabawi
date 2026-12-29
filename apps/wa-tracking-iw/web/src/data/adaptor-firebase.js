@@ -10,7 +10,7 @@ import {
   clearIndexedDbPersistence, collection, connectFirestoreEmulator, deleteDoc, deleteField, doc, getDoc, getDocs, initializeFirestore, limit, memoryLocalCache, onSnapshot, orderBy,
   persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc, terminate, updateDoc, where, writeBatch,
 } from "firebase/firestore";
-import { BAGIAN, DOMAIN_LOGIN, KODE_PENGIRIM, LAPORAN_AWAL, SETELAN_AWAL, TOKO_AWAL, setelanDisimpan } from "../../../shared/defaults.mjs";
+import { BAGIAN, DOMAIN_LOGIN, KODE_PENGIRIM, LAPORAN_AWAL, LUAR, SETELAN_AWAL, TOKO_AWAL, setelanDisimpan } from "../../../shared/defaults.mjs";
 import { dariWib, skorReview, tambahHari } from "../../../shared/engine.mjs";
 
 const PESAN_KELUAR = "wa-iw:pesan-keluar";
@@ -170,8 +170,8 @@ export async function adaptorFirebase() {
   const keSesi = (d) => {
     const x = d.data({ serverTimestamps: "estimate" });
     return {
-      hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", kontakBaru: false, nama: "", namaWa: "", nomor: "", teksAkhir: "", alasanSuhu: [],
-      ...x, id: d.id, ditandaiAt: ms(x.ditandaiAt), review: x.review ? { ...x.review, at: ms(x.review.at) } : null,
+      hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", luar: "", luarOleh: "", kontakBaru: false, nama: "", namaWa: "", nomor: "", teksAkhir: "", alasanSuhu: [],
+      ...x, id: d.id, ditandaiAt: ms(x.ditandaiAt), luarAt: ms(x.luarAt), review: x.review ? { ...x.review, at: ms(x.review.at) } : null,
     };
   };
   /** Akun yang melihat semua toko cukup satu permintaan. Akun terbatas satu permintaan per toko, sesuai aturan akses. */
@@ -489,6 +489,12 @@ export async function adaptorFirebase() {
       const isi = { hasil: d.hasil, alasan: d.alasan, nilai: d.nilai, catatan: d.catatan, kru: d.kru, suhuManual: d.suhuManual, ditandaiOleh: d.hasil ? profil.nama : "", ditandaiUid: auth.currentUser.uid };
       await tulis((b) => b.update(dok("wtSesi", s.id), { ...isi, ditandaiAt: serverTimestamp() }), "Tandai hasil", s.toko, `${s.nama || "Tanpa nama"}: ${d.ringkas}`);
       return { ...s, ...isi, ditandaiAt: Date.now() };
+    },
+    /** luar = kode di LUAR, atau "" untuk membatalkan tanda. */
+    async simpanLuar(s, luar) {
+      const isi = { luar, luarOleh: luar ? profil.nama : "", luarUid: auth.currentUser.uid };
+      await tulis((b) => b.update(dok("wtSesi", s.id), { ...isi, luarAt: serverTimestamp() }), luar ? "Tandai tidak perlu dibalas" : "Batalkan tanda tidak perlu dibalas", s.toko, `${s.nama || "Tanpa nama"}${luar ? `: ${LUAR[luar]}` : ""}`);
+      return { ...s, ...isi, luarAt: Date.now() };
     },
     async simpanReview(s, d) {
       const review = { item: d.item, skor: skorReview(d.item, setelanKini), catatan: d.catatan, oleh: profil.nama, uid: auth.currentUser.uid };

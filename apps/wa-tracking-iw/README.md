@@ -55,6 +55,16 @@ Leads = customer yang chat lebih dulu **dan** bertanya, atau menyebut barang, ha
 - Chat yang masih tertulis menunggu padahal percakapannya berlanjut di chat berikutnya (toko sudah menulis lagi, atau customer menulis lagi dan chat barunya yang menunggu) diberi tanda `dilanjutkan` saat dibaca (`punyaLanjutan` di `shared/engine.mjs`). Chat itu tidak ikut Menunggu balasan, Tidak dibalas, dan rata-rata respon berjalan, di aplikasi maupun di laporan grup. Ini menutup chat yang tercatat sebelum versi 1.3.2 dan kasus customer menulis lagi.
 - Pemeriksaan data asli tanpa membuka aplikasi: `atur/periksa-chat.mjs`, ikut jalan di workflow "Atur laporan grup WA Tracking IW". Yang dicetak hanya persen dan jarak waktu.
 
+## Customer yang sudah dilayani di luar chat
+
+Tidak semua chat selesai di WhatsApp toko: ada customer yang ditelepon, datang ke toko, atau akhirnya dilayani toko lain. Chat seperti itu dulu terus tertulis menunggu balasan.
+
+- Di rincian chat yang menunggu ada tombol **Tidak perlu dibalas lagi** dengan empat alasan: sudah ditelepon, customer datang ke toko, dilayani toko lain, dijawab lewat jalur lain (`LUAR` di `shared/defaults.mjs`, daftarnya ASUMSI dari kejadian di toko).
+- Chat yang ditandai keluar dari Menunggu balasan dan Tidak dibalas, di aplikasi dan di laporan grup. Bila belum pernah dibalas, chat itu tidak ikut rata-rata waktu respon, karena kapan customernya dilayani tidak diketahui. Chatnya tetap dihitung leads.
+- Tandanya gugur sendiri begitu ada pesan baru sesudahnya (`ditanganiLuar` di `shared/engine.mjs`), jadi pertanyaan baru dari customer yang sama tetap dihitung menunggu.
+- Yang bisa menandai dan membatalkan: Admin, Manajemen, dan Kepala Toko untuk tokonya. Tim Toko tidak bisa, supaya chat yang terlambat dibalas tidak bisa dikeluarkan dari hitungan oleh yang membalasnya. Dijaga `firestore.rules`, dan setiap tanda masuk Catatan Aktivitas dengan nama dan alasannya. Di Excel tertulis "Di luar chat" beserta alasannya.
+- Penipu, spam, atau salah sambung tidak memakai tombol ini: tandai **Bukan calon pembeli** di Hasil chat, dan chatnya keluar dari hitungan leads, respon, dan menunggu.
+
 ## Memasang aplikasinya
 
 Push ke branch `claude/wa-tracking-iw`, atau jalankan workflow **Deploy WA Tracking IW**. Dari komputer sendiri:

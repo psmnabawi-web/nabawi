@@ -49,6 +49,14 @@ export const HASIL = {
   bukan: "Bukan calon pembeli",
 };
 
+// Chat yang tidak perlu dibalas lagi karena customer sudah dilayani di luar chat WhatsApp toko (ASUMSI, pilihannya dari kejadian di toko).
+export const LUAR = {
+  telepon: "Sudah ditelepon",
+  datang: "Customer datang ke toko",
+  tokoLain: "Dilayani toko lain",
+  lain: "Dijawab lewat jalur lain",
+};
+
 export const SUHU = { hot: "Hot", warm: "Warm", cold: "Cold" };
 
 // Siapa yang chat. Hanya customer yang bisa menjadi Leads.

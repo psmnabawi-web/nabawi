@@ -130,6 +130,24 @@ test("Review: tim toko hanya melihat", async () => {
   }
 });
 
+test("Tidak perlu dibalas lagi: kepala toko ke atas, hanya tokonya, alasan dari daftar, nama tidak bisa dipalsukan", async () => {
+  const luar = (uid, x = {}) => ({ luar: "telepon", luarOleh: orang[uid]?.nama || "", luarUid: uid, luarAt: T(), ...x });
+  for (const uid of ["adm", "mnj", "spv", "kep"]) await assertSucceeds(updateDoc(doc(db(uid), "wtSesi", "A1"), luar(uid)));
+  await assertFails(updateDoc(doc(db("tim"), "wtSesi", "A1"), luar("tim")));
+  await assertFails(updateDoc(doc(db("toko"), "wtSesi", "A1"), luar("toko")));
+  await assertFails(updateDoc(doc(db("kep"), "wtSesi", "T1"), luar("kep")));
+  const s = doc(db("kep"), "wtSesi", "A1");
+  await assertFails(updateDoc(s, luar("kep", { luar: "malas" })));
+  await assertFails(updateDoc(s, luar("kep", { luarOleh: "Admin Uji" })));
+  await assertFails(updateDoc(s, luar("kep", { luarUid: "adm" })));
+  await assertFails(updateDoc(s, luar("kep", { luarAt: new Date(0) })));
+  await assertFails(updateDoc(s, { ...luar("kep"), menunggu: false }));
+  await assertFails(updateDoc(s, { ...luar("kep"), respon: 1 }));
+  await assertFails(updateDoc(s, luar("kep", { luar: "", luarOleh: "Kepala Uji" })));
+  for (const k of ["datang", "tokoLain", "lain"]) await assertSucceeds(updateDoc(s, luar("kep", { luar: k })));
+  await assertSucceeds(updateDoc(s, luar("kep", { luar: "", luarOleh: "" })));
+});
+
 test("Nomor internal: satu nomor sekali tulis, atas nama sendiri, tim toko hanya membaca", async () => {
   const [N1, N2] = ["628000000111", "628000000333"];
   const cap = (uid, x = {}) => ({ diubahAt: T(), diubahOleh: orang[uid].nama, diubahUid: uid, ...x });

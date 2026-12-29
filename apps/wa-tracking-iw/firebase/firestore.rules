@@ -139,8 +139,16 @@ service cloud.firestore {
           && teks(d.kru, 1, 40);
       }
       allow read: if lihat(resource.data.toko);
+      // Tanda "tidak perlu dibalas lagi": customer sudah dilayani di luar chat. Kosong berarti tandanya dibatalkan.
+      function luarSah(d) {
+        return berubah().hasOnly(['luar', 'luarOleh', 'luarUid', 'luarAt'])
+          && d.luar in ['', 'telepon', 'datang', 'tokoLain', 'lain']
+          && d.luarOleh == (d.luar == '' ? '' : aku().nama)
+          && d.luarUid == request.auth.uid && d.luarAt == request.time;
+      }
       allow update: if (lihat(resource.data.toko) && hasilSah(request.resource.data))
-        || (pimpin(resource.data.toko) && reviewSah(request.resource.data));
+        || (pimpin(resource.data.toko) && reviewSah(request.resource.data))
+        || (pimpin(resource.data.toko) && luarSah(request.resource.data));
       allow create, delete: if false;
     }
     match /wtChat/{id} {

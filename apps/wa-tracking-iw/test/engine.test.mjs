@@ -450,6 +450,11 @@ test("rekap semua toko: dua toko, yang perlu dibantu, dan rupiah hanya bila dimi
   const besok = teksLaporanManajemen({ ...isi, tanggal: "2026-12-23", now: T("10:00") + 24 * 3600e3 });
   assert.match(besok, /Belum ada chat yang tercatat\.\nMenunggu balasan sekarang: 1 chat/);
   assert.match(besok, /: 0 leads, menunggu 1, closing 0\n/, "toko yang chatnya masih menunggu tetap disebut");
+  // Customer yang menunggu itu ternyata sudah ditelepon: keluar dari hitungan menunggu dan dari rata-rata respon di laporan. Waktunya dibaca juga dalam bentuk dari database penghubung.
+  const ditelepon = isi.sesi.map((x) => (E.menungguBalasan(x, isi.now) ? { ...x, luar: "telepon", luarAt: { toMillis: () => isi.now - 60e3 } } : x));
+  const sesudah = teksLaporanManajemen({ ...isi, sesi: ditelepon });
+  assert.match(sesudah, /Dari 2 chat customer: 2 dibalas\nMenunggu balasan sekarang: 0 chat/);
+  assert.ok(!/menunggu 1/.test(sesudah));
   assert.ok(!/Kemarin|Bulan ini|[1-9] leads/.test(besok));
 });
 
@@ -593,4 +598,28 @@ test("chat yang sudah berlanjut di chat berikutnya tidak lagi dihitung menunggu 
   assert.equal(r.belum, 5, "a1 dan b1 tidak ikut rata-rata, lamanya tidak terus bertambah");
   assert.equal(E.kenaliSemua([dari("a1")], {}, S)[0].dilanjutkan, true, "satu chat yang dikenali ulang sendirian tidak kehilangan tandanya");
   assert.equal(E.kenaliSemua([daftar[0]], {}, S)[0].dilanjutkan, false);
+});
+
+test("chat yang sudah dilayani di luar chat tidak dihitung menunggu, sampai customer menulis lagi", () => {
+  const JAM = 3600e3;
+  const now = E.dariWib("2026-12-29", "15:40");
+  const tunggu = (id, nomor, jamLalu, x = {}) => ({ id, toko: "ARIFIN", nomor, kontak: `ARIFIN_${nomor}`, mulai: now - jamLalu * JAM, akhir: now - jamLalu * JAM + 60e3, awalMasuk: true, tanya: true, menunggu: true, menungguSejak: now - jamLalu * JAM + 60e3, respon: null, nKeluar: 0, ...x });
+  const daftar = [
+    tunggu("a", "6281200000011", 4, { luar: "telepon", luarAt: now - 1 * JAM }), // ditelepon, ditandai sesudah chat terakhir
+    tunggu("b", "6281200000012", 4, { luar: "datang", luarAt: now - 5 * JAM }), // ditandai, lalu customer menulis lagi: menunggu lagi
+    tunggu("c", "6281200000013", 2), // belum ditandai
+    tunggu("d", "6281200000014", 3, { luar: "", luarAt: now - 1 * JAM }), // tandanya sudah dibatalkan
+    tunggu("e", "6281200000015", 3, { luar: "tokoLain", luarAt: { toMillis: () => now - 1 * JAM } }), // waktu dari database penghubung
+    tunggu("f", "6281200000016", 6, { luar: "lain", luarAt: now - 1 * JAM, respon: 120, nKeluar: 1 }), // sudah pernah dibalas, lalu selesai di luar chat
+  ];
+  const hasil = E.kenaliSemua(daftar, {}, S);
+  const dari = (id) => hasil.find((x) => x.id === id);
+  assert.deepEqual(hasil.filter(E.ditanganiLuar).map((x) => x.id), ["a", "e", "f"]);
+  assert.deepEqual(hasil.filter((x) => E.menungguBalasan(x, now)).map((x) => x.id), ["b", "c", "d"]);
+  assert.equal(E.rekap(hasil, S, now).menunggu, 3);
+  assert.deepEqual([E.tidakDibalas(dari("a")), E.tidakDibalas(dari("b")), E.tidakDibalas(dari("c"))], [false, true, true]);
+  assert.deepEqual(E.tandaSesi(dari("a"), S, now, toko), [], "tidak ada tanda menunggu atau tidak dibalas");
+  const r = E.responBerjalan(hasil, () => toko, S, now);
+  assert.deepEqual([r.dibalas, r.belum], [1, 3], "a dan e tidak ikut rata-rata, f tetap dihitung dengan waktu balasnya");
+  assert.equal(E.leadSah(dari("a")), true, "tetap leads");
 });

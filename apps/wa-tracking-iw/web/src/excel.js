@@ -2,9 +2,9 @@
 // jadi setiap angka bisa ditelusuri. Hasil rumus ikut disimpan supaya tetap terbaca di pratinjau HP.
 import { boleh, cariToko, namaToko, sekarang, st } from "./state.js";
 import { persen, simpanFile, tgl } from "./ui.js";
-import { BAGIAN, HASIL, JENIS, PERAN, SUHU } from "../../shared/defaults.mjs";
+import { BAGIAN, HASIL, JENIS, LUAR, PERAN, SUHU } from "../../shared/defaults.mjs";
 import {
-  belumBertanya, chatCustomer, dalamSla, daftarTanggal, kelompokkan, kruSesi, leadSah, namaAlasan, namaWaktu, nomorSah, nomorTersembunyi, rapikanNomor, rekap, rekapAlasan, rekapInternal, rekapKru, rekapPoin,
+  belumBertanya, chatCustomer, dalamSla, daftarTanggal, ditanganiLuar, kelompokkan, kruSesi, leadSah, namaAlasan, namaWaktu, nomorSah, nomorTersembunyi, rapikanNomor, rekap, rekapAlasan, rekapInternal, rekapKru, rekapPoin,
   samarkanNomor, suhuSesi, tebakBagian, tidakDibalas, wib,
 } from "../../shared/engine.mjs";
 import { durasi } from "../../shared/laporan.mjs";
@@ -75,7 +75,7 @@ function dataSesi(wb, sesi) {
     ws.addRow([
       tanggalXl(s.tanggal), (w.jam * 60 + w.menit) / 1440, namaToko(s.toko), cariToko(s.toko)?.area || "", namaWaktu(s.waktu, st.setelan), s.nama || "Tanpa nama", boleh("nomorPenuh") ? String(s.nomor || "") : samarkanNomor(s.nomor),
       JENIS[s.jenis], kelompokSesi(s), internal ? BAGIAN[s.bagian] || BAGIAN.lain : "", !s.awalMasuk ? "Toko" : internal ? "Internal" : s.jenis === "cek" ? "Belum pasti" : "Customer", ya(s.kontakBaru), ya(lead), internal ? "" : SUHU[suhuSesi(s)], internal ? "" : HASIL[s.hasil || ""], s.hasil === "closing" ? Number(s.nilai) || 0 : 0, s.hasil === "tidak" ? namaAlasan(s.alasan, st.setelan) : "",
-      !chat ? "" : dalamSla(s, st.setelan) !== null ? "Dibalas" : tidakDibalas(s) ? "Tidak dibalas" : s.menunggu && s.dilanjutkan ? "Dibalas di chat berikutnya" : "Tidak perlu dibalas", chat ? menit(s.respon) : null, s.balasN ? menit(s.balasTotal / s.balasN) : null, s.balasN ? menit(s.balasMaks) : null,
+      !chat ? "" : dalamSla(s, st.setelan) !== null ? "Dibalas" : tidakDibalas(s) ? "Tidak dibalas" : s.menunggu && s.dilanjutkan ? "Dibalas di chat berikutnya" : s.menunggu && ditanganiLuar(s) ? `Di luar chat: ${LUAR[s.luar] || LUAR.lain}` : "Tidak perlu dibalas", chat ? menit(s.respon) : null, s.balasN ? menit(s.balasTotal / s.balasN) : null, s.balasN ? menit(s.balasMaks) : null,
       s.nMasuk || 0, s.nKeluar || 0, ya(s.ajak), s.salam === true ? "Ya" : s.salam === false ? "Tidak" : "", ya(s.indikasi), kruSesi(s) || TANPA_KRU, s.review?.skor ?? null, s.review?.catatan || "", s.catatan || "", s.teksAkhir || "", s.sebabJenis || "", s.id,
     ]);
   }

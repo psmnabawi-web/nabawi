@@ -2,7 +2,7 @@
 // Fungsinya sama persis dengan adaptor-firebase.js, jadi halaman tidak perlu tahu sedang memakai yang mana.
 import { buatContoh, sekarang } from "./contoh.js";
 import { hitungSesi, skorReview, hariIni } from "../../../shared/engine.mjs";
-import { BAGIAN, KODE_PENGIRIM, LAPORAN_AWAL } from "../../../shared/defaults.mjs";
+import { BAGIAN, KODE_PENGIRIM, LAPORAN_AWAL, LUAR } from "../../../shared/defaults.mjs";
 
 const jeda = (ms) => new Promise((r) => setTimeout(r, ms));
 const salinan = (x) => structuredClone(x);
@@ -106,6 +106,12 @@ export function adaptorContoh() {
       await jeda(200);
       const baru = ubahSesi(s.id, { ...d, ditandaiOleh: d.hasil ? user.nama : "", ditandaiUid: user.uid, ditandaiAt: d.hasil ? sekarang() : 0 });
       catat("Tandai hasil", s.toko, `${s.nama || "Tanpa nama"}: ${d.ringkas}`);
+      return { ...baru };
+    },
+    async simpanLuar(s, luar) {
+      await jeda(200);
+      const baru = ubahSesi(s.id, { luar, luarOleh: luar ? user.nama : "", luarUid: user.uid, luarAt: sekarang() });
+      catat(luar ? "Tandai tidak perlu dibalas" : "Batalkan tanda tidak perlu dibalas", s.toko, `${s.nama || "Tanpa nama"}${luar ? `: ${LUAR[luar]}` : ""}`);
       return { ...baru };
     },
     async simpanReview(s, d) {

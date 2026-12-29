@@ -159,7 +159,7 @@ export function buatContoh() {
     const id = `${t.kode}_${k.nomor}_${p[0].at}`;
     const s = {
       id, toko: t.kode, kontak: `${t.kode}_${k.nomor}`, nomor: k.nomor, nama: k.nama, namaWa: k.namaWa || "", kontakBaru: kontakBaru || !!dari?.baru,
-      hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", ditandaiAt: 0, review: null, ...hitungSesi(p, t, setelan, { kru: KRU[t.kode] }),
+      hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", ditandaiAt: 0, luar: "", luarOleh: "", luarAt: 0, review: null, ...hitungSesi(p, t, setelan, { kru: KRU[t.kode] }),
     };
     sesi.set(id, s);
     chat.set(id, p);

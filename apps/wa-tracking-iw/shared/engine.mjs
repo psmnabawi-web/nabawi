@@ -528,8 +528,14 @@ const batasDetik = (setelan) => (setelan.slaMenit || 5) * 60;
 
 /** true = dibalas dalam target, false = dibalas lewat target, null = belum dibalas atau bukan chat customer. */
 export const dalamSla = (s, setelan) => (chatCustomer(s) && adaRespon(s) ? s.respon <= batasDetik(setelan) : null);
-/** Masih menunggu di chat ini sendiri: belum dibalas, dan percakapannya tidak berlanjut di chat berikutnya. */
-const masihMenunggu = (s) => !!s.menunggu && !s.dilanjutkan;
+const keMs = (t) => (t && typeof t.toMillis === "function" ? t.toMillis() : Number(t) || 0);
+/**
+ * Customer sudah dilayani di luar chat ini: ditelepon, datang ke toko, atau dilayani toko lain (lihat LUAR di defaults.mjs).
+ * Tandanya dipasang orang. Begitu ada pesan baru sesudah tanda itu, tandanya gugur sendiri dan chatnya dihitung menunggu lagi.
+ */
+export const ditanganiLuar = (s) => !!s.luar && keMs(s.luarAt) >= (s.akhir || 0);
+/** Masih menunggu di chat ini sendiri: belum dibalas, percakapannya tidak berlanjut di chat berikutnya, dan belum dilayani di luar chat. */
+const masihMenunggu = (s) => !!s.menunggu && !s.dilanjutkan && !ditanganiLuar(s);
 export const tidakDibalas = (s) => chatCustomer(s) && !adaRespon(s) && masihMenunggu(s);
 
 /**

@@ -1,8 +1,8 @@
 // Panel rincian satu sesi: siapa yang chat, isi chat, tandai hasil, review chat, dan riwayat nomor itu.
 import { $, $$, angka, dialog, durasi, esc, ikon, inisial, jamTitik, kapanKalimat, kelasToko, pil, rupiah, salin, sibuk, tanya, tgl, tglPendek, toast } from "./ui.js";
 import { boleh, cariToko, dengar, kenali, sekarang, st } from "./state.js";
-import { TANDA, belumBertanya, dalamSla, hitungSesi, kruSesi, menungguBalasan, namaAlasan, namaWaktu, nomorTersembunyi, skorReview, suhuSesi, tampilNomor, tandaSesi, wib } from "../../shared/engine.mjs";
-import { BAGIAN, HASIL, SUHU } from "../../shared/defaults.mjs";
+import { TANDA, belumBertanya, dalamSla, ditanganiLuar, hitungSesi, kruSesi, menungguBalasan, namaAlasan, namaWaktu, nomorTersembunyi, skorReview, suhuSesi, tampilNomor, tandaSesi, wib } from "../../shared/engine.mjs";
+import { BAGIAN, HASIL, LUAR, SUHU } from "../../shared/defaults.mjs";
 import { klikKenali, pilihBagian, tandaiNomor, tombolKenali } from "./tandai.js";
 
 const NAMA_TIPE = { foto: "Foto", video: "Video", suara: "Pesan suara", dokumen: "Dokumen", stiker: "Stiker", lokasi: "Lokasi", kontak: "Kontak", telepon: "Panggilan", katalog: "Katalog", pesanan: "Pesanan", lain: "Pesan lain" };
@@ -24,7 +24,7 @@ export function hasilHtml(s) {
 export function responHtml(s) {
   if (s.jenis === "internal") return `<span class="redup-teks">Tidak dihitung</span>`;
   if (!s.awalMasuk) return `<span class="redup-teks">Follow up toko</span>`;
-  if (s.respon === null || s.respon === undefined) return s.menunggu && s.dilanjutkan ? `<span class="redup-teks">Di chat berikutnya</span>` : s.menunggu ? `<span class="lama lewat">Belum dibalas</span>` : `<span class="redup-teks">Tidak perlu dibalas</span>`;
+  if (s.respon === null || s.respon === undefined) return s.menunggu && s.dilanjutkan ? `<span class="redup-teks">Di chat berikutnya</span>` : s.menunggu && ditanganiLuar(s) ? `<span class="redup-teks">Di luar chat</span>` : s.menunggu ? `<span class="lama lewat">Belum dibalas</span>` : `<span class="redup-teks">Tidak perlu dibalas</span>`;
   return `<span class="lama ${dalamSla(s, st.setelan) === false ? "lewat" : ""}">${durasi(s.respon)}</span>`;
 }
 /** Penanda masalah: menunggu lama, balas lambat, tanpa ajakan beli, tanpa salam. */
@@ -91,7 +91,35 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
     if (e.target.closest("[data-ganti-bagian]")) pilihBagian(s);
     const b = e.target.closest("[data-hapus-tanda]");
     if (b) tandaiNomor(s, { jenis: "" }, b);
+    if (e.target.closest("[data-luar]")) pilihLuar();
+    const batal = e.target.closest("[data-luar-batal]");
+    if (batal) simpanLuar("", batal);
   });
+
+  /* ---------- sudah dilayani di luar chat ---------- */
+  async function simpanLuar(kode, tombol) {
+    try {
+      const baru = await sibuk(tombol, "Menyimpan", () => st.data.simpanLuar(s, kode));
+      toast(kode ? `${s.nama || "Chat"} ditandai tidak perlu dibalas lagi.` : "Tanda dibatalkan. Chat ini dihitung menunggu balasan lagi.", "ok");
+      terapkan(baru);
+      return true;
+    } catch (x) {
+      toast(`Gagal: ${x.message}`, "galat");
+      return false;
+    }
+  }
+  function pilihLuar() {
+    const p = dialog({
+      judul: "Kenapa tidak perlu dibalas lagi?",
+      isi: `<p class="redup-teks">Pakai bila customer sudah dilayani di luar chat ini. Chatnya keluar dari daftar menunggu balasan. Kalau customer menulis lagi, chatnya dihitung menunggu lagi.</p>
+        <div class="bagian-pilih">${Object.entries(LUAR).map(([k, n]) => `<button type="button" class="btn btn-garis" data-pilih-luar="${k}">${esc(n)}</button>`).join("")}</div>
+        <p class="kecil redup-teks" style="margin-top:14px">Penipu, spam, atau salah sambung: pakai <b>Bukan calon pembeli</b> di bagian Hasil chat ini.</p>`,
+    });
+    p.isi.onclick = async (e) => {
+      const b = e.target.closest("[data-pilih-luar]");
+      if (b && (await simpanLuar(b.dataset.pilihLuar, b))) p.tutup();
+    };
+  }
 
   /* ---------- fakta ---------- */
   function fakta() {
@@ -114,7 +142,8 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
       ${belumBertanya(s) ? `<p class="kecil redup-teks">Belum terbaca bertanya, jadi belum dihitung leads. Pesan suara tidak bisa dibaca aplikasi. Kalau ini memang calon pembeli, tandai hasilnya di bawah.</p>` : ""}
       ${tanda ? `<div class="deret">${tanda}</div>` : ""}
       ${s.menunggu && s.dilanjutkan ? `<p class="kecil redup-teks" id="r-lanjut">Percakapan ini berlanjut di chat berikutnya dari nomor ini, jadi tidak dihitung menunggu balasan. Lihat daftar chat lain di bawah.</p>` : ""}
-      ${menungguBalasan(s, sekarang()) ? `<div class="peringatan">${ikon("balas", 20)}<p><b>${s.jenis === "cek" ? "Chat ini" : "Customer"} menunggu balasan sejak ${kapanKalimat(s.menungguSejak, sekarang())}.</b> Balas lewat HP toko, aplikasi ini hanya membaca chat.</p></div>` : ""}`;
+      ${s.menunggu && !s.dilanjutkan && ditanganiLuar(s) ? `<p class="kecil redup-teks" id="r-luar">Tidak perlu dibalas lagi: <b>${esc(LUAR[s.luar] || LUAR.lain)}</b>. Ditandai ${esc(s.luarOleh || "admin")}, ${kapanKalimat(s.luarAt, sekarang())}. Tidak dihitung menunggu balasan, dan dihitung lagi bila customer menulis lagi.${boleh("kenali") ? ` <button type="button" class="btn-teks" data-luar-batal>Batalkan</button>` : ""}</p>` : ""}
+      ${menungguBalasan(s, sekarang()) ? `<div class="peringatan">${ikon("balas", 20)}<p><b>${s.jenis === "cek" ? "Chat ini" : "Customer"} menunggu balasan sejak ${kapanKalimat(s.menungguSejak, sekarang())}.</b> Balas lewat HP toko, aplikasi ini hanya membaca chat.</p>${boleh("kenali") ? `<button type="button" class="btn btn-garis btn-kecil" data-luar>Tidak perlu dibalas lagi</button>` : ""}</div>` : ""}`;
   }
 
   /* ---------- isi chat ---------- */

@@ -9,7 +9,7 @@ import { mkdirSync } from "node:fs";
 import { AUTH, akunAuth, bacaDok, bacaKoleksi, hapusDok, kosongkan, sajikan, tulisBanyak, tulisDok, PROYEK } from "./bantu/emulator.mjs";
 import { buatContoh } from "../web/src/data/contoh.js";
 import { SETELAN_AWAL } from "../shared/defaults.mjs";
-import { kenaliSemua } from "../shared/engine.mjs";
+import { kenaliSemua, menungguBalasan } from "../shared/engine.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const ExcelJS = createRequire(new URL("../web/package.json", import.meta.url))("exceljs");
@@ -382,6 +382,37 @@ try {
   await a.locator(`#l-tabel [data-buka="${target}"]`, { hasText: "Closing" }).waitFor();
   await a.fill('[name="cari"]', "");
   lulus("Hasil yang ditandai Tim Toko langsung terlihat di layar admin");
+
+  /* ---------- customer sudah dilayani di luar chat ---------- */
+  const tunggu = sesi.filter((x) => menungguBalasan(x, Date.now()) && x.jenis === "customer" && x.nama && x.id !== target && x.id !== barisReview.id).sort((p, q) => q.akhir - p.akhir)[0];
+  assert.ok(tunggu, "data uji punya chat customer yang menunggu balasan");
+  await a.fill('[name="cari"]', tunggu.nama);
+  const barisTunggu = a.locator(`#l-tabel [data-buka="${tunggu.id}"]`);
+  await barisTunggu.locator(".pil", { hasText: "Menunggu" }).first().waitFor();
+  await barisTunggu.locator(".tautan-baris").click();
+  await a.click("#r-fakta [data-luar]");
+  await a.locator("#akar-modal .dialog", { hasText: "Kenapa tidak perlu dibalas lagi?" }).waitFor();
+  await a.click('#akar-modal [data-pilih-luar="telepon"]');
+  await roti(a, "ditandai tidak perlu dibalas lagi");
+  await a.locator("#r-luar", { hasText: "Sudah ditelepon" }).waitFor();
+  assert.equal(await a.locator("#r-fakta [data-luar]").count(), 0, "tombolnya hilang sesudah ditandai");
+  await barisTunggu.locator(".pil", { hasText: "Menunggu" }).first().waitFor({ state: "detached" });
+  s = await bacaDok("wtSesi", tunggu.id);
+  assert.equal(s.luar, "telepon");
+  assert.ok(s.luarOleh && s.luarUid && s.luarAt, "tercatat siapa dan kapan");
+  await a.click("#r-luar [data-luar-batal]");
+  await roti(a, "Tanda dibatalkan");
+  await a.locator("#r-fakta [data-luar]").waitFor();
+  assert.equal((await bacaDok("wtSesi", tunggu.id)).luar, "");
+  await barisTunggu.locator(".pil", { hasText: "Menunggu" }).first().waitFor();
+  await a.click("#r-fakta [data-luar]");
+  await a.click('#akar-modal [data-pilih-luar="datang"]');
+  await a.locator("#r-luar", { hasText: "Customer datang ke toko" }).waitFor();
+  assert.equal((await bacaKoleksi("wtAudit")).filter((x) => /tidak perlu dibalas/i.test(x.aksi)).length, 3, "tiga catatan aktivitas: tandai, batalkan, tandai");
+  await foto(a, "08b-tidak-perlu-dibalas");
+  await a.locator("#akar-modal [data-tutup]").first().click();
+  await a.fill('[name="cari"]', "");
+  lulus("Admin menandai chat yang menunggu sebagai tidak perlu dibalas lagi, membatalkannya, lalu menandai lagi: keluar dari daftar menunggu dan tercatat atas namanya");
 
   /* ---------- dashboard dan Excel di bawah aturan keamanan browser yang sama dengan Hosting ---------- */
   await buka(a, "dashboard");
