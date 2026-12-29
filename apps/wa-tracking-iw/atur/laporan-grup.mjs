@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { Henti, buatApi, cariProyek, catat } from "../scripts/google.mjs";
 import { LAPORAN_AWAL, MAKS_GRUP_REKAP, POLA } from "../shared/defaults.mjs";
 import { daftarJam, grupRekap } from "../shared/laporan.mjs";
+import { dariWib, wib } from "../shared/engine.mjs";
 
 const VERSI_PENGHUBUNG = [1, 3, 0]; // sebelum versi ini penghubung hanya mengirim rekap ke satu grup, dan isinya masih cara lama
 const sidik = (t) => createHash("sha256").update(t).digest("hex");
@@ -69,6 +70,24 @@ export function susun(lap, daftarGrup, minta) {
   return { baru, kabar, ringkas };
 }
 
+/**
+ * Siapa yang mengubah laporan grup, tanpa nama: akun admin diberi nomor menurut urutan dibuatnya.
+ * audit = [{ at (ms), uid, aksi, ringkas }], pengguna = [{ uid, peran, dibuat (ms) }]. Hasilnya baris siap cetak, yang terbaru dulu.
+ * Dari ringkasan hanya jam kirim yang diambil. Nama grup dan nama orang tidak pernah ikut.
+ */
+export function riwayatUbah(audit, pengguna) {
+  const admin = pengguna.filter((u) => u.peran === "admin").sort((a, b) => a.dibuat - b.dibuat || (a.uid < b.uid ? -1 : 1)).map((u) => u.uid);
+  return audit
+    .filter((a) => a.aksi === "Ubah laporan grup")
+    .sort((a, b) => b.at - a.at)
+    .map((a) => {
+      const ke = admin.indexOf(a.uid);
+      const siapa = !a.uid ? "oleh alat ini" : ke >= 0 ? `lewat aplikasi oleh akun admin ke-${ke + 1} dari ${admin.length} (urutan dibuat)` : "lewat aplikasi oleh akun yang sekarang bukan admin";
+      const jam = String(a.ringkas || "").split("rekap")[0].match(/\b([01]\d|2[0-3])\.[0-5]\d\b/g) || [];
+      return `${wib(a.at).hhmm.replace(":", ".")} WIB ${siapa}${jam.length ? `, jam kirim ${jam.join(" ")}` : ""}`;
+    });
+}
+
 /* ---------- Firestore lewat REST ---------- */
 const biasa = (v) => {
   if (v?.mapValue) return bacaIsi(v.mapValue.fields);
@@ -97,6 +116,20 @@ async function jalan() {
   catat(`Sekarang: ${daftarJam(lap.jam).length} jam kirim, ${grupRekap(lap).length} grup rekap, ${daftar.length} grup terbaca dari nomor pengirim, penghubung versi ${versi.split("+")[0] || "-"}`);
   // Siapa yang terakhir mengubah tidak dicetak, hanya kapan dan lewat mana. Namanya ada di Catatan Aktivitas aplikasi.
   catat(`Pengaturan terakhir diubah ${lap.diubahAt || "-"}, ${lap.diubahOleh === minta.oleh ? "oleh alat ini" : "lewat aplikasi oleh akun admin"}`);
+
+  // Perubahan hari ini, supaya terlihat akun mana yang menyimpan. Bila tidak terbaca, pemeriksaan lain tetap jalan.
+  const awalHari = new Date(dariWib(wib(Date.now()).tanggal, "00:00")).toISOString();
+  const [aud, org] = await Promise.all([
+    api("POST", `${alamat}:runQuery`, { structuredQuery: { from: [{ collectionId: "wtAudit" }], where: { fieldFilter: { field: { fieldPath: "at" }, op: "GREATER_THAN_OR_EQUAL", value: { timestampValue: awalHari } } }, orderBy: [{ field: { fieldPath: "at" }, direction: "DESCENDING" }], limit: 1000 } }),
+    api("GET", `${alamat}/wtPengguna?pageSize=200`),
+  ]);
+  if (aud.ok && org.ok && Array.isArray(aud.j)) {
+    const audit = aud.j.filter((x) => x.document).map((x) => bacaIsi(x.document.fields)).map((x) => ({ ...x, at: Date.parse(x.at) }));
+    const pengguna = (org.j.documents || []).map((d) => ({ uid: d.name.split("/").pop(), peran: bacaIsi(d.fields).peran, dibuat: Date.parse(bacaIsi(d.fields).dibuatAt || d.createTime) || 0 }));
+    const baris = riwayatUbah(audit, pengguna);
+    catat(`Perubahan laporan grup hari ini: ${baris.length || "tidak ada"}`);
+    baris.slice(0, 12).forEach((b) => catat(`  ${b}`));
+  } else catat("Riwayat perubahan hari ini tidak terbaca.");
 
   const { baru, kabar, ringkas } = susun(lap, daftar, minta);
   kabar.forEach((k) => catat(k[0].toUpperCase() + k.slice(1)));

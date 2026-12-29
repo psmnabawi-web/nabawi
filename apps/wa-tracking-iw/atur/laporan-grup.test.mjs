@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { LAPORAN_AWAL } from "../shared/defaults.mjs";
-import { cariGrup, kata, rapat, susun } from "./laporan-grup.mjs";
+import { cariGrup, kata, rapat, riwayatUbah, susun } from "./laporan-grup.mjs";
 
 const sidik = (t) => createHash("sha256").update(t).digest("hex");
 const G = (n) => `12036300000000000${n}@g.us`;
@@ -57,4 +57,29 @@ test("berkas permintaan: hanya sidik jari, tanpa nama grup", () => {
   assert.match(j.berlakuSampai, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(typeof j.oleh === "string" && j.oleh.length > 3);
   for (const g of j.tambahGrup) for (const s of [...g.persis, ...g.semuaKata.flat()]) assert.match(s, /^[0-9a-f]{64}$/);
+});
+
+
+test("riwayat perubahan: akun admin disebut dengan nomor urut, tanpa nama orang dan nama grup", () => {
+  const t = (jam) => Date.parse(`2026-12-29T${jam}:00+07:00`);
+  const pengguna = [
+    { uid: "u2", peran: "admin", dibuat: 200 },
+    { uid: "u1", peran: "admin", dibuat: 100 },
+    { uid: "u3", peran: "penaut", dibuat: 50 },
+  ];
+  const audit = [
+    { at: t("08:16"), uid: "u2", aksi: "Ubah laporan grup", nama: "Orang Kedua", ringkas: "Menyala, jam 09.00, 11.00, 14.00 dan 16.00, rekap semua toko ke Grup Rahasia 12.30 dan Grup Lain" },
+    { at: t("09:07"), uid: "", aksi: "Ubah laporan grup", nama: "Alat", ringkas: "Jam kirim 12.00 dan 17.00" },
+    { at: t("09:46"), uid: "u1", aksi: "Ubah laporan grup", nama: "Orang Pertama", ringkas: "Menyala, jam 09.00 dan 11.00, rekap semua toko ke Grup Rahasia" },
+    { at: t("10:00"), uid: "u1", aksi: "Masuk", ringkas: "Lewat halaman login" },
+    { at: t("10:30"), uid: "u9", aksi: "Ubah laporan grup", ringkas: "Laporan otomatis mati" },
+  ];
+  const baris = riwayatUbah(audit, pengguna);
+  assert.deepEqual(baris, [
+    "10.30 WIB lewat aplikasi oleh akun yang sekarang bukan admin",
+    "09.46 WIB lewat aplikasi oleh akun admin ke-1 dari 2 (urutan dibuat), jam kirim 09.00 11.00",
+    "09.07 WIB oleh alat ini, jam kirim 12.00 17.00",
+    "08.16 WIB lewat aplikasi oleh akun admin ke-2 dari 2 (urutan dibuat), jam kirim 09.00 11.00 14.00 16.00",
+  ]);
+  assert.ok(!/Orang|Rahasia|Grup Lain|12\.30/.test(baris.join(" ")));
 });
