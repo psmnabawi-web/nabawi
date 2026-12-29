@@ -433,6 +433,7 @@ const tebakIsi = (kata) => (TEBAK_ISI.find(([, daftar]) => adaKata(kata, daftar)
  * Urutannya dari yang paling pasti: ditandai orang, nomor WhatsApp toko IW, anggota grup internal, nama kontak.
  * Tanda yang masih bisa salah tidak langsung dibuang ke internal, tetapi masuk "Perlu dicek" supaya customer tidak hilang.
  */
+const TANPA_KATA = [];
 export function kenaliSesi(s, daftar, setelan) {
   const n = s.nomor;
   const d = daftar || {};
@@ -461,9 +462,12 @@ export function kenaliSesi(s, daftar, setelan) {
     const kata = kontak || wa || kataKena(nama, setelan.kataNamaRagu) || kataKena(namaWa, setelan.kataNamaRagu);
     if (kata) ragu = `Nama kontak memuat "${kata}"`;
   }
+  // Toko yang memulai chat ke penjual makanan atau keperluan harian: biasanya kru yang berbelanja memakai HP toko.
+  const penjual = !customer && !s.awalMasuk && (kataKena(nama, setelan.kataNamaPenjual || TANPA_KATA) || kataKena(namaWa, setelan.kataNamaPenjual || TANPA_KATA));
   // Hasil yang sudah ditandai kru berarti chatnya sudah dibaca orang: tidak perlu dicek lagi.
   if (!s.hasil) {
     if (ragu) return cek(ragu);
+    if (penjual) return cek(`Toko yang memulai chat, dan nama kontak memuat "${penjual}"`);
     if (!(customer && disimpan)) {
       if (s.kataDalam) return cek(`Isi chat memuat "${s.kataDalam}"`, s.kataDalam);
       const banyak = d.multi?.[n] || 0;
@@ -557,9 +561,13 @@ export function responBerjalan(sesi, cariToko, setelan, now = Date.now()) {
   }
   return { rata: bagi(total, dibalas + belum), dibalas, belum, n: dibalas + belum };
 }
-/** Menunggu balasan yang masih relevan: chat terakhir belum lewat 48 jam. Yang perlu dicek ikut, karena bisa saja customer. */
+/**
+ * Menunggu balasan yang masih relevan: chat terakhir belum lewat 48 jam. Yang perlu dicek ikut bila orangnya yang chat lebih dulu,
+ * karena bisa saja customer. Yang perlu dicek dan dimulai toko tidak ikut sampai dipastikan customer: biasanya supplier, kurir, atau penjual makanan.
+ */
 export function menungguBalasan(s, now = Date.now()) {
-  return masihMenunggu(s) && jenisSesi(s) !== "internal" && s.hasil !== "bukan" && now - s.akhir < MAKS_TUNGGU;
+  const jenis = jenisSesi(s);
+  return masihMenunggu(s) && jenis !== "internal" && !(jenis === "cek" && !s.awalMasuk) && s.hasil !== "bukan" && now - s.akhir < MAKS_TUNGGU;
 }
 /** Lama menunggu dalam detik jam buka. */
 export const lamaMenunggu = (s, now, toko, setelan) => (s.menungguSejak ? detikBuka(s.menungguSejak, now, toko, setelan) : 0);

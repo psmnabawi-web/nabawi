@@ -32,6 +32,7 @@ Leads = customer yang chat lebih dulu **dan** bertanya, atau menyebut barang, ha
 | 3 | Anggota grup WhatsApp internal | Internal |
 | 4 | Kontak di HP toko memuat kata internal, misalnya SCM, Kru, Kepala Toko | Internal |
 | 5 | Kontak memuat kata yang meragukan, misalnya Gudang, Sales, Kurir | Perlu dicek |
+| 5a | Toko yang memulai chat, dan nama kontaknya memuat penjual makanan atau keperluan harian, misalnya Donat, Warung, Galon | Perlu dicek |
 | 6 | Isi chat berisi urusan dalam, misalnya mutasi stok, setoran, shift, tukar faktur, lamaran kerja | Perlu dicek |
 | 7 | Yang menulis menyebut customer sebagai orang lain ("ada customer nanya jotun"), atau memperkenalkan diri dari supplier, kurir, atau gudang ("saya Rudi dari Avian") | Perlu dicek |
 | 8 | Nomor yang sama chat ke 3 toko atau lebih dalam 30 hari | Perlu dicek |
@@ -39,6 +40,8 @@ Leads = customer yang chat lebih dulu **dan** bertanya, atau menyebut barang, ha
 | 10 | Selain itu | Customer |
 
 - **Internal** tidak dihitung leads, respon, atau konversi. **Perlu dicek** belum dihitung sampai ada yang memilih customer atau internal, cukup sekali untuk setiap nomor.
+- Kru yang memesan makanan atau keperluan toko memakai HP toko (aturan 5a) bukan customer. Penjual makanan yang chat lebih dulu tetap customer, karena bisa saja ia membeli cat. Kalau nama kontaknya tidak memberi petunjuk, tandai nomornya Internal dari rincian chat, cukup sekali.
+- Chat **Perlu dicek** yang dimulai toko tidak dihitung menunggu balasan sampai dipastikan customer. Yang orangnya chat lebih dulu tetap dihitung, karena bisa saja customer.
 - Customer yang baru menulis salam, atau hanya memberi kabar seperti "saya sudah di parkiran", masuk **Belum bertanya**, belum leads. Waktu balasnya tetap dinilai.
 - Pesan suara tidak bisa dibaca aplikasi. Chatnya dihitung leads bila jawaban kru membahas barang atau harga, atau bila kru menandai hasilnya.
 - Orang dalam yang bertanya persis seperti customer dari nomor pribadi yang belum dikenal ("stok catylac 5 kg ada berapa?") tidak bisa dibedakan dari isinya. Yang pasti adalah nomornya: daftarkan lewat grup WhatsApp internal, nama kontak di HP toko, atau impor Excel di Nomor Internal.
@@ -172,6 +175,6 @@ npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa
 npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-penghubung.mjs"  # penghubung bersama aplikasinya, butuh Playwright
 ```
 
-`test/alur-penghubung.mjs` memakai jam yang sebenarnya dan membuat satu chat 3 menit sebelum "sekarang". Bila dijalankan dalam 5 menit sesudah jam kirim laporan (12.00 atau 17.00 WIB), chat itu jatuh di rentang laporan sebelumnya dan langkah pratinjau gagal. Jalankan lagi sesudahnya.
+`test/alur-penghubung.mjs` memakai jam yang sebenarnya dan membuat satu chat 3 menit sebelum "sekarang". Bila dijalankan dalam 5 menit sesudah jam 12.00 WIB, atau sesudah jam 17.00 WIB sampai tengah malam, chat itu jatuh di luar rentang laporan yang sedang berjalan dan langkah pratinjau (langkah 12) gagal. Jalankan di jam buka toko.
 
 `test/uji-mesin.mjs` memasang penghubung di mesin Linux sungguhan lalu meminta QR ke server WhatsApp yang asli. Uji ini mengubah sistem, jadi hanya dijalankan di GitHub Actions.

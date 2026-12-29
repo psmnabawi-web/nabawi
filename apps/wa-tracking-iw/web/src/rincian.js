@@ -79,7 +79,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
     atas.hidden = customer;
     bawah.hidden = !customer || !bisa;
     if (s.jenis === "cek")
-      atas.innerHTML = `<div class="siapa">${ikon("cekOrang", 24)}<div><h3>Customer atau internal?</h3><p>${esc(s.sebabJenis)}. Belum dihitung leads sampai dipastikan. ${bisa ? "Cukup sekali, berlaku untuk nomor ini di semua toko." : "Kepala Toko yang memastikan. Bila ini memang calon pembeli, Anda juga bisa langsung menandai hasilnya di bawah."}</p>${bisa ? tombolKenali(s.id, { kecil: false }) : ""}</div></div>`;
+      atas.innerHTML = `<div class="siapa">${ikon("cekOrang", 24)}<div><h3>Customer atau internal?</h3><p>${esc(s.sebabJenis)}. Belum dihitung leads${s.awalMasuk ? "" : " dan menunggu balasan"} sampai dipastikan. ${bisa ? "Cukup sekali, berlaku untuk nomor ini di semua toko." : "Kepala Toko yang memastikan. Bila ini memang calon pembeli, Anda juga bisa langsung menandai hasilnya di bawah."}</p>${bisa ? tombolKenali(s.id, { kecil: false }) : ""}</div></div>`;
     else if (!customer)
       atas.innerHTML = `<div class="siapa dalam">${ikon("internal", 24)}<div><h3>Internal, ${esc(BAGIAN[s.bagian] || BAGIAN.lain)}</h3><p>${esc(s.sebabJenis)}. Tidak dihitung leads, respon, dan konversi.</p>${bisa ? `<span class="kenali"><button class="btn btn-garis btn-kecil" data-kenali="customer" data-untuk="${esc(s.id)}">${ikon("customer", 16)}Ini customer</button><button class="btn btn-teks" data-ganti-bagian>Ganti bagian</button></span>` : ""}</div></div>`;
     if (!bawah.hidden)

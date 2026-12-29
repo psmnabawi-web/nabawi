@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SETELAN_AWAL as S, TOKO_AWAL, setelanDisimpan } from "../shared/defaults.mjs";
+import { DAFTAR_KATA, SETELAN_AWAL as S, TOKO_AWAL, setelanDisimpan } from "../shared/defaults.mjs";
 import * as E from "../shared/engine.mjs";
 import { daftarJam, durasi, grupRekap, jadwalKirim, kirimanBerikutnya, rentangKini, tanggalPanjang, teksLaporanManajemen, teksLaporanToko } from "../shared/laporan.mjs";
 import { CONTOH_CHAT } from "./bantu/contoh-chat.mjs";
@@ -622,4 +622,40 @@ test("chat yang sudah dilayani di luar chat tidak dihitung menunggu, sampai cust
   const r = E.responBerjalan(hasil, () => toko, S, now);
   assert.deepEqual([r.dibalas, r.belum], [1, 3], "a dan e tidak ikut rata-rata, f tetap dihitung dengan waktu balasnya");
   assert.equal(E.leadSah(dari("a")), true, "tetap leads");
+});
+
+test("toko yang memulai chat ke penjual makanan: perlu dicek, tidak dihitung menunggu balasan", () => {
+  const now = E.dariWib("2026-12-29", "18:20");
+  const dasar = { toko: "ARIFIN", mulai: now - 5 * 3600e3, akhir: now - 3600e3, tanya: true, menunggu: true, menungguSejak: now - 3600e3, respon: null, nKeluar: 3, hasil: "" };
+  const s = (id, nomor, x) => ({ ...dasar, id, nomor, kontak: `ARIFIN_${nomor}`, ...x });
+  const daftar = [
+    s("jajan", "6281200000021", { nama: "Donat Madu", awalMasuk: false }), // kru memesan makanan memakai HP toko
+    s("jajanWa", "6281200000022", { nama: "", namaWa: "Warung Nasi Uni", awalMasuk: false }), // nomornya tidak disimpan, namanya dari WhatsApp
+    s("pembeli", "6281200000023", { nama: "Bu Rina Catering", awalMasuk: true }), // penjual makanan yang chat lebih dulu: tetap customer
+    s("tukang", "6281200000024", { nama: "Pak Budi Tukang Bakso", awalMasuk: false }), // nama kontak menandakan customer
+    s("follow", "6281200000025", { nama: "Pak Hendra", awalMasuk: false }), // follow up biasa ke customer
+    s("kurir", "6281200000026", { nama: "Kurir JNE Andi", awalMasuk: false }), // meragukan dan dimulai toko: tidak dihitung menunggu
+    s("kurirMasuk", "6281200000027", { nama: "Kurir JNE Budi", awalMasuk: true }), // meragukan tetapi orangnya yang chat lebih dulu: tetap dihitung
+    s("ditandai", "6281200000028", { nama: "Kopi Kenangan", awalMasuk: false, hasil: "tidak", alasan: "tanya" }), // hasilnya sudah ditandai orang
+  ];
+  const hasil = E.kenaliSemua(daftar, {}, S);
+  const dari = (id) => hasil.find((x) => x.id === id);
+  assert.deepEqual(hasil.map((x) => x.jenis), ["cek", "cek", "customer", "customer", "customer", "cek", "cek", "customer"]);
+  assert.match(dari("jajan").sebabJenis, /Toko yang memulai chat, dan nama kontak memuat "donat"/);
+  assert.match(dari("jajanWa").sebabJenis, /memuat "(warung|nasi)"/);
+  assert.deepEqual(hasil.filter((x) => E.menungguBalasan(x, now)).map((x) => x.id), ["pembeli", "tukang", "follow", "kurirMasuk", "ditandai"]);
+  assert.equal(E.rekap(hasil, S, now).menunggu, 5);
+  assert.deepEqual(E.tandaSesi(dari("jajan"), S, now, toko), [], "tidak ada tanda menunggu");
+  // Sesudah dipastikan orang, tandanya yang berlaku.
+  const pasti = E.kenaliSemua(daftar, { isi: { "6281200000021": { bagian: "lain", oleh: "Admin" } }, customer: { "6281200000022": { oleh: "Admin" } } }, S);
+  assert.deepEqual([pasti[0].jenis, pasti[1].jenis], ["internal", "customer"]);
+  assert.deepEqual([E.menungguBalasan(pasti[0], now), E.menungguBalasan(pasti[1], now)], [false, true]);
+  // Daftar katanya bisa diubah admin, dan pengaturan lama tanpa daftar ini tidak membuat galat.
+  const { kataNamaPenjual: _k, ...lama } = S;
+  assert.equal(E.kenaliSemua([daftar[0]], {}, lama)[0].jenis, "customer");
+  assert.ok(DAFTAR_KATA.some((x) => x.kunci === "kataNamaPenjual"), "daftarnya tampil di Pengaturan");
+  // Kru menulis pesanan makanannya: terbaca dari isi chat walaupun nama kontaknya tidak memberi petunjuk.
+  const p = (arah, teks, menit) => ({ id: `${arah}${menit}`, arah, tipe: "teks", teks, at: now - (120 - menit) * 60e3 });
+  const h = E.hitungSesi([p("keluar", "kak pesan nasi bungkus 3 ya", 0), p("masuk", "siap kak, pakai sambal?", 5)], toko, S, {});
+  assert.equal(h.kataDalam, "nasi bungkus");
 });

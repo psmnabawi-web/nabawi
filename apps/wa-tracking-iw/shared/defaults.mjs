@@ -177,6 +177,14 @@ export const SETELAN_AWAL = {
   ],
   // Nama kontak yang menandakan customer, walaupun ada kata di dua daftar di atas.
   kataNamaCustomer: ["cust", "customer", "costumer", "pelanggan", "plg", "konsumen", "langganan", "pembeli", "tukang", "kontraktor", "pemborong", "proyek", "project", "developer", "arsitek", "interior"],
+  // Nama kontak penjual makanan, minuman, dan keperluan harian (ASUMSI). Hanya dipakai bila toko yang memulai chat:
+  // biasanya kru yang berbelanja memakai HP toko. Masuk "Perlu dicek" dan tidak dihitung menunggu balasan.
+  // Penjual makanan yang chat lebih dulu tetap customer, karena bisa saja ia membeli cat.
+  kataNamaPenjual: [
+    "donat", "donut", "kue", "roti", "bakery", "bakso", "mie ayam", "mi ayam", "nasi", "warung", "warteg", "rumah makan", "kantin", "catering", "katering", "kopi", "coffee", "es teh", "jus", "juice", "boba",
+    "ayam", "geprek", "sate", "soto", "gorengan", "martabak", "pecel", "bubur", "lontong", "seblak", "cilok", "siomay", "batagor", "dimsum", "pentol", "rujak", "snack", "jajan", "jajanan", "makanan", "minuman",
+    "galon", "depot air", "laundry", "pulsa", "fotocopy", "fotokopi", "gofood", "grabfood", "shopeefood",
+  ],
   // Ditulis orang yang chat ke toko, dan biasanya bukan customer. Masuk "Perlu dicek".
   // Yang menyebut customer sebagai orang lain ("ada customer nanya") dan yang memperkenalkan diri dari supplier atau kurir ("saya Rudi dari Avian")
   // terbaca sendiri, lihat bukanPembeli di engine.mjs.
@@ -208,6 +216,8 @@ export const SETELAN_AWAL = {
     "stok opname", "stock opname", "stokopname", "opname", "mutasi stok", "mutasi stock", "mutasi barang", "transfer stok", "transfer stock", "retur gudang", "retur ke gudang", "selisih stok", "selisih stock",
     "setoran", "selisih kas", "kas kecil", "petty cash", "tutup kasir", "buka kasir", "omset*", "omzet*", "laporan harian", "laporan mingguan", "laporan penjualan", "laporan stok", "laporan closing",
     "absen*", "lembur*", "briefing", "shift*", "gaji*", "kasbon*", "reimburse*", "lowongan*", "bagian hrga", "bagian hrd", "bagian pembelian", "bagian purchasing",
+    // kru berbelanja makanan memakai HP toko
+    "jajan", "nasi bungkus", "nasi kotak", "gofood", "grabfood", "shopeefood",
   ],
 
   // Alasan tidak closing. "Warna tidak bisa dibuat" khusus toko cat (ASUMSI).
@@ -242,6 +252,7 @@ export const DAFTAR_KATA = [
   { kunci: "kataNamaInternal", kelompok: "siapa", nama: "Nama kontak internal", ket: "Dicari di nama kontak yang disimpan di HP toko. Nomornya langsung masuk Internal, tidak dihitung Leads." },
   { kunci: "kataNamaRagu", kelompok: "siapa", nama: "Nama kontak yang meragukan", ket: "Bisa supplier, sales, atau kurir. Masuk Perlu dicek sampai ada yang memastikan." },
   { kunci: "kataNamaCustomer", kelompok: "siapa", nama: "Nama kontak customer", ket: "Nama dengan kata ini tetap customer, walaupun ada kata di dua daftar di atas." },
+  { kunci: "kataNamaPenjual", kelompok: "siapa", nama: "Nama kontak penjual makanan dan keperluan toko", ket: "Hanya dipakai bila toko yang memulai chat, misalnya kru memesan makanan. Chatnya masuk Perlu dicek dan tidak dihitung menunggu balasan." },
   { kunci: "kataInternal", kelompok: "siapa", nama: "Isi chat yang bukan dari customer", ket: "Ditulis orang yang chat ke toko: mutasi stok, setoran, shift, sales, kurir, lamaran kerja. Chatnya masuk Perlu dicek." },
   { kunci: "kataInternalKru", kelompok: "siapa", nama: "Isi balasan kru ke orang dalam", ket: "Ditulis kru toko, misalnya membahas opname atau setoran. Chatnya masuk Perlu dicek." },
   { kunci: "kataSapa", kelompok: "siapa", nama: "Sapaan", ket: "Chat yang isinya hanya kata-kata ini pasti belum dihitung Leads." },
