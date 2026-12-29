@@ -88,6 +88,23 @@ export function riwayatUbah(audit, pengguna) {
     });
 }
 
+/**
+ * Kunci laporan grup: selama dokumen wtLaporan/kunci ada, hanya akun di dalamnya yang bisa mengubah jam kirim dan grup (dijaga aturan database).
+ * minta = "admin-pertama" (pasang untuk akun admin yang dibuat paling dulu), "lepas", atau kosong (tidak disentuh).
+ * Hasilnya { aksi: "pasang" | "lepas" | "", uid, kabar }. Nama orang tidak pernah masuk kabar.
+ */
+export function aturKunci(minta, kunciKini, pengguna) {
+  const admin = pengguna.filter((u) => u.peran === "admin" && u.aktif !== false).sort((a, b) => a.dibuat - b.dibuat || (a.uid < b.uid ? -1 : 1));
+  const ke = kunciKini?.uid ? admin.findIndex((u) => u.uid === kunciKini.uid) : -1;
+  const kini = !kunciKini?.uid ? "tidak ada" : ke >= 0 ? `menyala untuk akun admin ke-${ke + 1} dari ${admin.length}` : "menyala untuk akun yang sekarang bukan admin aktif";
+  if (!minta) return { aksi: "", kabar: `kunci laporan grup: ${kini}` };
+  if (minta === "lepas") return kunciKini?.uid ? { aksi: "lepas", kabar: `kunci laporan grup ${kini}, akan dilepas` } : { aksi: "", kabar: "kunci laporan grup: tidak ada, tidak ada yang dilepas" };
+  if (minta !== "admin-pertama") throw new Henti("Isi kunci di permintaan tidak dikenal. Pakai admin-pertama atau lepas.");
+  if (!admin.length) throw new Henti("Tidak ada akun admin aktif untuk memegang kunci.");
+  if (kunciKini?.uid === admin[0].uid) return { aksi: "", kabar: `kunci laporan grup sudah ${kini}` };
+  return { aksi: "pasang", uid: admin[0].uid, kabar: `kunci laporan grup ${kini}, akan dipasang untuk akun admin ke-1 dari ${admin.length} (yang dibuat paling dulu)` };
+}
+
 /* ---------- Firestore lewat REST ---------- */
 const biasa = (v) => {
   if (v?.mapValue) return bacaIsi(v.mapValue.fields);
@@ -123,37 +140,54 @@ async function jalan() {
     api("POST", `${alamat}:runQuery`, { structuredQuery: { from: [{ collectionId: "wtAudit" }], where: { fieldFilter: { field: { fieldPath: "at" }, op: "GREATER_THAN_OR_EQUAL", value: { timestampValue: awalHari } } }, orderBy: [{ field: { fieldPath: "at" }, direction: "DESCENDING" }], limit: 1000 } }),
     api("GET", `${alamat}/wtPengguna?pageSize=200`),
   ]);
-  if (aud.ok && org.ok && Array.isArray(aud.j)) {
+  const pengguna = org.ok ? (org.j.documents || []).map((d) => ({ uid: d.name.split("/").pop(), ...(({ peran, aktif, nama, dibuatAt }) => ({ peran, aktif, nama, dibuat: Date.parse(dibuatAt || d.createTime) || 0 }))(bacaIsi(d.fields)) })) : null;
+  if (aud.ok && pengguna && Array.isArray(aud.j)) {
     const audit = aud.j.filter((x) => x.document).map((x) => bacaIsi(x.document.fields)).map((x) => ({ ...x, at: Date.parse(x.at) }));
-    const pengguna = (org.j.documents || []).map((d) => ({ uid: d.name.split("/").pop(), peran: bacaIsi(d.fields).peran, dibuat: Date.parse(bacaIsi(d.fields).dibuatAt || d.createTime) || 0 }));
     const baris = riwayatUbah(audit, pengguna);
     catat(`Perubahan laporan grup hari ini: ${baris.length || "tidak ada"}`);
     baris.slice(0, 12).forEach((b) => catat(`  ${b}`));
   } else catat("Riwayat perubahan hari ini tidak terbaca.");
 
   const { baru, kabar, ringkas } = susun(lap, daftar, minta);
+  // Kunci: dokumen tersendiri, supaya aplikasi tidak bisa memasang atau melepasnya.
+  const kunciDok = await api("GET", `${alamat}/wtLaporan/kunci`);
+  if (!kunciDok.ok && kunciDok.status !== 404) throw new Henti("Kunci laporan grup tidak terbaca.");
+  if (minta.kunci && !pengguna) throw new Henti("Daftar akun tidak terbaca, jadi kunci tidak diubah.");
+  const kunci = aturKunci(minta.kunci || "", kunciDok.ok ? bacaIsi(kunciDok.j.fields) : null, pengguna || []);
+  kabar.push(kunci.kabar);
   kabar.forEach((k) => catat(k[0].toUpperCase() + k.slice(1)));
-  if (!Object.keys(baru).length) return catat("Tidak ada yang perlu diubah.");
+  if (!Object.keys(baru).length && !kunci.aksi) return catat("Tidak ada yang perlu diubah.");
   if (minta.terapkan !== true) return catat("Belum diterapkan: ini baru pemeriksaan.");
   const [a, b, c] = versi.split("+")[0].split(".").map(Number);
   const cukup = [a, b, c].every(Number.isFinite) && (a - VERSI_PENGHUBUNG[0] || b - VERSI_PENGHUBUNG[1] || c - VERSI_PENGHUBUNG[2]) >= 0;
   if (!cukup) throw new Henti("Penghubung yang menyala belum versi baru, jadi pengaturannya belum diubah.");
 
-  const r = await api("POST", `${alamat}:commit`, {
-    writes: [
+  const catatan = (aksi, isi) => ({
+    update: { name: `${dasar}/wtAudit/atur${randomBytes(8).toString("hex")}`, fields: { uid: tulisIsi(""), nama: tulisIsi(minta.oleh), peran: tulisIsi("admin"), aksi: tulisIsi(aksi), toko: tulisIsi(""), ringkas: tulisIsi(isi.slice(0, 300)) } },
+    updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }],
+    currentDocument: { exists: false },
+  });
+  const writes = [];
+  if (Object.keys(baru).length)
+    writes.push(
       {
         update: { name: `${dasar}/wtLaporan/config`, fields: { ...Object.fromEntries(Object.entries(baru).map(([k, v]) => [k, tulisIsi(v)])), diubahOleh: tulisIsi(minta.oleh) } },
         updateMask: { fieldPaths: [...Object.keys(baru), "diubahOleh"] },
         updateTransforms: [{ fieldPath: "diubahAt", setToServerValue: "REQUEST_TIME" }],
         currentDocument: { updateTime: config.j.updateTime }, // bila admin menyimpan di saat yang sama, tidak ada yang tertimpa
       },
-      {
-        update: { name: `${dasar}/wtAudit/atur${randomBytes(8).toString("hex")}`, fields: { uid: tulisIsi(""), nama: tulisIsi(minta.oleh), peran: tulisIsi("admin"), aksi: tulisIsi("Ubah laporan grup"), toko: tulisIsi(""), ringkas: tulisIsi(ringkas.slice(0, 300)) } },
-        updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }],
-        currentDocument: { exists: false },
-      },
-    ],
-  });
+      catatan("Ubah laporan grup", ringkas),
+    );
+  if (kunci.aksi === "pasang") {
+    const pemegang = pengguna.find((u) => u.uid === kunci.uid);
+    writes.push(
+      { update: { name: `${dasar}/wtLaporan/kunci`, fields: { uid: tulisIsi(kunci.uid), nama: tulisIsi(pemegang.nama || ""), oleh: tulisIsi(minta.oleh) } }, updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }] },
+      catatan("Kunci laporan grup", `Jam kirim dan grup tujuan hanya bisa diubah dari akun ${pemegang.nama || "pemilik"}`),
+    );
+  } else if (kunci.aksi === "lepas") {
+    writes.push({ delete: `${dasar}/wtLaporan/kunci` }, catatan("Lepas kunci laporan grup", "Semua admin bisa mengubah jam kirim dan grup tujuan lagi"));
+  }
+  const r = await api("POST", `${alamat}:commit`, { writes });
   if (!r.ok) throw new Henti(`Pengaturan tidak tersimpan (HTTP ${r.status}). Jalankan lagi.`);
   catat("Tersimpan, dan tercatat di riwayat aktivitas aplikasi.");
 }

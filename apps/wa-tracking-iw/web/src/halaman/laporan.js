@@ -1,5 +1,5 @@
 // Pengaturan, bagian Laporan grup: nomor pengirim, grup tujuan, jam kirim, pratinjau, dan riwayat kirim.
-import { $, $$, esc, ikon, kapan, kosong, pil, sibuk, tanya, titik, toast } from "../ui.js";
+import { $, $$, esc, ikon, kapan, kapanKalimat, kosong, pil, sibuk, tanya, titik, toast } from "../ui.js";
 import { cariToko, sekarang, st, tanggalIni, tokoKu } from "../state.js";
 import { muatSesi } from "../muat.js";
 import { JENIS, penghubungHidup, tautkan } from "./whatsapp.js";
@@ -55,6 +55,14 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   const cariGrup = (id) => cfg.grup.find((g) => g.id === id);
   const adaTujuan = (x) => !!(grupRekap(x).length || Object.keys(x.grupToko || {}).length);
   const rekapDraf = () => grupRekap(draf);
+  /** Pengaturannya dikunci pemilik untuk akun lain: di layar ini hanya bisa dilihat. */
+  const dikunci = () => !!cfg?.kunci && !cfg.kunci.milikku;
+  function ketKunci() {
+    const diubah = cfg.diubahAt ? `Terakhir diubah ${kapanKalimat(cfg.diubahAt, sekarang())}${cfg.diubahOleh ? ` oleh ${esc(cfg.diubahOleh)}` : ""}.` : "";
+    if (!cfg.kunci) return diubah ? `<p class="kecil redup-teks" id="l-diubah">${diubah}</p>` : "";
+    const siapa = esc(cfg.kunci.nama || "pemilik aplikasi");
+    return `<div class="kabar kunci-laporan" id="l-kunci">${ikon("kunci", 18)}<p>${cfg.kunci.milikku ? "<b>Dikunci untuk akun Anda.</b> Admin lain hanya bisa melihat jam kirim dan grup tujuan." : `<b>Dikunci oleh ${siapa}.</b> Jam kirim, grup tujuan, dan cara kirim hanya bisa diubah dari akun itu.`} ${diubah}</p></div>`;
+  }
 
   /* ---------- kesiapan ---------- */
   function siapPengirim(hidup) {
@@ -199,8 +207,10 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     const fokus = f?.name ? `[name="${f.name}"]${f.dataset.i ? `[data-i="${f.dataset.i}"]` : ""}` : "";
     const perToko = Object.keys(draf.grupToko).length;
     const buka = (k, bawaan) => ($(`[data-lipat="${k}"]`, kotak)?.open ?? bawaan ? "open" : "");
-    kotak.innerHTML = `<section class="kartu"><header class="kartu-kepala tumpuk-hp"><div><h2>Grup dan jam kirim</h2><p>Berlaku setelah ditekan Simpan</p></div><button type="button" class="btn btn-garis btn-kecil" data-grup>${ikon("ulang", 16)}Perbarui daftar grup</button></header>
-      <div class="form">
+    const kunci = dikunci();
+    kotak.innerHTML = `<section class="kartu"><header class="kartu-kepala tumpuk-hp"><div><h2>Grup dan jam kirim</h2><p>${kunci ? "Hanya bisa dilihat dari akun ini" : "Berlaku setelah ditekan Simpan"}</p></div><button type="button" class="btn btn-garis btn-kecil" data-grup>${ikon("ulang", 16)}Perbarui daftar grup</button></header>
+      ${ketKunci()}
+      <fieldset class="form polos" ${kunci ? "disabled" : ""}>
         <label class="centang"><input type="checkbox" name="aktif" ${draf.aktif ? "checked" : ""}><span><b>Kirim laporan ke grup secara otomatis</b></span></label>
         <label class="isian"><span>Grup untuk rekap semua toko</span>${pilihGrup("g-manajemen", draf.grupManajemen, "Grup untuk rekap semua toko")}<small id="l-ket-grup">${ketGrup()}</small></label>
         <div class="isian" id="l-grup-lain"></div>
@@ -217,8 +227,8 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
           <div class="isian lipat-ket" data-fonnte ${draf.lewat === "fonnte" ? "" : "hidden"}><span>Token Fonnte ${cfg.tokenAda ? pil("Sudah diisi", "baik") : pil("Belum diisi", "awas")}</span>
             <div class="deret-isian"><input class="inp" type="password" id="l-token" aria-label="Token Fonnte" placeholder="${cfg.tokenAda ? "Ganti token" : "Tempel token di sini"}" autocomplete="new-password" maxlength="100"><button type="button" class="btn btn-garis" data-token>Simpan token</button></div><small>Disimpan di server, tidak bisa dibaca lagi dari aplikasi.</small></div></details>
         <div class="salah" role="alert"></div>
-        <div class="aksi" style="margin:0"><button class="btn btn-utama">Simpan laporan grup</button></div>
-      </div></section>`;
+        ${kunci ? "" : `<div class="aksi" style="margin:0"><button class="btn btn-utama">Simpan laporan grup</button></div>`}
+      </fieldset></section>`;
     gambarJam();
     gambarGrupLain();
     if (fokus) $(fokus, kotak)?.focus({ preventScroll: true });
@@ -272,6 +282,7 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     const salah = $(".salah", el);
     const tolak = (x) => void (salah.textContent = x);
     tolak("");
+    if (dikunci()) return tolak("Pengaturan ini dikunci. Hanya akun pemegang kuncinya yang bisa mengubah.");
     if (draf.jadwal !== "waktu" && (draf.jam.some((x) => !POLA.jam.test(x)) || new Set(draf.jam).size !== draf.jam.length)) return tolak("Jam kirim belum benar. Isi semua jam, dan jangan ada yang sama.");
     if (draf.aktif && !adaTujuan(draf)) return tolak("Pilih grup tujuannya dulu, atau hilangkan centang Kirim laporan ke grup.");
     if (draf.aktif && draf.lewat === "fonnte" && !cfg.tokenAda) return tolak("Isi token Fonnte dulu.");
@@ -377,12 +388,18 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
       }
   };
 
-  const isiForm = () => JSON.stringify([dari(cfg), cfg.grup, !!cfg.tokenAda]);
+  const isiForm = () => JSON.stringify([dari(cfg), cfg.grup, !!cfg.tokenAda, cfg.kunci, cfg.diubahAt, cfg.diubahOleh]);
   const lepas = st.data.tontonLaporan((x) => {
     const awal = !cfg;
     const lama = awal ? "" : isiForm();
     cfg = { ...x, grup: x.grup || [], log: x.log || [] };
     if (awal || !kotor()) draf = dari(cfg);
+    else if (dikunci()) {
+      // Dikunci selagi layar ini terbuka: isian yang belum disimpan dibuang, yang tampil adalah yang tersimpan.
+      draf = dari(cfg);
+      ditebak = false;
+      aturKotor(false);
+    }
     // Baru pertama kali diatur: grup yang namanya cocok dipilihkan, tinggal ditekan Simpan.
     const tebakan = !cfg.pernahDisimpan && !draf.grupManajemen && tebakGrup(cfg.grup);
     if (tebakan) {

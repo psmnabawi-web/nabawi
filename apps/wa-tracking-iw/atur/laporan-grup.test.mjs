@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { LAPORAN_AWAL } from "../shared/defaults.mjs";
-import { cariGrup, kata, rapat, riwayatUbah, susun } from "./laporan-grup.mjs";
+import { aturKunci, cariGrup, kata, rapat, riwayatUbah, susun } from "./laporan-grup.mjs";
 
 const sidik = (t) => createHash("sha256").update(t).digest("hex");
 const G = (n) => `12036300000000000${n}@g.us`;
@@ -82,4 +82,24 @@ test("riwayat perubahan: akun admin disebut dengan nomor urut, tanpa nama orang 
     "08.16 WIB lewat aplikasi oleh akun admin ke-2 dari 2 (urutan dibuat), jam kirim 09.00 11.00 14.00 16.00",
   ]);
   assert.ok(!/Orang|Rahasia|Grup Lain|12\.30/.test(baris.join(" ")));
+});
+
+test("kunci laporan grup: dipasang untuk akun admin yang dibuat paling dulu, tanpa menyebut nama", () => {
+  const pengguna = [
+    { uid: "u2", peran: "admin", nama: "Orang Kedua", dibuat: 200 },
+    { uid: "u1", peran: "admin", nama: "Orang Pertama", dibuat: 100 },
+    { uid: "u0", peran: "admin", nama: "Sudah Dimatikan", dibuat: 10, aktif: false },
+    { uid: "u3", peran: "penaut", nama: "Akun Toko", dibuat: 50 },
+  ];
+  assert.deepEqual(aturKunci("", null, pengguna), { aksi: "", kabar: "kunci laporan grup: tidak ada" });
+  const pasang = aturKunci("admin-pertama", null, pengguna);
+  assert.equal(pasang.aksi, "pasang");
+  assert.equal(pasang.uid, "u1");
+  assert.equal(aturKunci("admin-pertama", { uid: "u1" }, pengguna).aksi, "");
+  assert.equal(aturKunci("admin-pertama", { uid: "u2" }, pengguna).uid, "u1");
+  assert.equal(aturKunci("lepas", { uid: "u1" }, pengguna).aksi, "lepas");
+  assert.equal(aturKunci("lepas", null, pengguna).aksi, "");
+  assert.throws(() => aturKunci("siapa-saja", null, pengguna));
+  assert.throws(() => aturKunci("admin-pertama", null, pengguna.filter((u) => u.peran !== "admin")));
+  for (const x of [aturKunci("", { uid: "u2" }, pengguna), pasang, aturKunci("lepas", { uid: "u9" }, pengguna)]) assert.ok(!/Orang|Akun Toko|Dimatikan/.test(x.kabar), x.kabar);
 });

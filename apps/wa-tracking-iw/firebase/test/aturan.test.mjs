@@ -15,6 +15,7 @@ const T = () => serverTimestamp();
 
 const orang = {
   adm: { nama: "Admin Uji", username: "admin.uji", peran: "admin", toko: "ALL" },
+  adm2: { nama: "Admin Kedua", username: "admin.dua", peran: "admin", toko: "ALL" },
   mnj: { nama: "Manajemen Uji", username: "mnj.uji", peran: "manager", toko: "ALL" },
   spv: { nama: "SPV Uji", username: "spv.uji", peran: "manager", toko: ["ARIFIN", "TJ"] },
   kep: { nama: "Kepala Uji", username: "kep.uji", peran: "leader", toko: ["ARIFIN"] },
@@ -400,6 +401,27 @@ test("Laporan grup dan token: hanya admin, token tidak pernah bisa dibaca", asyn
     await assertFails(setDoc(doc(db(uid), "wtLaporan", "config"), c()));
     await assertFails(setDoc(doc(db(uid), "wtRahasia", "fonnte"), { token: "token-uji-1234", uid, at: T() }));
   }
+});
+
+test("Laporan grup dikunci: hanya akun pemegang kunci yang bisa mengubah, kuncinya tidak bisa disentuh dari aplikasi", async () => {
+  const c = (x = {}) => ({ aktif: true, jadwal: "harian", jam: ["12:00", "17:00"], grupManajemen: "120363000000000000@g.us", grupToko: {}, diubahAt: T(), diubahOleh: "Admin Uji", ...x });
+  const kunci = (isi) => env.withSecurityRulesDisabled((k) => (isi ? setDoc(doc(k.firestore(), "wtLaporan", "kunci"), isi) : deleteDoc(doc(k.firestore(), "wtLaporan", "kunci"))));
+  // Tanpa kunci: kedua admin bisa menyimpan, seperti biasa.
+  await assertSucceeds(setDoc(doc(db("adm2"), "wtLaporan", "config"), c({ jam: ["09:00", "11:00", "14:00", "16:00"] })));
+  await kunci({ uid: "adm", nama: "Admin Uji", at: new Date() });
+  await assertSucceeds(getDoc(doc(db("adm2"), "wtLaporan", "kunci"))); // admin lain boleh tahu siapa pemegangnya
+  await assertSucceeds(getDoc(doc(db("adm2"), "wtLaporan", "config")));
+  await assertFails(setDoc(doc(db("adm2"), "wtLaporan", "config"), c({ jam: ["09:00", "11:00", "14:00", "16:00"] })));
+  await assertFails(setDoc(doc(db("adm2"), "wtLaporan", "config"), { tokenAda: true }, { merge: true }));
+  await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), c()));
+  // Kuncinya sendiri: tidak bisa dibuat, diganti, atau dihapus dari aplikasi, juga oleh pemegangnya.
+  for (const uid of ["adm", "adm2"]) {
+    await assertFails(setDoc(doc(db(uid), "wtLaporan", "kunci"), { uid, nama: "x", at: new Date() }));
+    await assertFails(deleteDoc(doc(db(uid), "wtLaporan", "kunci")));
+  }
+  for (const uid of ["mnj", "kep", "tim"]) await assertFails(getDoc(doc(db(uid), "wtLaporan", "kunci")));
+  await kunci(null);
+  await assertSucceeds(setDoc(doc(db("adm2"), "wtLaporan", "config"), c()));
 });
 
 test("Catatan aktivitas: hanya bisa ditambah atas nama sendiri", async () => {

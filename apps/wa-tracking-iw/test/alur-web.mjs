@@ -472,6 +472,39 @@ try {
   assert.equal(await a.locator("#isi .peringatan", { hasText: "Laporan otomatis" }).count(), 0, "laporan yang sengaja dimatikan tidak diingatkan");
   lulus("Pengaturan tersimpan. Laporan grup terisi jam 12.00 dan 17.00, wajib punya grup tujuan, dan token Fonnte masuk ke tempat yang tidak bisa dibaca aplikasi");
 
+  /* ---------- kunci laporan grup ---------- */
+  // Kunci dipasang pemilik dari luar aplikasi. Untuk akun lain isiannya hanya bisa dilihat, untuk pemegangnya tetap bisa disimpan.
+  await buka(a, "pengaturan");
+  await a.click('[data-tab="laporan"]');
+  await a.locator("#l-form .btn-utama").waitFor();
+  await a.locator("#l-diubah", { hasText: "Terakhir diubah" }).waitFor();
+  await a.locator('#l-form [name="nilai"]').check(); // isian yang belum disimpan
+  await tulisDok("wtLaporan", "kunci", { uid: "akun-pemilik-lain", nama: "Pemilik Uji", at: Date.now() });
+  await a.locator("#l-kunci", { hasText: "Dikunci oleh Pemilik Uji" }).waitFor();
+  assert.equal(await a.locator("#l-form .btn-utama").count(), 0, "tombol simpan hilang selama dikunci");
+  assert.equal(await a.locator('#l-form [name="aktif"]').isDisabled(), true);
+  assert.equal(await a.locator('#l-form [name="jam"]').first().isDisabled(), true);
+  assert.equal(await a.locator('#l-form [name="nilai"]').isChecked(), false, "isian yang belum disimpan dibuang, yang tampil yang tersimpan");
+  await foto(a, "10c-laporan-dikunci");
+  await buka(a, "beranda"); // tidak ditanya soal isian yang belum disimpan
+  await buka(a, "pengaturan");
+  await a.click('[data-tab="laporan"]');
+  const adminUid = (await bacaKoleksi("wtPengguna")).find((u) => u.peran === "admin").id;
+  await tulisDok("wtLaporan", "kunci", { uid: adminUid, nama: "Pemilik", at: Date.now() });
+  await a.locator("#l-kunci", { hasText: "Dikunci untuk akun Anda" }).waitFor();
+  // Pesan "tersimpan" dari langkah sebelumnya bisa masih tampil, jadi yang ditunggu isi databasenya.
+  const tersimpan = async (nilai) => { for (let i = 0; i < 80 && (await bacaDok("wtLaporan", "config")).nilai !== nilai; i++) await a.waitForTimeout(100); assert.equal((await bacaDok("wtLaporan", "config")).nilai, nilai, "pemegang kunci tetap bisa menyimpan"); };
+  await a.locator('#l-form [name="nilai"]').check();
+  await a.click("#l-form .btn-utama");
+  await tersimpan(true);
+  await a.locator('#l-form [name="nilai"]').uncheck();
+  await a.click("#l-form .btn-utama");
+  await tersimpan(false);
+  await hapusDok("wtLaporan", "kunci");
+  await a.locator("#l-kunci").waitFor({ state: "detached" });
+  await buka(a, "beranda");
+  lulus("Laporan grup dikunci: akun lain hanya bisa melihat, pemegang kunci tetap bisa menyimpan, dan kunci yang dilepas langsung terbuka");
+
   /* ---------- reset sandi, nonaktif, hapus ---------- */
   await buka(a, "pengguna");
   const barisUser = (u) => a.locator("#p-isi tr", { hasText: u });

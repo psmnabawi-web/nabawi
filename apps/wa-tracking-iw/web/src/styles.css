@@ -430,6 +430,14 @@ button.chip:hover { transform: translateY(-2px); border-color: var(--garis-2); b
 .peringatan > .ik { color: var(--bahaya); }
 .peringatan p { flex: 1 1 260px; }
 .kabar { background: var(--baik-lembut); border: 1px solid var(--baik-garis); border-radius: 14px; padding: 10px 16px; }
+/* Kunci laporan grup: catatan di atas isian, dan isian yang hanya bisa dilihat. */
+.kunci-laporan { background: var(--info-lembut); border-color: var(--info-garis); margin-bottom: 14px; flex-wrap: nowrap; align-items: flex-start; }
+.kunci-laporan > .ik { color: var(--info); flex: none; margin-top: 2px; }
+.kunci-laporan p { flex: 1 1 auto; min-width: 0; }
+#l-diubah { margin: -2px 0 12px; }
+fieldset.polos { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.polos:disabled { opacity: 0.72; }
+fieldset.polos:disabled .inp, fieldset.polos:disabled .centang, fieldset.polos:disabled .pilihan label { cursor: not-allowed; }
 
 /* ---------- rincian chat ---------- */
 .fakta { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 12px 18px; }

@@ -254,8 +254,14 @@ service cloud.firestore {
           && (!('grupToko' in d) || (d.grupToko is map && d.grupToko.size() <= 60))
           && (!('tokenAda' in d) || d.tokenAda is bool);
       }
+      // Kunci laporan grup: selama dokumen `kunci` ada, hanya akun yang disebut di dalamnya yang boleh mengubah pengaturannya.
+      // Dipasang dan dilepas pemilik lewat alat di folder atur/, tidak bisa dari aplikasi.
+      function terkunci() {
+        return exists(/databases/$(database)/documents/wtLaporan/kunci)
+          && get(/databases/$(database)/documents/wtLaporan/kunci).data.uid != request.auth.uid;
+      }
       allow read: if admin();
-      allow create, update: if admin() && id == 'config' && sah(request.resource.data);
+      allow create, update: if admin() && id == 'config' && sah(request.resource.data) && !terkunci();
       allow delete: if false;
     }
     // Token Fonnte: bisa ditulis admin, tidak bisa dibaca siapa pun dari aplikasi.

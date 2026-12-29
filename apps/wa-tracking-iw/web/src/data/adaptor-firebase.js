@@ -605,12 +605,13 @@ export async function adaptorFirebase() {
 
     /* ---------- laporan grup ---------- */
     tontonLaporan(fn) {
-      const isi = { config: null, status: null, grup: null };
+      const isi = { config: null, status: null, grup: null, kunci: null };
       const kirim = () => {
         if (Object.values(isi).some((x) => x === null)) return;
         const { diubahAt, diubahOleh, ...cfgLaporan } = isi.config;
-        void diubahOleh;
-        fn({ ...structuredClone(LAPORAN_AWAL), ...cfgLaporan, pernahDisimpan: diubahAt !== undefined, log: isi.status.log || [], grup: isi.grup.daftar || [] });
+        // Kunci dipasang pemilik lewat alat di folder atur/. Selama ada, hanya akun pemegangnya yang bisa menyimpan (dijaga aturan database).
+        const kunci = isi.kunci.uid ? { nama: String(isi.kunci.nama || ""), milikku: isi.kunci.uid === auth.currentUser?.uid } : null;
+        fn({ ...structuredClone(LAPORAN_AWAL), ...cfgLaporan, pernahDisimpan: diubahAt !== undefined, diubahAt: ms(diubahAt), diubahOleh: String(diubahOleh || ""), kunci, log: isi.status.log || [], grup: isi.grup.daftar || [] });
       };
       const lepas = Object.keys(isi).map((k) => pantau(dok("wtLaporan", k), (d) => { isi[k] = d.data() || {}; kirim(); }));
       return () => lepas.forEach((f) => f());

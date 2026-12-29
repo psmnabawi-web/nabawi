@@ -297,7 +297,7 @@ export function adaptorContoh() {
       catat(aksi, toko, ringkas);
     },
 
-    tontonLaporan: (fn) => tonton("laporan", () => fn({ ...salinan(LAPORAN_AWAL), ...salinan(db.laporan), pernahDisimpan: true, grup: salinan(db.grup) })),
+    tontonLaporan: (fn) => tonton("laporan", () => fn({ ...salinan(LAPORAN_AWAL), ...salinan(db.laporan), pernahDisimpan: true, kunci: null, grup: salinan(db.grup) })),
     async simpanLaporan({ ringkas, ...cfg }) {
       await jeda(200);
       Object.assign(db.laporan, salinan(cfg));
