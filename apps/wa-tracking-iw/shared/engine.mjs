@@ -18,6 +18,8 @@
 const JAM = 3600e3;
 const MENIT = 60e3;
 const HARI = 24 * JAM;
+/** Chat yang customer-nya menunggu balasan dianggap masih berjalan selama ini sejak pesan terakhirnya. Lewat dari itu jadi "tidak dibalas". */
+export const MAKS_TUNGGU = 48 * JAM;
 const WIB = 7 * JAM;
 
 /* ---------- waktu ---------- */
@@ -472,12 +474,44 @@ export function kenaliSesi(s, daftar, setelan) {
   }
   return { jenis: "customer", bagian: "", sebab: customer ? `Nama kontak memuat "${customer}"` : s.hasil ? "Hasilnya sudah ditandai" : "Tidak ada tanda internal", manual: false };
 }
-/** Pasang jenis, bagian, dan sebab ke setiap sesi. Dipakai web dan penghubung, jadi hasilnya selalu sama. */
-export const kenaliSemua = (sesi, daftar, setelan) =>
-  sesi.map((s) => {
+/**
+ * Chat yang tertulis menunggu balasan padahal percakapannya sudah berlanjut di chat berikutnya dari nomor yang sama di toko yang sama:
+ * toko sudah menulis lagi, atau customer menulis lagi dan chat barunya yang sekarang menunggu. Hanya lanjutan yang mulai sebelum
+ * batas menunggu habis. Terjadi bila lanjutannya datang sesudah jeda sesi, sehingga tercatat sebagai chat baru.
+ */
+export function punyaLanjutan(sesi) {
+  const per = new Map();
+  for (const s of sesi) {
+    const kunci = s.kontak || (s.toko && s.nomor ? `${s.toko}_${s.nomor}` : "");
+    if (!kunci) continue;
+    if (!per.has(kunci)) per.set(kunci, []);
+    per.get(kunci).push(s);
+  }
+  const hasil = new Set();
+  for (const daftar of per.values()) {
+    if (daftar.length < 2) continue;
+    daftar.sort((a, b) => a.mulai - b.mulai);
+    daftar.forEach((s, i) => {
+      if (!s.menunggu) return;
+      for (const x of daftar.slice(i + 1)) {
+        if (x.mulai - s.akhir >= MAKS_TUNGGU) break;
+        if (x.mulai > s.akhir && (x.nKeluar > 0 || x.menunggu)) return void hasil.add(s);
+      }
+    });
+  }
+  return hasil;
+}
+/**
+ * Pasang jenis, bagian, dan sebab ke setiap sesi. Dipakai web dan penghubung, jadi hasilnya selalu sama.
+ * `dilanjutkan` ikut dipasang, lihat punyaLanjutan. Tanda yang sudah ada dipertahankan, supaya satu chat yang dikenali ulang sendirian tidak kehilangan tandanya.
+ */
+export const kenaliSemua = (sesi, daftar, setelan) => {
+  const lanjut = punyaLanjutan(sesi);
+  return sesi.map((s) => {
     const k = kenaliSesi(s, daftar, setelan);
-    return { ...s, jenis: k.jenis, bagian: k.bagian, sebabJenis: k.sebab, jenisManual: k.manual };
+    return { ...s, jenis: k.jenis, bagian: k.bagian, sebabJenis: k.sebab, jenisManual: k.manual, dilanjutkan: lanjut.has(s) || !!s.dilanjutkan };
   });
+};
 
 /* ---------- penilaian satu sesi ---------- */
 
@@ -494,7 +528,9 @@ const batasDetik = (setelan) => (setelan.slaMenit || 5) * 60;
 
 /** true = dibalas dalam target, false = dibalas lewat target, null = belum dibalas atau bukan chat customer. */
 export const dalamSla = (s, setelan) => (chatCustomer(s) && adaRespon(s) ? s.respon <= batasDetik(setelan) : null);
-export const tidakDibalas = (s) => chatCustomer(s) && !adaRespon(s) && !!s.menunggu;
+/** Masih menunggu di chat ini sendiri: belum dibalas, dan percakapannya tidak berlanjut di chat berikutnya. */
+const masihMenunggu = (s) => !!s.menunggu && !s.dilanjutkan;
+export const tidakDibalas = (s) => chatCustomer(s) && !adaRespon(s) && masihMenunggu(s);
 
 /**
  * Rata-rata waktu respon yang ikut menghitung chat yang belum dibalas: lamanya dihitung sampai `now`, misalnya saat laporan dikirim.
@@ -508,7 +544,7 @@ export function responBerjalan(sesi, cariToko, setelan, now = Date.now()) {
     if (adaRespon(s)) {
       total += s.respon;
       dibalas++;
-    } else if (s.menunggu && s.menungguSejak) {
+    } else if (masihMenunggu(s) && s.menungguSejak) {
       total += detikBuka(s.menungguSejak, now, cariToko(s.toko), setelan);
       belum++;
     }
@@ -517,7 +553,7 @@ export function responBerjalan(sesi, cariToko, setelan, now = Date.now()) {
 }
 /** Menunggu balasan yang masih relevan: chat terakhir belum lewat 48 jam. Yang perlu dicek ikut, karena bisa saja customer. */
 export function menungguBalasan(s, now = Date.now()) {
-  return !!s.menunggu && jenisSesi(s) !== "internal" && s.hasil !== "bukan" && now - s.akhir < 48 * JAM;
+  return masihMenunggu(s) && jenisSesi(s) !== "internal" && s.hasil !== "bukan" && now - s.akhir < MAKS_TUNGGU;
 }
 /** Lama menunggu dalam detik jam buka. */
 export const lamaMenunggu = (s, now, toko, setelan) => (s.menungguSejak ? detikBuka(s.menungguSejak, now, toko, setelan) : 0);

@@ -569,3 +569,28 @@ test("nama WhatsApp yang menyebut toko lain diingatkan, selain itu tidak", () =>
     ["IW Arifin Ahmad", "ARIFIN", ""], ["Arifin dan Harapan Raya", "ARIFIN", ""], ["Inti Warna", "ARIFIN", ""], ["Toko Cat Jl. Raya", "HR", ""], ["Ahmad", "TJ", ""], ["", "TJ", ""], [undefined, "TJ", ""],
   ]) assert.equal(cari(nama, kode), lain, `${nama} di ${kode}`);
 });
+
+test("chat yang sudah berlanjut di chat berikutnya tidak lagi dihitung menunggu balasan", () => {
+  const JAM = 3600e3;
+  const now = E.dariWib("2026-12-29", "11:40");
+  const s = (id, nomor, jamLalu, x = {}) => ({ id, toko: "ARIFIN", nomor, kontak: `ARIFIN_${nomor}`, mulai: now - jamLalu * JAM, akhir: now - jamLalu * JAM + 60e3, awalMasuk: true, tanya: true, menunggu: false, menungguSejak: null, respon: null, nKeluar: 0, ...x });
+  const tunggu = (id, nomor, jamLalu, x = {}) => s(id, nomor, jamLalu, { menunggu: true, menungguSejak: now - jamLalu * JAM + 60e3, ...x });
+  const daftar = [
+    tunggu("a1", "6281200000001", 47), s("a2", "6281200000001", 23.5, { awalMasuk: false, nKeluar: 1 }), // toko menulis lagi hampir 24 jam kemudian
+    tunggu("b1", "6281200000002", 30), tunggu("b2", "6281200000002", 5), // customer menulis lagi, belum dibalas: dihitung sekali
+    tunggu("c1", "6281200000003", 3), // benar-benar menunggu
+    tunggu("d1", "6281200000004", 40), s("d2", "6281200000004", 20, { nKeluar: 0 }), // chat berikutnya hanya penutup dari customer: masih menunggu
+    tunggu("e1", "6281200000005", 200), s("e2", "6281200000005", 100, { awalMasuk: false, nKeluar: 1 }), // toko baru menulis 4 hari kemudian: tetap tidak dibalas
+    { ...tunggu("f1", "6281200000001", 30), toko: "PLAJU", kontak: "PLAJU_6281200000001" }, // nomor yang sama di toko lain tidak ikut
+  ];
+  const hasil = E.kenaliSemua(daftar, {}, S);
+  const dari = (id) => hasil.find((x) => x.id === id);
+  assert.deepEqual(hasil.filter((x) => x.dilanjutkan).map((x) => x.id), ["a1", "b1"]);
+  assert.deepEqual(hasil.filter((x) => E.menungguBalasan(x, now)).map((x) => x.id), ["b2", "c1", "d1", "f1"]);
+  assert.equal(E.rekap(hasil, S, now).menunggu, 4);
+  assert.deepEqual([E.tidakDibalas(dari("a1")), E.tidakDibalas(dari("c1")), E.tidakDibalas(dari("e1"))], [false, true, true]);
+  const r = E.responBerjalan(hasil, () => toko, S, now);
+  assert.equal(r.belum, 5, "a1 dan b1 tidak ikut rata-rata, lamanya tidak terus bertambah");
+  assert.equal(E.kenaliSemua([dari("a1")], {}, S)[0].dilanjutkan, true, "satu chat yang dikenali ulang sendirian tidak kehilangan tandanya");
+  assert.equal(E.kenaliSemua([daftar[0]], {}, S)[0].dilanjutkan, false);
+});
