@@ -99,6 +99,14 @@ test("kunci laporan grup: dipasang untuk akun admin yang dibuat paling dulu, tan
   assert.equal(aturKunci("admin-pertama", { uid: "u2" }, pengguna).uid, "u1");
   assert.equal(aturKunci("lepas", { uid: "u1" }, pengguna).aksi, "lepas");
   assert.equal(aturKunci("lepas", null, pengguna).aksi, "");
+  // Tutup: tidak ada akun yang memegang kunci, termasuk admin pertama. Bisa dibuka lagi dengan admin-pertama atau lepas.
+  const tutup = aturKunci("tutup", { uid: "u1" }, pengguna);
+  assert.deepEqual([tutup.aksi, tutup.uid], ["tutup", "tertutup"]);
+  assert.ok(!pengguna.some((u) => u.uid === tutup.uid));
+  assert.equal(aturKunci("tutup", { uid: "tertutup" }, pengguna).aksi, "");
+  assert.match(aturKunci("", { uid: "tertutup" }, pengguna).kabar, /tertutup untuk semua akun/);
+  assert.equal(aturKunci("admin-pertama", { uid: "tertutup" }, pengguna).uid, "u1");
+  assert.equal(aturKunci("lepas", { uid: "tertutup" }, pengguna).aksi, "lepas");
   assert.throws(() => aturKunci("siapa-saja", null, pengguna));
   assert.throws(() => aturKunci("admin-pertama", null, pengguna.filter((u) => u.peran !== "admin")));
   for (const x of [aturKunci("", { uid: "u2" }, pengguna), pasang, aturKunci("lepas", { uid: "u9" }, pengguna)]) assert.ok(!/Orang|Akun Toko|Dimatikan/.test(x.kabar), x.kabar);

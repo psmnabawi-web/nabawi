@@ -90,16 +90,22 @@ export function riwayatUbah(audit, pengguna) {
 
 /**
  * Kunci laporan grup: selama dokumen wtLaporan/kunci ada, hanya akun di dalamnya yang bisa mengubah jam kirim dan grup (dijaga aturan database).
- * minta = "admin-pertama" (pasang untuk akun admin yang dibuat paling dulu), "lepas", atau kosong (tidak disentuh).
- * Hasilnya { aksi: "pasang" | "lepas" | "", uid, kabar }. Nama orang tidak pernah masuk kabar.
+ * minta = "admin-pertama" (pasang untuk akun admin yang dibuat paling dulu), "tutup" (tidak ada akun yang bisa mengubah dari aplikasi,
+ * perubahan hanya lewat alat ini), "lepas", atau kosong (tidak disentuh).
+ * Hasilnya { aksi: "pasang" | "tutup" | "lepas" | "", uid, kabar }. Nama orang tidak pernah masuk kabar.
  */
+export const KUNCI_TUTUP = "tertutup"; // bukan uid akun mana pun, jadi aturan database menolak semua akun
 export function aturKunci(minta, kunciKini, pengguna) {
   const admin = pengguna.filter((u) => u.peran === "admin" && u.aktif !== false).sort((a, b) => a.dibuat - b.dibuat || (a.uid < b.uid ? -1 : 1));
   const ke = kunciKini?.uid ? admin.findIndex((u) => u.uid === kunciKini.uid) : -1;
-  const kini = !kunciKini?.uid ? "tidak ada" : ke >= 0 ? `menyala untuk akun admin ke-${ke + 1} dari ${admin.length}` : "menyala untuk akun yang sekarang bukan admin aktif";
+  const kini = !kunciKini?.uid ? "tidak ada" : kunciKini.uid === KUNCI_TUTUP ? "tertutup untuk semua akun" : ke >= 0 ? `menyala untuk akun admin ke-${ke + 1} dari ${admin.length}` : "menyala untuk akun yang sekarang bukan admin aktif";
   if (!minta) return { aksi: "", kabar: `kunci laporan grup: ${kini}` };
   if (minta === "lepas") return kunciKini?.uid ? { aksi: "lepas", kabar: `kunci laporan grup ${kini}, akan dilepas` } : { aksi: "", kabar: "kunci laporan grup: tidak ada, tidak ada yang dilepas" };
-  if (minta !== "admin-pertama") throw new Henti("Isi kunci di permintaan tidak dikenal. Pakai admin-pertama atau lepas.");
+  if (minta === "tutup")
+    return kunciKini?.uid === KUNCI_TUTUP
+      ? { aksi: "", kabar: `kunci laporan grup sudah ${kini}` }
+      : { aksi: "tutup", uid: KUNCI_TUTUP, kabar: `kunci laporan grup ${kini}, akan ditutup untuk semua akun: jam kirim dan grup hanya bisa diubah lewat alat ini` };
+  if (minta !== "admin-pertama") throw new Henti("Isi kunci di permintaan tidak dikenal. Pakai admin-pertama, tutup, atau lepas.");
   if (!admin.length) throw new Henti("Tidak ada akun admin aktif untuk memegang kunci.");
   if (kunciKini?.uid === admin[0].uid) return { aksi: "", kabar: `kunci laporan grup sudah ${kini}` };
   return { aksi: "pasang", uid: admin[0].uid, kabar: `kunci laporan grup ${kini}, akan dipasang untuk akun admin ke-1 dari ${admin.length} (yang dibuat paling dulu)` };
@@ -183,6 +189,11 @@ async function jalan() {
     writes.push(
       { update: { name: `${dasar}/wtLaporan/kunci`, fields: { uid: tulisIsi(kunci.uid), nama: tulisIsi(pemegang.nama || ""), oleh: tulisIsi(minta.oleh) } }, updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }] },
       catatan("Kunci laporan grup", `Jam kirim dan grup tujuan hanya bisa diubah dari akun ${pemegang.nama || "pemilik"}`),
+    );
+  } else if (kunci.aksi === "tutup") {
+    writes.push(
+      { update: { name: `${dasar}/wtLaporan/kunci`, fields: { uid: tulisIsi(KUNCI_TUTUP), nama: tulisIsi("pemilik aplikasi, untuk semua akun"), oleh: tulisIsi(minta.oleh) } }, updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }] },
+      catatan("Kunci laporan grup", "Jam kirim dan grup tujuan tidak bisa diubah dari aplikasi oleh akun mana pun. Perubahan lewat pemilik aplikasi"),
     );
   } else if (kunci.aksi === "lepas") {
     writes.push({ delete: `${dasar}/wtLaporan/kunci` }, catatan("Lepas kunci laporan grup", "Semua admin bisa mengubah jam kirim dan grup tujuan lagi"));

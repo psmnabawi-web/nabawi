@@ -438,6 +438,14 @@ test("Laporan grup dikunci: hanya akun pemegang kunci yang bisa mengubah, kuncin
     await assertFails(deleteDoc(doc(db(uid), "wtLaporan", "kunci")));
   }
   for (const uid of ["mnj", "kep", "tim"]) await assertFails(getDoc(doc(db(uid), "wtLaporan", "kunci")));
+  // Ditutup untuk semua akun: uid di kunci bukan akun mana pun, jadi admin mana pun tidak bisa menyimpan. Membacanya tetap bisa.
+  await kunci({ uid: "tertutup", nama: "pemilik aplikasi, untuk semua akun", at: new Date() });
+  for (const uid of ["adm", "adm2"]) {
+    await assertFails(setDoc(doc(db(uid), "wtLaporan", "config"), c({ jam: ["09:00", "11:00", "14:00", "16:00"] })));
+    await assertFails(setDoc(doc(db(uid), "wtLaporan", "config"), { tokenAda: true }, { merge: true }));
+    await assertFails(deleteDoc(doc(db(uid), "wtLaporan", "kunci")));
+    await assertSucceeds(getDoc(doc(db(uid), "wtLaporan", "config")));
+  }
   await kunci(null);
   await assertSucceeds(setDoc(doc(db("adm2"), "wtLaporan", "config"), c()));
 });

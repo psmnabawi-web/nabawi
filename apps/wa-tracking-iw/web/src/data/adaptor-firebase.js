@@ -616,7 +616,8 @@ export async function adaptorFirebase() {
         if (Object.values(isi).some((x) => x === null)) return;
         const { diubahAt, diubahOleh, ...cfgLaporan } = isi.config;
         // Kunci dipasang pemilik lewat alat di folder atur/. Selama ada, hanya akun pemegangnya yang bisa menyimpan (dijaga aturan database).
-        const kunci = isi.kunci.uid ? { nama: String(isi.kunci.nama || ""), milikku: isi.kunci.uid === auth.currentUser?.uid } : null;
+        // uid "tertutup" bukan akun mana pun: dipasang pemilik lewat alat di folder atur/ supaya tidak ada akun yang bisa mengubah dari aplikasi.
+        const kunci = isi.kunci.uid ? { nama: String(isi.kunci.nama || ""), milikku: isi.kunci.uid === auth.currentUser?.uid, tutup: isi.kunci.uid === "tertutup" } : null;
         fn({ ...structuredClone(LAPORAN_AWAL), ...cfgLaporan, pernahDisimpan: diubahAt !== undefined, diubahAt: ms(diubahAt), diubahOleh: String(diubahOleh || ""), kunci, log: isi.status.log || [], grup: isi.grup.daftar || [] });
       };
       const lepas = Object.keys(isi).map((k) => pantau(dok("wtLaporan", k), (d) => { isi[k] = d.data() || {}; kirim(); }));

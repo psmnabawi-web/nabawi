@@ -558,6 +558,12 @@ try {
   assert.equal(await a.locator('#l-form [name="jam"]').first().isDisabled(), true);
   assert.equal(await a.locator('#l-form [name="nilai"]').isChecked(), false, "isian yang belum disimpan dibuang, yang tampil yang tersimpan");
   await foto(a, "10c-laporan-dikunci");
+  // Ditutup untuk semua akun: tidak ada pemegang kunci, jadi admin mana pun hanya bisa melihat.
+  await tulisDok("wtLaporan", "kunci", { uid: "tertutup", nama: "pemilik aplikasi, untuk semua akun", at: Date.now() });
+  await a.locator("#l-kunci", { hasText: "Dikunci untuk semua akun" }).waitFor();
+  assert.equal(await a.locator("#l-form .btn-utama").count(), 0, "tombol simpan hilang selama ditutup");
+  assert.equal(await a.locator('#l-form [name="jam"]').first().isDisabled(), true);
+  await foto(a, "10d-laporan-ditutup");
   await buka(a, "beranda"); // tidak ditanya soal isian yang belum disimpan
   await buka(a, "pengaturan");
   await a.click('[data-tab="laporan"]');

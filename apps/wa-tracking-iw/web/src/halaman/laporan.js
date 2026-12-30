@@ -61,7 +61,7 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     const diubah = cfg.diubahAt ? `Terakhir diubah ${kapanKalimat(cfg.diubahAt, sekarang())}${cfg.diubahOleh ? ` oleh ${esc(cfg.diubahOleh)}` : ""}.` : "";
     if (!cfg.kunci) return diubah ? `<p class="kecil redup-teks" id="l-diubah">${diubah}</p>` : "";
     const siapa = esc(cfg.kunci.nama || "pemilik aplikasi");
-    return `<div class="kabar kunci-laporan" id="l-kunci">${ikon("kunci", 18)}<p>${cfg.kunci.milikku ? "<b>Dikunci untuk akun Anda.</b> Admin lain hanya bisa melihat jam kirim dan grup tujuan." : `<b>Dikunci oleh ${siapa}.</b> Jam kirim, grup tujuan, dan cara kirim hanya bisa diubah dari akun itu.`} ${diubah}</p></div>`;
+    return `<div class="kabar kunci-laporan" id="l-kunci">${ikon("kunci", 18)}<p>${cfg.kunci.tutup ? "<b>Dikunci untuk semua akun.</b> Jam kirim, grup tujuan, dan cara kirim tidak bisa diubah dari aplikasi. Perubahannya lewat pemilik aplikasi." : cfg.kunci.milikku ? "<b>Dikunci untuk akun Anda.</b> Admin lain hanya bisa melihat jam kirim dan grup tujuan." : `<b>Dikunci oleh ${siapa}.</b> Jam kirim, grup tujuan, dan cara kirim hanya bisa diubah dari akun itu.`} ${diubah}</p></div>`;
   }
 
   /* ---------- kesiapan ---------- */
@@ -282,7 +282,7 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     const salah = $(".salah", el);
     const tolak = (x) => void (salah.textContent = x);
     tolak("");
-    if (dikunci()) return tolak("Pengaturan ini dikunci. Hanya akun pemegang kuncinya yang bisa mengubah.");
+    if (dikunci()) return tolak(cfg.kunci.tutup ? "Pengaturan ini dikunci untuk semua akun. Perubahannya lewat pemilik aplikasi." : "Pengaturan ini dikunci. Hanya akun pemegang kuncinya yang bisa mengubah.");
     if (draf.jadwal !== "waktu" && (draf.jam.some((x) => !POLA.jam.test(x)) || new Set(draf.jam).size !== draf.jam.length)) return tolak("Jam kirim belum benar. Isi semua jam, dan jangan ada yang sama.");
     if (draf.aktif && !adaTujuan(draf)) return tolak("Pilih grup tujuannya dulu, atau hilangkan centang Kirim laporan ke grup.");
     if (draf.aktif && draf.lewat === "fonnte" && !cfg.tokenAda) return tolak("Isi token Fonnte dulu.");
