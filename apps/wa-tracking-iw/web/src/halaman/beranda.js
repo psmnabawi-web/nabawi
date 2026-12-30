@@ -3,6 +3,7 @@ import { $, $$, angka, durasi, esc, ikon, kelasToko, kapan, kapanKalimat, kepala
 import { awalLive, boleh, cariToko, gantiKonteks, judulKonteks, namaToko, sekarang, sesiKonteks, st, tanggalIni, tokoKonteks } from "../state.js";
 import { lamaMenunggu, menungguBalasan, perluDitandai, rekap, rekapHarian, samarkanNomor } from "../../../shared/engine.mjs";
 import { kilas } from "../grafik.js";
+import { rataResponHari } from "../rata-respon.js";
 import { STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
 import { bukaRincian, suhuHtml } from "../rincian.js";
 import { bukaLeads } from "./leads.js";
@@ -64,16 +65,20 @@ export const beranda = {
       const lama = tunggu[0];
       const ket = !st.sesiSiap ? "" : awal ? `${sapa()}, ${esc(st.user.nama.split(" ")[0])}. Chat mulai tercatat setelah WhatsApp toko ditautkan.` : lama ? `Paling lama ${lamanya(now - lama.menungguSejak)}${daftar.length > 1 ? ` di ${namaToko(lama.toko)}` : ""}: ${esc(lama.nama || "Tanpa nama")}.` : `${sapa()}, ${esc(st.user.nama.split(" ")[0])}. Lanjutkan dengan menandai hasil chat di bawah.`;
 
-      // Kepala halaman: yang harus dikerjakan sekarang, lalu empat angka hari ini. Garis kecilnya tujuh hari terakhir.
+      // Kepala halaman: yang harus dikerjakan sekarang, lalu lima angka hari ini. Garis kecilnya tujuh hari terakhir.
       const sla = st.setelan.slaMenit || 5;
       const targetSla = st.setelan.targetSla;
       const tujuh = st.sesiSiap && !awal ? rekapHarian(semua, awalLive(), hari, st.setelan, now) : [];
       const capai = (v, target) => (v === null || v === undefined ? "" : `<b>${v >= target ? "Tercapai" : "Di bawah target"}</b> · `);
+      // Rata-rata waktu respon hari ini, sama dengan hitungan laporan grup: chat yang belum dibalas ikut dihitung sampai sekarang.
+      const rata = st.sesiSiap && !awal ? rataResponHari(semua, hari, cariToko, st.setelan, now) : { rata: null, n: 0, belum: 0 };
+      const ketRata = !rata.n ? "Belum ada chat customer hari ini" : `Dari <b>${angka(rata.n)}</b> chat, ${rata.belum ? `<b>${angka(rata.belum)}</b> belum dibalas ikut dihitung` : "semua sudah dibalas"}`;
       const kartuAngka =
         st.sesiSiap && !awal
-          ? `<dl class="kepala-angka">${[
+          ? `<dl class="kepala-angka lima">${[
               ubin({ nama: "Leads hari ini", nilai: angka(r.leads), ket: `Dari <b>${angka(r.semua)}</b> chat masuk hari ini`, garis: kilas(tujuh.map((h) => h.leads), "Leads 7 hari terakhir") }),
               ubin({ nama: "Respon pertama", nilai: durasi(r.responMedian), status: Number.isFinite(r.responMedian) ? (r.responMedian <= sla * 60 ? "baik" : "bahaya") : "", ket: "Median, dihitung di jam buka", garis: kilas(tujuh.map((h) => h.responMedian), "Respon pertama 7 hari terakhir") }),
+              ubin({ nama: "Rata-rata respon", nilai: durasi(rata.rata), status: rata.n ? (rata.rata <= sla * 60 ? "baik" : "bahaya") : "", ket: ketRata, garis: kilas(tujuh.map((h) => rataResponHari(semua, h.tanggal, cariToko, st.setelan, now).rata), "Rata-rata respon 7 hari terakhir") }),
               ubin({ nama: `Dalam ${sla} menit`, nilai: persen(r.slaPersen), status: r.slaPersen === null ? "" : r.slaPersen >= targetSla ? "baik" : "bahaya", ket: `${capai(r.slaPersen, targetSla)}target ${persen(targetSla)}`, garis: kilas(tujuh.map((h) => h.slaPersen), "Dibalas dalam target 7 hari terakhir") }),
               ubin({ nama: "Closing hari ini", nilai: angka(r.closing), ket: `<b>${angka(r.belum)}</b> leads belum ditandai`, garis: kilas(tujuh.map((h) => h.closing), "Closing 7 hari terakhir") }),
             ].join("")}</dl><div class="kepala-kaki"><span>Garis di tiap kartu: 7 hari terakhir</span></div>`

@@ -8,8 +8,9 @@ import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { AUTH, akunAuth, bacaDok, bacaKoleksi, hapusDok, kosongkan, sajikan, tulisBanyak, tulisDok, PROYEK } from "./bantu/emulator.mjs";
 import { buatContoh } from "../web/src/data/contoh.js";
-import { SETELAN_AWAL } from "../shared/defaults.mjs";
-import { kenaliSemua, menungguBalasan } from "../shared/engine.mjs";
+import { rataResponHari } from "../web/src/rata-respon.js";
+import { SETELAN_AWAL, TOKO_AWAL } from "../shared/defaults.mjs";
+import { hariIni, kenaliSemua, menungguBalasan } from "../shared/engine.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const ExcelJS = createRequire(new URL("../web/package.json", import.meta.url))("exceljs");
@@ -159,6 +160,13 @@ try {
   await foto(a, "03-beranda-isi");
   const kini = await a.evaluate(() => Date.now());
   const batas7 = new Date(kini + 7 * 3600e3 - 6 * 864e5).toISOString().slice(0, 10);
+  // Kartu kelima di ringkasan Beranda: rata-rata respon hari ini, dengan hitungan yang sama dengan laporan grup.
+  const rataHariIni = rataResponHari(sesi, hariIni(kini), (k) => TOKO_AWAL.find((t) => t.kode === k), SETELAN_AWAL, kini);
+  assert.ok(rataHariIni.n > 0 && rataHariIni.belum > 0, "data uji punya chat customer hari ini, sebagian belum dibalas");
+  const kartuRata = a.locator(".kepala-angka .ubin", { hasText: "Rata-rata respon" });
+  await kartuRata.locator(".ubin-ket", { hasText: `Dari ${rataHariIni.n} chat, ${rataHariIni.belum} belum dibalas ikut dihitung` }).waitFor();
+  assert.equal(await a.locator(".kepala-angka .ubin").count(), 5);
+  assert.match(await kartuRata.locator(".ubin-nilai").textContent(), /\d/);
   lulus(`Chat yang masuk ke database langsung tampil di Beranda tanpa muat ulang (${sesi.length} sesi)`);
 
   /* ---------- pengguna ---------- */
@@ -416,7 +424,8 @@ try {
   lulus("Chat yang memuat nota belanja dari kasir langsung Closing dengan nilai notanya. Tanda dari orang tetap menang, dan kembali otomatis begitu tandanya dihapus");
 
   /* ---------- customer sudah dilayani di luar chat ---------- */
-  const tunggu = sesi.filter((x) => menungguBalasan(x, Date.now()) && x.jenis === "customer" && x.nama && x.id !== target && x.id !== barisReview.id).sort((p, q) => q.akhir - p.akhir)[0];
+  // Jam data contoh selalu 14.35, jadi sebelum jam itu sebagian chat contoh bertanggal lebih dari "sekarang". Tanda pada chat seperti itu langsung gugur, jadi tidak dipilih.
+  const tunggu = sesi.filter((x) => menungguBalasan(x, Date.now()) && x.akhir < Date.now() - 60e3 && x.jenis === "customer" && x.nama && x.id !== target && x.id !== barisReview.id).sort((p, q) => q.akhir - p.akhir)[0];
   assert.ok(tunggu, "data uji punya chat customer yang menunggu balasan");
   await a.fill('[name="cari"]', tunggu.nama);
   const barisTunggu = a.locator(`#l-tabel [data-buka="${tunggu.id}"]`);

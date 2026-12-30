@@ -18,6 +18,7 @@ Gaya dashboard: latar terang, menu samping putih, bilah atas tembus pandang, dan
 - `Ctrl K` (Mac: `⌘ K`) membuka pencarian menu: pindah halaman, pindah toko, ganti terang atau gelap.
 - Tombol di kiri logo menyembunyikan menu samping di laptop. Pilihannya diingat di perangkat itu.
 - Di HP menu pindah ke bawah layar, tabel berubah jadi kartu.
+- Ringkasan Beranda memuat lima kartu angka hari ini: Leads, Respon pertama (median), Rata-rata respon, Dalam 5 menit, dan Closing. Rata-rata respon memakai hitungan laporan grup: chat customer yang belum dibalas ikut dirata-rata sampai saat itu, di jam buka, dan chat yang masuk selagi toko tutup dihitung sejak toko buka (`web/src/rata-respon.js`). Karena itu angkanya biasanya lebih besar daripada median.
 - Semua gaya ada di `web/src/styles.css`. Warna diatur lewat variabel di bagian atas file itu, terang dan gelap.
 - Versi aplikasi web ada di `web/package.json` dan tampil di halaman Akun Saya. Versi penghubung ada di `connector/package.json`. Rilis yang hanya mengubah `web/` tidak menyalakan ulang penghubung.
 

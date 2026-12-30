@@ -4,6 +4,7 @@ import { DAFTAR_KATA, SETELAN_AWAL as S, TOKO_AWAL, setelanDisimpan } from "../s
 import * as E from "../shared/engine.mjs";
 import { daftarJam, durasi, grupRekap, jadwalKirim, kirimanBerikutnya, rentangKini, tanggalPanjang, teksLaporanManajemen, teksLaporanToko } from "../shared/laporan.mjs";
 import { CONTOH_CHAT } from "./bantu/contoh-chat.mjs";
+import { rataResponHari } from "../web/src/rata-respon.js";
 
 const toko = TOKO_AWAL[0];
 const T = (hhmm, tgl = "2026-12-22") => E.dariWib(tgl, hhmm);
@@ -714,4 +715,31 @@ test("chat yang memuat nota belanja dihitung closing dengan nilai notanya, tanpa
   // Laporan grup ikut menghitungnya, bentuknya tidak berubah.
   const teks = teksLaporanManajemen({ toko: TOKO_AWAL, sesi: hasil, tanggal: "2026-12-22", setelan: S, now });
   assert.match(teks, /Closing: 2 \(50%\)/);
+});
+
+test("rata-rata respon satu hari di Beranda: sama dengan hitungan laporan grup, chat yang belum dibalas ikut dihitung", () => {
+  const cari = (kode) => TOKO_AWAL.find((t) => t.kode === kode);
+  const hari = "2026-12-22";
+  const sesi = (nomor, pesan, x = {}) => ({ id: nomor, toko: toko.kode, nomor, kontak: `${toko.kode}_${nomor}`, nama: "", namaWa: "", hasil: "", ...hitung(pesan), ...x });
+  const daftar = [
+    sesi("1", [masuk(T("09:00"), "ada cat tembok putih?"), keluar(T("09:10"), "Ada Pak")]), // dibalas 10 menit
+    sesi("2", [masuk(T("10:00"), "harga cat genteng berapa?"), keluar(T("10:20"), "Sebentar ya Bu")]), // dibalas 20 menit
+    sesi("3", [masuk(T("11:00"), "ready kuas 3 inci?")]), // belum dibalas
+    sesi("4", [masuk(T("20:00", "2026-12-21"), "besok buka jam berapa?"), keluar(T("08:06"), "Buka jam 8 Kak")]), // masuk semalam, dihitung sejak toko buka: 6 menit
+    sesi("5", [masuk(T("19:00"), "cat kayu ada?")]), // masuk sesudah toko tutup: ikut hari berikutnya
+    sesi("6", [keluar(T("09:30"), "Pagi Pak, stok sudah masuk"), masuk(T("09:40"), "oke")]), // follow up toko: bukan dasar waktu respon
+    sesi("7", [masuk(T("09:00"), "kirim rekap setoran ya"), keluar(T("09:01"), "siap")], { jenis: "internal" }),
+  ];
+  // Jam 12.00: (10 + 20 + 60 + 6) menit dibagi 4 chat = 24 menit.
+  assert.deepEqual(rataResponHari(daftar, hari, cari, S, T("12:00")), { rata: 24 * 60, dibalas: 3, belum: 1, n: 4 });
+  // Jam 13.00 chat yang belum dibalas sudah menunggu 2 jam: (10 + 20 + 120 + 6) / 4 = 39 menit.
+  assert.equal(rataResponHari(daftar, hari, cari, S, T("13:00")).rata, 39 * 60);
+  // Dilihat besoknya, chat yang belum dibalas dihitung sampai toko tutup hari itu (17.00): (10 + 20 + 360 + 6) / 4 = 99 menit.
+  assert.equal(rataResponHari(daftar, hari, cari, S, T("10:00", "2026-12-23")).rata, 99 * 60);
+  // Angkanya sama dengan baris rata-rata di laporan grup untuk rentang yang sama.
+  const laporan = teksLaporanToko({ toko, sesi: daftar, tanggal: hari, setelan: S, now: T("12:00"), rentang: { dari: T("00:00"), sampai: T("12:00"), awal: "08:00", akhir: "12:00", ke: 0, awalHari: "08:00" } });
+  assert.match(laporan, /24 mnt/);
+  // Chat semalam ikut hari ini, chat sesudah tutup ikut besok, dan hari tanpa chat customer tidak punya angka.
+  assert.deepEqual(rataResponHari(daftar, "2026-12-23", cari, S, T("08:30", "2026-12-23")), { rata: 30 * 60, dibalas: 0, belum: 1, n: 1 });
+  assert.deepEqual(rataResponHari(daftar, "2026-12-20", cari, S, T("12:00")), { rata: null, dibalas: 0, belum: 0, n: 0 });
 });
