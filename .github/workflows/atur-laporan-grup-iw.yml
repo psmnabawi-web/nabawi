@@ -1,6 +1,7 @@
 name: Atur laporan grup WA Tracking IW
 
-# Menjalankan permintaan pemilik di apps/wa-tracking-iw/atur/laporan-grup.json: jam kirim dan grup tujuan rekap.
+# Menjalankan permintaan pemilik di apps/wa-tracking-iw/atur/laporan-grup.json: jam kirim dan grup tujuan rekap,
+# dan di atur/tandai-luar.json: chat yang ditandai tidak perlu dibalas lagi (ditunjuk dengan kode toko dan jam, tanpa nama dan nomor).
 # Selama "terapkan" di berkas itu false, yang dijalankan hanya pemeriksaan. Log di repo publik bisa dibaca siapa saja,
 # jadi yang dicetak hanya jumlah dan hasil: nama grup, id grup, dan nomor tidak pernah.
 on:
@@ -42,6 +43,11 @@ jobs:
           FIREBASE_TOKEN: ${{ secrets.SSSG_FIREBASE_TOKEN }}
           ALAT: ${{ runner.temp }}/alat
         run: node atur/laporan-grup.mjs
+      - name: Tandai chat yang sudah dilayani di luar chat (atur/tandai-luar.json)
+        env:
+          FIREBASE_TOKEN: ${{ secrets.SSSG_FIREBASE_TOKEN }}
+          ALAT: ${{ runner.temp }}/alat
+        run: node atur/tandai-luar.mjs
       - name: Periksa chat yang tertulis menunggu (hanya membaca)
         env:
           FIREBASE_TOKEN: ${{ secrets.SSSG_FIREBASE_TOKEN }}
