@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ringkas, ringkasTelepon, tertinggal } from "./periksa-chat.mjs";
+import { SETELAN_AWAL } from "../shared/defaults.mjs";
+import { ringkas, ringkasPamit, ringkasTelepon, tertinggal } from "./periksa-chat.mjs";
 
 const JAM = 3600e3;
 const now = Date.UTC(2026, 0, 10, 5);
@@ -32,4 +33,20 @@ test("chat yang dijawab lewat telepon: hanya ya atau tidak dan persen yang terce
   const baris = ringkasTelepon([s("B_1", 3, { jenis: "customer", telepon: true }), tunggu("B_3", 2, { jenis: "customer", telepon: true }), s("B_4", 1, { jenis: "customer" })], now);
   assert.match(baris, /sudah ada yang tercatat, 50% di antaranya tidak lagi dihitung menunggu balasan$/);
   assert.ok(!baris.includes("B_"), "kunci kontak tidak ikut tercetak");
+});
+
+test("chat yang masih menunggu sejak ucapan pamit customer: hanya ada atau tidak ada yang tercetak", () => {
+  const pamit = "Baik kak, makasih infonya.. nnt kalau jadi kesana";
+  const c = (kontak, jamLalu, x = {}) => tunggu(kontak, jamLalu, { jenis: "customer", akhir: now - jamLalu * JAM + 60e3, ...x });
+  // Mulai menunggu tepat di ucapan pamit: sisa hitungan lama.
+  assert.match(ringkasPamit([c("C_1", 3, { teksAkhir: pamit })], now, SETELAN_AWAL), /masih ada$/);
+  // Pertanyaan belum dijawab lalu customer pamit: memang menunggu sejak pertanyaannya. Begitu juga pertanyaan biasa, dan chat yang sudah tidak menunggu.
+  const beres = [
+    c("C_2", 3, { teksAkhir: pamit, akhir: now - 2 * JAM }),
+    c("C_3", 2, { teksAkhir: "Makasih kak, yang 5 kg berapa?" }),
+    s("C_4", 1, { jenis: "customer", teksAkhir: pamit }),
+  ];
+  const baris = ringkasPamit(beres, now, SETELAN_AWAL);
+  assert.match(baris, /tidak ada$/);
+  assert.ok(!baris.includes("C_") && !baris.includes("makasih"), "kunci kontak dan isi chat tidak ikut tercetak");
 });

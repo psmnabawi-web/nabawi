@@ -6,7 +6,7 @@
 import { pathToFileURL } from "node:url";
 import { Henti, buatApi, cariProyek, catat } from "../scripts/google.mjs";
 import { SETELAN_AWAL } from "../shared/defaults.mjs";
-import { kenaliSemua, menungguBalasan } from "../shared/engine.mjs";
+import { kenaliSemua, menungguBalasan, pesanPamit } from "../shared/engine.mjs";
 
 const JAM = 3600e3;
 
@@ -59,6 +59,15 @@ export function ringkasTelepon(sesi, now) {
   return `Chat customer 48 jam terakhir yang dijawab lewat telepon: sudah ada yang tercatat, ${persen(ada.filter((s) => !menungguBalasan(s, now)).length, ada.length)} di antaranya tidak lagi dihitung menunggu balasan`;
 }
 
+/**
+ * Ucapan pamit customer ("makasih infonya, nanti saya ke sana") tidak dihitung menunggu. Sesudah penghubung menghitung ulang chat lama,
+ * tidak boleh ada lagi chat yang mulai menunggu tepat pada ucapan pamit di pesan terakhirnya. Yang dicetak hanya ada atau tidak ada.
+ */
+export function ringkasPamit(sesi, now, setelan) {
+  const sisa = sesi.some((s) => menungguBalasan(s, now) && s.menungguSejak === s.akhir && pesanPamit({ tipe: "teks", teks: String(s.teksAkhir || "").replace(/…$/, "") }, setelan));
+  return `Chat yang masih tertulis menunggu sejak ucapan pamit customer: ${sisa ? "masih ada" : "tidak ada"}`;
+}
+
 /* ---------- Firestore lewat REST ---------- */
 const biasa = (v) => {
   if (v?.mapValue) return bacaIsi(v.mapValue.fields);
@@ -82,7 +91,7 @@ async function jalan() {
     return bacaIsi(d.j?.fields);
   }));
   const daftar = { isi: manual.isi || {}, customer: manual.customer || {}, tokoIw: otomatis.tokoIw || {}, pengirim: otomatis.pengirim || [], grup: otomatis.grup || {}, multi: otomatis.multi || {}, sering: otomatis.sering || {} };
-  const kolom = ["kontak", "nomor", "nama", "namaWa", "kataDalam", "mulai", "akhir", "menunggu", "menungguSejak", "nKeluar", "awalMasuk", "hasil", "telepon"];
+  const kolom = ["kontak", "nomor", "nama", "namaWa", "kataDalam", "mulai", "akhir", "menunggu", "menungguSejak", "nKeluar", "awalMasuk", "hasil", "telepon", "teksAkhir"];
   const r = await api("POST", `${alamat}:runQuery`, {
     structuredQuery: {
       from: [{ collectionId: "wtSesi" }],
@@ -92,9 +101,11 @@ async function jalan() {
   });
   if (!r.ok || !Array.isArray(r.j)) throw new Henti("Daftar chat tidak terbaca.");
   const sesi = r.j.filter((x) => x.document).map((x) => bacaIsi(x.document.fields)).filter((s) => s.kontak);
-  const dikenali = kenaliSemua(sesi, daftar, { ...SETELAN_AWAL, ...setelan });
+  const dipakai = { ...SETELAN_AWAL, ...setelan };
+  const dikenali = kenaliSemua(sesi, daftar, dipakai);
   ringkas(tertinggal(dikenali, now)).forEach(catat);
   catat(ringkasTelepon(dikenali, now));
+  catat(ringkasPamit(dikenali, now, dipakai));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
