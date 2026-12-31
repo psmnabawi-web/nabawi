@@ -69,6 +69,20 @@ Tidak semua chat selesai di WhatsApp toko: ada customer yang ditelepon, datang k
 - Yang bisa menandai dan membatalkan: Admin, Manajemen, dan Kepala Toko untuk tokonya. Tim Toko tidak bisa, supaya chat yang terlambat dibalas tidak bisa dikeluarkan dari hitungan oleh yang membalasnya. Dijaga `firestore.rules`, dan setiap tanda masuk Catatan Aktivitas dengan nama dan alasannya. Di Excel tertulis "Di luar chat" beserta alasannya.
 - Penipu, spam, atau salah sambung tidak memakai tombol ini: tandai **Bukan calon pembeli** di Hasil chat, dan chatnya keluar dari hitungan leads, respon, dan menunggu.
 
+## Customer yang langsung menelepon
+
+Ada customer yang bertanya lewat chat lalu langsung menelepon WhatsApp toko, dan dilayani lewat telepon itu. Dulu catatan panggilan dilewati penghubung, jadi chatnya terus tertulis menunggu balasan dan waktu responnya terus berjalan.
+
+- Telepon WhatsApp yang **tersambung** dihitung sebagai balasan toko di chat yang sedang berjalan, pada jam telepon itu diangkat (`tipe: "telepon"` dengan arah keluar, lihat `hitungSesi` di `shared/engine.mjs`). Chatnya keluar dari Menunggu balasan, waktu responnya berhenti di jam itu, dan angka yang sama dipakai Beranda, Leads, Excel, dan laporan grup. Bentuk laporan grup tidak berubah.
+- Di rincian chat tertulis "[Panggilan] Dari customer, tersambung 4 mnt" dengan keterangan "Dijawab lewat telepon setelah ...". Di Excel, kolom Catatan hasil menulis "Ada telepon yang tersambung di chat ini".
+- Penghubung membacanya dari dua sumber, mana yang datang lebih dulu: kabar panggilan dari WhatsApp (berdering lalu diangkat di HP toko, `#terimaPanggilan` di `connector/src/perangkat.mjs`) dan catatan panggilan di dalam chat yang memuat lama bicaranya (`bacaPanggilan` di `connector/src/pesan.mjs`). Panggilan yang berakhir dengan alasan "diangkat di perangkat lain" juga dihitung diangkat, karena perangkat lain itu HP toko. Dua kabar untuk telepon yang sama dalam 15 menit digabung jadi satu.
+- Telepon bukan balasan otomatis, tidak dinilai salam, ajakan beli, atau tanda closing, dan tidak dihitung sebagai pesan kru.
+- Yang **tidak** dihitung: telepon yang tidak diangkat, ditolak, atau putus sebelum tersambung, panggilan grup, dan telepon dari nomor yang belum punya chat (telepon saja tidak membuka chat atau leads baru, ASUMSI: leads dihitung dari customer yang bertanya lewat chat).
+- Customer yang menulis lagi sesudah telepon dihitung menunggu lagi, sama seperti sesudah balasan biasa.
+- Chat sebelum versi ini (web 1.10.0, penghubung 1.5.0) tidak bisa dihitung ulang, karena catatan panggilannya dulu tidak disimpan. Untuk chat lama pakai tombol **Tidak perlu dibalas lagi** dengan alasan sudah ditelepon.
+- Telepon lewat pulsa biasa (bukan WhatsApp) tidak terlihat penghubung. Itu juga tetap memakai tombol di atas.
+- Workflow "Periksa penghubung WA Tracking IW" menulis baris "Telepon: ..." yang hanya menjawab ya atau tidak: sejak penghubung menyala, apakah sudah ada telepon masuk yang terbaca, yang diangkat, dan catatan panggilan di chat, ditambah alasan panggilan berakhir yang pernah terbaca (kata dari WhatsApp seperti "timeout"). Nomor dan nama tidak dicetak. Bila telepon masuk sudah terbaca tetapi tidak pernah ada yang terbaca diangkat, baris ini yang menunjukkan kabar apa yang sebenarnya dikirim WhatsApp.
+
 ## Closing dari nota belanja kasir
 
 Kasir (POS) mengirim nota belanja lewat WhatsApp toko. Nota itu bukti jadi beli, jadi chatnya tidak perlu ditandai orang lagi.
@@ -189,6 +203,6 @@ npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa
 npx firebase-tools@16.0.1 emulators:exec --only auth,firestore --project demo-wa-iw "node test/alur-lengkapi.mjs"    # penghubung melengkapi chat lama sekali, tanpa browser
 ```
 
-`test/alur-penghubung.mjs` memakai jam yang sebenarnya dan membuat satu chat 3 menit sebelum "sekarang". Bila dijalankan dalam 5 menit sesudah jam 12.00 WIB, atau sesudah jam 17.00 WIB sampai tengah malam, chat itu jatuh di luar rentang laporan yang sedang berjalan dan langkah pratinjau (langkah 12) gagal. Jalankan di jam buka toko.
+`test/alur-penghubung.mjs` memakai jam yang sebenarnya dan membuat satu chat 3 menit sebelum "sekarang". Bila dijalankan dalam 5 menit sesudah jam 12.00 WIB, atau sesudah jam 17.00 WIB sampai tengah malam, chat itu jatuh di luar rentang laporan yang sedang berjalan dan langkah pratinjau dan kiriman terjadwal gagal. Jalankan di jam buka toko.
 
 `test/uji-mesin.mjs` memasang penghubung di mesin Linux sungguhan lalu meminta QR ke server WhatsApp yang asli. Uji ini mengubah sistem, jadi hanya dijalankan di GitHub Actions.

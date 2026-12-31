@@ -6,6 +6,8 @@ const JAM = 3600e3;
 const HARI = 24 * JAM;
 const MAKS_PESAN = 500; // batas isi satu dokumen database. Obrolan yang lebih panjang dilanjutkan di sesi berikutnya
 const MAKS_SESI_KONTAK = 60;
+const KEMBAR_TELEPON = 15 * 60e3; // satu panggilan bisa tercatat dua kali: dari kabar panggilan dan dari catatan panggilan di chat
+const adaLama = (teks) => /tersambung \d/.test(teks || "");
 export const MIN_SERING = 5; // nomor yang sesinya belum sebanyak ini tidak perlu dihitung, supaya hemat kuota baca
 
 export class Alur {
@@ -120,6 +122,19 @@ export class Alur {
     for (const { pesan } of isi) {
       const s = await this.#cariSesi(k, pesan, jeda, berubah);
       if (s === null) continue; // isi sesinya sudah dihapus karena lewat masa simpan
+      if (pesan.tipe === "telepon") {
+        // Telepon hanya dihitung sebagai balasan di chat yang sudah ada. Telepon tanpa chat tidak membuka chat baru.
+        if (!s) continue;
+        const kembar = s.pesan.find((x) => x.tipe === "telepon" && x.id !== pesan.id && Math.abs(x.at - pesan.at) <= KEMBAR_TELEPON);
+        if (kembar) {
+          // Catatan yang memuat lama panggilan lebih lengkap daripada kabar "diangkat".
+          if (adaLama(pesan.teks) && !adaLama(kembar.teks)) {
+            kembar.teks = pesan.teks;
+            berubah.add(s);
+          }
+          continue;
+        }
+      }
       if (s) {
         if (s.pesan.some((x) => x.id === pesan.id)) continue;
         s.pesan.push(pesan);

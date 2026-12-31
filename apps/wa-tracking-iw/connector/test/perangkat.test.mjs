@@ -315,3 +315,47 @@ test("menautkan lagi membuang tautan lama", async () => {
   await x.p.lepas("belum");
   assert.equal(x.akhir().status, "belum");
 });
+
+test("panggilan masuk yang diangkat di HP toko dicatat sebagai balasan lewat telepon, yang tidak terjawab tidak dicatat", async () => {
+  const x = await tertaut({ lidKeNomor: { "123456789012345@lid": "6281234567802@s.whatsapp.net" } });
+  const kini = new Date();
+  const jid = `${A}:7@s.whatsapp.net`;
+  // Berdering lalu diangkat. Kabar "diangkat" tidak membawa nomor penelepon, jadi dicocokkan lewat id panggilan.
+  x.hp.panggilan({ id: "P1", status: "offer", from: jid, chatId: `${A}@s.whatsapp.net`, date: kini, isVideo: false, isGroup: false });
+  await tunggu(20);
+  assert.equal(x.pesan.length, 0, "baru berdering, belum ada yang dicatat");
+  x.hp.panggilan({ id: "P1", status: "accept", from: `${TOKO}:3@s.whatsapp.net`, chatId: `${A}@s.whatsapp.net`, date: kini });
+  await sampai(() => x.pesan.length === 1);
+  assert.deepEqual(
+    [x.pesan[0].nomor, x.pesan[0].pesan.id, x.pesan[0].pesan.arah, x.pesan[0].pesan.tipe, x.pesan[0].pesan.teks],
+    [A, "telepon-P1", "keluar", "telepon", "Dari customer, diangkat toko"],
+  );
+  x.hp.panggilan({ id: "P1", status: "accept", chatId: `${A}@s.whatsapp.net`, date: kini }, { id: "P1", status: "terminate", chatId: `${A}@s.whatsapp.net`, date: kini });
+  // Tidak terjawab, ditolak, dan dibatalkan penelepon: tidak ada yang dicatat. Begitu juga kabar diangkat tanpa tawaran, dan panggilan grup.
+  x.hp.panggilan({ id: "P2", status: "offer", from: jid, date: kini }, { id: "P2", status: "timeout", date: kini }, { id: "P2", status: "accept", date: kini });
+  x.hp.panggilan({ id: "P3", status: "offer", from: jid, date: kini }, { id: "P3", status: "reject", date: kini });
+  x.hp.panggilan({ id: "P4", status: "offer", from: jid, date: kini }, { id: "P4", status: "terminate", date: kini });
+  x.hp.panggilan({ id: "P5", status: "accept", from: jid, date: kini });
+  x.hp.panggilan({ id: "P6", status: "offer", from: jid, date: kini, isGroup: true, groupJid: "120363041234567890@g.us" }, { id: "P6", status: "accept", date: kini });
+  // Penelepon dengan alamat tersembunyi dicatat dengan nomor aslinya. Video juga dihitung.
+  x.hp.panggilan({ id: "P7", status: "offer", from: "123456789012345:2@lid", date: kini, isVideo: true }, { id: "P7", status: "accept", date: kini });
+  await sampai(() => x.pesan.length === 2);
+  await tunggu(30);
+  assert.equal(x.pesan.length, 2);
+  assert.deepEqual([x.pesan[1].nomor, x.pesan[1].pesan.teks], ["6281234567802", "Video dari customer, diangkat toko"]);
+  assert.deepEqual(x.p.telepon, { masuk: 5, diangkat: 2, catatan: 0 }); // panggilan grup dan kabar tanpa tawaran tidak dihitung
+  // Tanpa kabar "diangkat": panggilan yang selesai dengan alasan diangkat di perangkat lain (HP toko) tetap dicatat. Alasan lain tidak.
+  x.hp.panggilan({ id: "P8", status: "offer", from: jid, date: kini });
+  x.hp.panggilan({ id: "P8", status: "terminate", date: kini, alasan: "accepted_elsewhere" });
+  x.hp.panggilan({ id: "P9", status: "offer", from: jid, date: kini });
+  x.hp.panggilan({ id: "P9", status: "terminate", date: kini, alasan: "Caller Hung-Up!" });
+  await sampai(() => x.pesan.length === 3);
+  await tunggu(30);
+  assert.deepEqual([x.pesan.length, x.pesan[2].pesan.id, x.pesan[2].pesan.teks], [3, "telepon-P8", "Dari customer, diangkat toko"]);
+  assert.deepEqual([x.p.telepon, [...x.p.alasanSelesai]], [{ masuk: 7, diangkat: 3, catatan: 0 }, ["accepted_elsewhere", "callerhung-up"]]);
+  // Catatan panggilan yang ikut di chat (dengan lamanya) dibaca lewat jalur pesan biasa.
+  x.hp.terima(waPesan(A, "", Date.now(), { isi: { callLogMesssage: { callOutcome: 0, durationSecs: 240 } } }));
+  await sampai(() => x.pesan.length === 4);
+  assert.deepEqual([x.pesan[3].pesan.tipe, x.pesan[3].pesan.teks, x.p.telepon.catatan], ["telepon", "Dari customer, tersambung 4 mnt", 1]);
+  await x.p.berhenti();
+});

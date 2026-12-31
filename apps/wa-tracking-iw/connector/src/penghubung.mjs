@@ -52,12 +52,14 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
   /* ---------- hanya satu penghubung yang boleh menyala ---------- */
   const hub = db.collection("wtPerangkat").doc("_penghubung");
   let angka = 0; // VERSI_ANGKA yang sudah dihitung untuk chat lama, lihat lengkapiAngka
+  // Ya atau tidak saja, untuk pemeriksaan: sejak menyala, adakah panggilan masuk yang terbaca, yang terbaca diangkat, dan catatan panggilan di chat.
+  let kabarTelepon = () => ({ masuk: false, diangkat: false, catatan: false, akhir: [] });
   const lapor = () =>
     db.runTransaction(async (t) => {
       const x = (await t.get(hub)).data() || {};
       if (x.mesin && x.mesin !== mesin && Date.now() - ms(x.at) < LEPAS_GILIRAN) throw new Error("Penghubung lain masih menyala di mesin yang berbeda. Matikan salah satunya.");
       angka = Math.max(angka, Number(x.angka) || 0);
-      t.set(hub, { at: Date.now(), versi: VERSI, mulai, mesin, angka });
+      t.set(hub, { at: Date.now(), versi: VERSI, mulai, mesin, angka, telepon: kabarTelepon() });
       return ms(x.at);
     });
   const terakhirHidup = await lapor();
@@ -69,6 +71,11 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
   const toko = new Map();
   const pengguna = new Map();
   const perangkat = new Map(); // kode -> Perangkat, dan KODE_PENGIRIM -> Pengirim
+  kabarTelepon = () => {
+    const ada = (apa) => [...perangkat.values()].some((p) => (p.telepon?.[apa] || 0) > 0);
+    const akhir = [...new Set([...perangkat.values()].flatMap((p) => [...(p.alasanSelesai || [])]))].sort().slice(0, 8);
+    return { masuk: ada("masuk"), diangkat: ada("diangkat"), catatan: ada("catatan"), akhir };
+  };
   const keadaan = {}; // kode -> isi wtPerangkat
   const dinyalakan = new Set();
   const kruToko = new Map(); // kode -> nama depan orang toko itu

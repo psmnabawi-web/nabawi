@@ -37,6 +37,24 @@ const detik = hub ? Math.round((Date.now() - nilai(hub.at)) / 1000) : Infinity;
 catat(hub ? `Penghubung: terakhir melapor ${detik} detik lalu, versi ${nilai(hub.versi) || "-"}, programnya menyala sejak ${Math.round((Date.now() - nilai(hub.mulai)) / 60e3)} menit lalu` : "Penghubung: belum pernah melapor");
 // 2 = VERSI_ANGKA di shared/engine.mjs: nota belanja sudah dihitung untuk chat lama.
 if (hub) catat(`Chat lama: ${Number(nilai(hub.angka)) >= 2 ? "sudah dibaca ulang untuk nota belanja" : "belum dibaca ulang untuk nota belanja, dikerjakan penghubung sekitar 1 menit sesudah menyala"}`);
+// Telepon yang tersambung dihitung sebagai balasan toko. Yang dicetak hanya ya atau tidak sejak penghubung menyala, bukan jumlahnya.
+if (hub) {
+  const t = hub.telepon ? biasa(hub.telepon) : null;
+  catat(
+    `Telepon: ${
+      !t
+        ? "penghubung versi ini belum membaca panggilan"
+        : t.diangkat || t.catatan
+          ? `sudah ada panggilan tersambung yang terbaca sejak penghubung menyala (${[t.diangkat && "kabar diangkat", t.catatan && "catatan panggilan di chat"].filter(Boolean).join(" dan ")})`
+          : t.masuk
+            ? "ada panggilan masuk yang terbaca sejak penghubung menyala, belum ada yang terbaca diangkat"
+            : "belum ada panggilan yang terbaca sejak penghubung menyala"
+    }${
+      // Alasan panggilan berakhir adalah kata dari WhatsApp (misalnya timeout), bukan data orang. Dipakai untuk memastikan cara membaca telepon yang diangkat.
+      Array.isArray(t?.akhir) && t.akhir.length ? `. Alasan panggilan berakhir yang terbaca: ${t.akhir.map((a) => String(a).replace(/[^a-z0-9_-]/g, "").slice(0, 24)).filter(Boolean).join(", ")}` : ""
+    }`,
+  );
+}
 const jumlah = {};
 for (const x of Object.values(toko)) jumlah[nilai(x.status) || "belum"] = (jumlah[nilai(x.status) || "belum"] || 0) + 1;
 catat(`Toko: ${Object.entries(jumlah).map(([k, n]) => `${n} ${k}`).join(", ") || "belum ada yang ditautkan"}`);

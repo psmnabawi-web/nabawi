@@ -170,7 +170,7 @@ export async function adaptorFirebase() {
   const keSesi = (d) => {
     const x = d.data({ serverTimestamps: "estimate" });
     return {
-      hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", luar: "", luarOleh: "", kontakBaru: false, nama: "", namaWa: "", nomor: "", teksAkhir: "", alasanSuhu: [], nota: false, notaNilai: 0,
+      hasil: "", alasan: "", nilai: 0, catatan: "", kru: "", suhuManual: "", ditandaiOleh: "", luar: "", luarOleh: "", kontakBaru: false, nama: "", namaWa: "", nomor: "", teksAkhir: "", alasanSuhu: [], nota: false, notaNilai: 0, telepon: false,
       ...x, id: d.id, ditandaiAt: ms(x.ditandaiAt), luarAt: ms(x.luarAt), review: x.review ? { ...x.review, at: ms(x.review.at) } : null,
     };
   };

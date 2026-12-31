@@ -231,9 +231,29 @@ try {
   hp.ARIFIN.terima(waPesan(LID_BARU, "sudah transfer ya", Date.now(), { nama: "Pak Doni" }));
   const setelah = await sampai(async () => { const s = await bacaDok("wtSesi", doni.id); return s.nMasuk === 2 && s; }, "chat sesudah closing");
   assert.deepEqual([setelah.hasil, setelah.nilai, setelah.ditandaiOleh, setelah.indikasi], ["closing", 1050000, "Pemilik Uji", true]);
+  lulus("Chat baru tampil dalam hitungan detik, dan hasil closing dari orang tidak tertimpa chat berikutnya");
+
+  /* ---------- customer bertanya lalu menelepon, toko mengangkat ---------- */
+  hp.ARIFIN.terima(waPesan(LID_BARU, "kak ongkir ke Rumbai berapa ya?", Date.now(), { nama: "Pak Doni" }));
+  await sampai(async () => (await bacaDok("wtSesi", doni.id)).menunggu === true, "customer menunggu balasan");
+  // Berdering saja belum dihitung. Begitu diangkat di HP toko, chatnya terhitung dibalas lewat telepon.
+  hp.ARIFIN.panggilan({ id: "TEL-1", status: "offer", from: LID_BARU, date: new Date(), isVideo: false });
+  await tunggu(300);
+  assert.equal((await bacaDok("wtSesi", doni.id)).menunggu, true);
+  hp.ARIFIN.panggilan({ id: "TEL-1", status: "accept", date: new Date() });
+  const ditelepon = await sampai(async () => { const s = await bacaDok("wtSesi", doni.id); return s.telepon === true && s; }, "telepon yang diangkat tercatat");
+  assert.deepEqual([ditelepon.menunggu, ditelepon.nMasuk, ditelepon.hasil, ditelepon.teksAkhir], [false, 3, "closing", "[Telepon] Dari customer, diangkat toko"]);
+  await a.locator("#r-chat .gelembung.keluar", { hasText: "Dari customer, diangkat toko" }).locator("time", { hasText: "Dijawab lewat telepon" }).waitFor();
+  await foto(a, "h07b-dijawab-lewat-telepon");
+  // Panggilan tidak terjawab dari nomor lain tidak membuat chat apa pun.
+  const sebelumTelepon = (await bacaKoleksi("wtSesi")).length;
+  hp.ARIFIN.panggilan({ id: "TEL-2", status: "offer", from: "6281299990000@s.whatsapp.net", date: new Date() }, { id: "TEL-2", status: "timeout", date: new Date() });
+  hp.ARIFIN.panggilan({ id: "TEL-3", status: "offer", from: "6281299990001@s.whatsapp.net", date: new Date() }, { id: "TEL-3", status: "accept", date: new Date() });
+  await tunggu(500);
+  assert.equal((await bacaKoleksi("wtSesi")).length, sebelumTelepon, "telepon tanpa chat tidak membuka chat baru");
   await a.locator("#akar-modal [data-tutup]").first().click();
   await a.fill('[name="cari"]', "");
-  lulus("Chat baru tampil dalam hitungan detik, dan hasil closing dari orang tidak tertimpa chat berikutnya");
+  lulus("Customer bertanya lalu menelepon dan diangkat: chatnya langsung terhitung dibalas lewat telepon. Telepon tanpa chat tidak membuka chat baru");
 
   /* ---------- nama kontak diganti jadi internal ---------- */
   hp.ARIFIN.sock.ev.emit("contacts.upsert", [{ id: `${NO.sapa}@s.whatsapp.net`, name: "Gudang IW Joko" }]);
@@ -458,7 +478,8 @@ try {
   sesi = await bacaKoleksi("wtSesi");
   const sariLanjut = Date.now() - (kemarin + 14 * MENIT) <= 12 * 60 * MENIT; // dijalankan malam hari: masih dalam 12 jam
   assert.equal(sesi.length, jumlahSebelum + (sariLanjut ? 0 : 1), "tidak ada sesi kembar");
-  assert.equal((await bacaDok("wtSesi", doni.id)).nMasuk, 2);
+  const doniLagi = await bacaDok("wtSesi", doni.id);
+  assert.deepEqual([doniLagi.nMasuk, doniLagi.telepon, doniLagi.menunggu], [3, true, false], "pesan lama tidak dihitung dua kali, telepon yang diangkat tetap tercatat");
   assert.equal(JSON.stringify(await bacaKoleksi("wtTaut")), qrSebelum, "tidak minta scan ulang");
   await sampai(async () => !(await bacaDok("wtChat", "ARIFIN_LAMA_1")), "isi chat lama dihapus", 8000);
   const lamaDok = await bacaDok("wtSesi", "ARIFIN_LAMA_1");

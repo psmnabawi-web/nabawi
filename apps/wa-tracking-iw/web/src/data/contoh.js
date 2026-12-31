@@ -317,6 +317,17 @@ export function buatContoh() {
     ], { nomor: "628000009201", nama: "Bu Marni", namaWa: "Marni", baru: true });
   }
 
+  // Customer bertanya lewat chat lalu menelepon, dan toko mengangkat: telepon yang tersambung dihitung sebagai balasan toko.
+  {
+    const at = now - 125 * MENIT;
+    simpan(toko.find((x) => x.kode === "HR"), acak("telepon"), [
+      { id: "t1", arah: "masuk", tipe: "teks", teks: "Siang kak, toko yang di jalan besar itu sebelah mana ya?", at },
+      { id: "t2", arah: "keluar", tipe: "teks", teks: "Terima kasih telah menghubungi Inti Warna. Ada yang bisa kami bantu?", at: at + 4e3 },
+      { id: "t3", arah: "masuk", tipe: "teks", teks: "Lokasinya di mana kak? Saya mau ke sana", at: at + 4 * MENIT },
+      { id: "t4", arah: "keluar", tipe: "telepon", teks: "Dari customer, tersambung 4 mnt", at: at + 5 * MENIT },
+    ], { nomor: "628000009202", nama: "Pak Yusuf", namaWa: "Yusuf", baru: true });
+  }
+
   const perangkat = {};
   for (const t of toko) {
     const milik = [...sesi.values()].filter((s) => s.toko === t.kode);

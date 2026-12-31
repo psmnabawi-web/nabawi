@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bacaPesan, jidDiabaikan, kunciJid } from "../src/pesan.mjs";
+import { proto } from "baileys";
+import { bacaPanggilan, bacaPesan, jidDiabaikan, kunciJid } from "../src/pesan.mjs";
 import { waPesan } from "./bantu/tiruan.mjs";
 
 const AT = Date.UTC(2026, 11, 22, 3, 0);
@@ -45,7 +46,20 @@ test("jenis pesan dan teksnya", async () => {
   assert.deepEqual(await isi({ productMessage: { product: { title: "Cat 20 kg" } } }), ["katalog", "Cat 20 kg"]);
 });
 
-test("reaksi, hapus, edit, dan catatan panggilan bukan percakapan", async () => {
+test("panggilan yang tersambung dicatat sebagai balasan toko, yang tidak terjawab tidak dicatat", async () => {
+  // Bentuk asli dari WhatsApp: lewat encode dan decode, jadi hasil panggilan berupa angka dan lamanya berupa Long.
+  const asli = (c) => proto.Message.decode(proto.Message.encode({ callLogMesssage: c }).finish());
+  const masuk = await baca(waPesan("6281234567801", "", AT, { isi: asli({ isVideo: false, callOutcome: 0, durationSecs: 240, callType: 0 }), nama: "Budi" }));
+  assert.deepEqual([masuk.nomor, masuk.pesan.arah, masuk.pesan.tipe, masuk.pesan.teks, masuk.pesan.at], ["6281234567801", "keluar", "telepon", "Dari customer, tersambung 4 mnt", AT]);
+  const keluar = await baca(waPesan("6281234567801", "", AT, { dari: "keluar", isi: asli({ isVideo: true, callOutcome: 0, durationSecs: 50 }) }));
+  assert.deepEqual([keluar.pesan.arah, keluar.pesan.teks], ["keluar", "Video dari toko, tersambung 50 dtk"]);
+  assert.deepEqual(bacaPanggilan({ callOutcome: 4 }), ["telepon", "Dari customer, diangkat toko"], "diangkat di HP toko, lamanya tidak diketahui");
+  assert.deepEqual(bacaPanggilan({ durationSecs: 95 }, true), ["telepon", "Dari toko, tersambung 2 mnt"], "hasil tidak diisi tetapi ada lamanya");
+  for (const c of [{ callOutcome: 1 }, { callOutcome: 2 }, { callOutcome: 3, durationSecs: 0 }, { callOutcome: 5 }, { callOutcome: 6 }, { callOutcome: 7 }, {}, { durationSecs: 0 }])
+    assert.equal(await isi(asli(c)), null, `tidak tersambung: ${JSON.stringify(c)}`);
+});
+
+test("reaksi, hapus, dan edit bukan percakapan", async () => {
   for (const m of [{ reactionMessage: { text: "👍" } }, { protocolMessage: { type: 0 } }, { editedMessage: { message: { protocolMessage: { type: 14, editedMessage: { conversation: "x" } } } } }, { senderKeyDistributionMessage: {} }, { pollUpdateMessage: {} }, {}, null]) assert.equal(await isi(m), null, JSON.stringify(m));
 });
 

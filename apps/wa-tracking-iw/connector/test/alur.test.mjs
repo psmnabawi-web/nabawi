@@ -309,3 +309,34 @@ test("hitungan harian: angka nomor yang sering chat dihitung lagi dari database,
   await alur.hitungLagiNomor(internal);
   assert.deepEqual(internal.sering, {}, "tinggal 2 chat dalam 30 hari terakhir");
 });
+
+test("telepon yang tersambung masuk ke chat yang sedang berjalan sebagai balasan, dan tidak pernah membuka chat baru", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  const telepon = (at, teks, id, nomor = NOMOR) => ({ nomor, lid: "", namaWa: "", pesan: { id, arah: "keluar", tipe: "telepon", teks, at } });
+  // Telepon dari nomor yang tidak pernah chat: tidak ada chat baru.
+  assert.equal(await alur.terima("ARIFIN", [telepon(T("09:00"), "Dari customer, diangkat toko", "telepon-X", "6281234567899")]), 0);
+  assert.equal(sesi(gudang).length, 0);
+  // Customer bertanya, lalu menelepon dan diangkat: chatnya terhitung dibalas saat telepon diangkat.
+  await alur.terima("ARIFIN", [p("masuk", T("12:33"), "dimana lokasinya kak?"), p("masuk", T("12:37"), "lokasi dimana?")]);
+  assert.equal(sesi(gudang)[0].menunggu, true);
+  assert.equal(await alur.terima("ARIFIN", [telepon(T("12:38"), "Dari customer, diangkat toko", "telepon-A")]), 1);
+  let [s, ...lain] = sesi(gudang);
+  assert.equal(lain.length, 0);
+  assert.deepEqual([s.menunggu, s.respon, s.dibalas, s.telepon, s.nKeluar], [false, 300, true, true, 1]);
+  // Panggilan yang sama datang lagi sebagai catatan panggilan di chat: tidak dicatat dua kali, tetapi lamanya dipakai.
+  assert.equal(await alur.terima("ARIFIN", [telepon(T("12:42"), "Dari customer, tersambung 4 mnt", "WA-LOG-1")]), 0);
+  [s] = sesi(gudang);
+  assert.deepEqual([s.nKeluar, s.respon, gudang.isiChat.get(s.id).pesan.filter((x) => x.tipe === "telepon").map((x) => x.teks)], [1, 300, ["Dari customer, tersambung 4 mnt"]]);
+  assert.equal(await alur.terima("ARIFIN", [telepon(T("12:38"), "Dari customer, diangkat toko", "telepon-A")]), 0, "kabar yang sama dikirim ulang");
+  // Telepon lain lebih dari 15 menit kemudian adalah panggilan yang berbeda.
+  assert.equal(await alur.terima("ARIFIN", [telepon(T("13:30"), "Dari toko, tersambung 1 mnt", "WA-LOG-2")]), 1);
+  assert.equal(gudang.isiChat.get(sesi(gudang)[0].id).pesan.filter((x) => x.tipe === "telepon").length, 2);
+  // Customer menunggu sejak kemarin sore, toko menelepon pagi ini sesudah jeda 12 jam: teleponnya milik chat yang menunggu itu.
+  const B = "6281234567855";
+  await alur.terima("ARIFIN", [p("masuk", T("16:30", "2026-12-21"), "kak cat genteng merah ada?", { nomor: B })]);
+  assert.equal(await alur.terima("ARIFIN", [telepon(T("09:10"), "Dari toko, tersambung 3 mnt", "WA-LOG-3", B)]), 1);
+  const b = sesi(gudang).filter((x) => x.nomor === B);
+  assert.equal(b.length, 1);
+  assert.deepEqual([b[0].menunggu, b[0].dibalas, b[0].telepon], [false, true, true]);
+});

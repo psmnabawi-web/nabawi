@@ -121,6 +121,7 @@ export class HpTiruan {
       const gagalkan = (e) => menunggu?.tidak(e);
       const sock = {
         ev,
+        ws: new EventEmitter(), // kiriman asli dari server WhatsApp, sebelum diolah pustakanya
         user: undefined,
         signalRepository: { lidMapping: { getPNForLID: async (l) => hp.lidKeNomor[l] || null, getPNsForLIDs: async (d) => d.filter((l) => hp.lidKeNomor[l]).map((l) => ({ lid: l, pn: hp.lidKeNomor[l] })) } },
         async connect() {
@@ -193,6 +194,12 @@ export class HpTiruan {
   }
   terima(...pesan) {
     this.sock.ev.emit("messages.upsert", { type: "notify", messages: pesan });
+  }
+  /** Kabar panggilan, seperti yang dikirim pustaka WhatsApp: tawaran, diangkat, ditolak, tidak terjawab, selesai. */
+  panggilan(...kabar) {
+    // Alasan panggilan berakhir hanya ada di kiriman aslinya, tidak ikut di kabar "call".
+    for (const k of kabar) if (k.alasan) this.sock.ws.emit("CB:call", { tag: "call", attrs: {}, content: [{ tag: "terminate", attrs: { "call-id": k.id, reason: k.alasan } }] });
+    this.sock.ev.emit("call", kabar.map(({ alasan, ...k }) => k));
   }
   riwayat(messages, contacts = []) {
     this.sock.ev.emit("messaging-history.set", { messages, contacts, chats: [] });

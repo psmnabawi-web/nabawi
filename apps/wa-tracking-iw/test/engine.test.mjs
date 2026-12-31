@@ -743,3 +743,30 @@ test("rata-rata respon satu hari di Beranda: sama dengan hitungan laporan grup, 
   assert.deepEqual(rataResponHari(daftar, "2026-12-23", cari, S, T("08:30", "2026-12-23")), { rata: 30 * 60, dibalas: 0, belum: 1, n: 1 });
   assert.deepEqual(rataResponHari(daftar, "2026-12-20", cari, S, T("12:00")), { rata: null, dibalas: 0, belum: 0, n: 0 });
 });
+
+test("telepon yang tersambung dihitung sebagai balasan toko: chat tidak lagi menunggu, waktu responnya sampai telepon diangkat", () => {
+  const sapa = "Terima kasih telah menghubungi Inti Warna. Ada yang bisa kami bantu?";
+  const chat = [masuk(T("12:33"), "Dimana lokasinya kak"), keluar(T("12:33") + 4e3, sapa), masuk(T("12:37"), "Lokasi dimana?")];
+  const belum = hitung(chat);
+  assert.deepEqual([belum.menunggu, belum.respon, belum.dibalas, belum.telepon], [true, null, false, false], "balasan otomatis saja belum dihitung dibalas");
+  const telepon = keluar(T("12:38"), "Dari customer, tersambung 4 mnt", "telepon");
+  const ket = new Map();
+  const sudah = E.hitungSesi(E.urutkanPesan([...chat, telepon]), toko, S, { saatPesan: (p, k) => ket.set(p.id, k) });
+  assert.deepEqual([sudah.menunggu, sudah.menungguSejak, sudah.respon, sudah.dibalas, sudah.telepon, sudah.balasN], [false, null, 300, true, true, 1]);
+  assert.deepEqual([ket.get(telepon.id).telepon, ket.get(telepon.id).detik, ket.get(telepon.id).otomatis], [true, 300, false]);
+  assert.equal(sudah.teksAkhir, "[Telepon] Dari customer, tersambung 4 mnt");
+  assert.equal(sudah.salam, null, "telepon tidak dinilai salamnya, karena isinya tidak terbaca");
+  // Diangkat dalam beberapa detik sesudah chat pertama: tetap balasan orang, bukan balasan otomatis, berapa pun panjang catatannya.
+  const cepat = hitung([masuk(T("09:00"), "halo kak mau tanya cat"), keluar(T("09:00") + 5e3, "Dari customer, tersambung 12 mnt, panggilan yang panjang sekali", "telepon")]);
+  assert.deepEqual([cepat.otomatis, cepat.respon, cepat.menunggu], [false, 5, false]);
+  // Customer menulis lagi sesudah telepon: menunggu lagi seperti biasa. Ucapan penutup sesudah telepon tidak membuatnya menunggu.
+  assert.equal(hitung([...chat, telepon, masuk(T("13:10"), "kak jadi berapa harga cat yang tadi?")]).menunggu, true);
+  assert.equal(hitung([...chat, telepon, masuk(T("13:10"), "ok terima kasih kak")]).menunggu, false);
+  // Di daftar menunggu dan di rata-rata laporan grup chat ini terhitung dibalas 5 menit.
+  const sesi = [{ id: "a", toko: toko.kode, nomor: "1", kontak: `${toko.kode}_1`, nama: "", namaWa: "", hasil: "", ...sudah }];
+  assert.equal(E.menungguBalasan(E.kenaliSemua(sesi, [], S)[0], T("12:50")), false);
+  assert.deepEqual(E.responBerjalan(sesi, () => toko, S, T("12:50")), { rata: 300, dibalas: 1, belum: 0, n: 1 });
+  // Telepon dari toko ke customer yang menunggu juga balasan. Chat yang dimulai toko dengan telepon tidak punya waktu respon.
+  const keluarDulu = hitung([keluar(T("10:00"), "Dari toko, tersambung 2 mnt", "telepon"), masuk(T("10:05"), "ok kak")]);
+  assert.deepEqual([keluarDulu.awalMasuk, keluarDulu.respon, keluarDulu.telepon], [false, null, true]);
+});

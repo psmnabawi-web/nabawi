@@ -12,6 +12,9 @@ const TENANG = 60e3; // putus sebentar tidak perlu dilaporkan, WhatsApp memang s
 const JEDA_RIWAYAT = 12e3;
 const MAKS_RIWAYAT = 90e3;
 const GRUP_ULANG = 12 * 3600e3;
+const MAKS_DERING = 2 * 3600e3; // panggilan masuk diingat selama ini sambil menunggu kabar diangkat atau tidak
+const MAKS_PANGGILAN = 200;
+const MAKS_ALASAN = 8;
 const TIDAK_MENJAWAB = "Server WhatsApp tidak menjawab. Coba tautkan lagi beberapa menit lagi.";
 const HABIS_WAKTU = "QR atau kode sudah habis waktunya sebelum dipakai. Tautkan lagi.";
 
@@ -70,6 +73,10 @@ export class Perangkat {
     this.berjalan = new Set(); // chat yang sedang diproses, ditunggu sebelum benar-benar berhenti
     this.riwayat = { isi: [], lama: new Set(), sejak: 0 };
     this.tahan = null; // chat dari nomor yang tokonya belum dipastikan
+    this.panggilan = new Map(); // panggilan masuk yang sedang berdering: id -> { jid, alt, video, sejak }
+    this.telepon = { masuk: 0, diangkat: 0, catatan: 0 }; // hanya hitungan, untuk pemeriksaan
+    this.akhirPanggilan = new Map(); // id panggilan -> alasan berakhirnya, dibaca dari kiriman asli
+    this.alasanSelesai = new Set(); // alasan panggilan berakhir yang pernah terbaca (kata dari WhatsApp, bukan data orang), untuk pemeriksaan
   }
 
   adaTautan() {
@@ -156,6 +163,24 @@ export class Perangkat {
         this.#catatKontak(contacts);
         return this.#terimaRiwayat(messages);
       }));
+      sock.ev.on("call", isi((x) => this.#terimaPanggilan(x)));
+      // Kabar "call" tidak membawa alasan panggilan berakhir, jadi alasannya dibaca dari kiriman aslinya. Pendengar ini jalan lebih dulu daripada kabar "call".
+      sock.ws?.on?.("CB:call", (node) => {
+        try {
+          const anak = Array.isArray(node?.content) ? node.content[0] : null;
+          if (anak?.tag !== "terminate") return;
+          const alasan = String(anak.attrs?.reason || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
+          if (!alasan) return;
+          const id = anak.attrs?.["call-id"];
+          if (id) {
+            if (this.akhirPanggilan.size >= MAKS_PANGGILAN) this.akhirPanggilan.delete(this.akhirPanggilan.keys().next().value);
+            this.akhirPanggilan.set(id, alasan);
+          }
+          if (this.alasanSelesai.size < MAKS_ALASAN) this.alasanSelesai.add(alasan);
+        } catch {
+          /* pemeriksaan tambahan saja, tidak boleh mengganggu sambungan */
+        }
+      });
       sock.ev.on("contacts.upsert", isi((x) => this.#catatKontak(x)));
       sock.ev.on("contacts.update", isi((x) => this.#catatKontak(x)));
     }
@@ -253,6 +278,7 @@ export class Perangkat {
         if (!x) continue;
         if (x.lid && x.lid !== x.nomor) this.buku.pindah(x.lid, x.nomor);
         if (x.namaWa) this.buku.catatNama(x.nomor, { wa: x.namaWa });
+        if (x.pesan.tipe === "telepon" && !x.pesan.id.startsWith("telepon-")) this.telepon.catatan++; // catatan panggilan yang ikut di chat
         hasil.push(x);
       } catch (e) {
         this.catat.warn({ err: e.message }, "satu pesan tidak terbaca, dilewati");
@@ -274,6 +300,44 @@ export class Perangkat {
   }
   async #terimaPesan(mentah) {
     await this.#serahkan(await this.#baca(mentah));
+  }
+  /**
+   * Kabar panggilan WhatsApp ke nomor toko. Yang dicatat hanya panggilan 1 lawan 1 yang diangkat (di HP toko): itu balasan toko lewat suara.
+   * Tawaran panggilan diingat sebentar, karena kabar "diangkat" tidak selalu membawa nomor penelepon. Panggilan tidak terjawab tidak dicatat.
+   * Diangkat terbaca dari kabar "accept", atau dari kabar selesai yang alasannya memuat kata accept (diangkat di perangkat lain, yaitu HP toko).
+   */
+  async #terimaPanggilan(daftar = []) {
+    const kini = Date.now();
+    const mentah = [];
+    for (const c of [daftar].flat()) {
+      if (!c?.id || c.isGroup || c.groupJid) continue;
+      if (c.status === "offer") {
+        const jid = [c.callerPn, c.from, c.chatId].find((j) => j && !jidDiabaikan(j));
+        if (!jid || this.panggilan.has(c.id)) continue;
+        if (this.panggilan.size >= MAKS_PANGGILAN) this.panggilan.delete(this.panggilan.keys().next().value);
+        this.panggilan.set(c.id, { jid: jidNormalizedUser(jid), alt: c.callerPn && c.from ? jidNormalizedUser(c.from) : undefined, video: !!c.isVideo, sejak: kini });
+        this.telepon.masuk++;
+        continue;
+      }
+      const selesai = ["reject", "timeout", "terminate"].includes(c.status);
+      const alasan = selesai ? this.akhirPanggilan.get(c.id) || "" : "";
+      if (selesai) this.akhirPanggilan.delete(c.id);
+      const p = this.panggilan.get(c.id);
+      if (!p) continue;
+      if (!p.diangkat && (c.status === "accept" || (c.status === "terminate" && /accept/.test(alasan)))) {
+        p.diangkat = true;
+        this.telepon.diangkat++;
+        const t = c.date instanceof Date && Number.isFinite(c.date.getTime()) ? c.date.getTime() : kini;
+        mentah.push({
+          key: { id: `telepon-${c.id}`, remoteJid: p.jid, remoteJidAlt: p.alt, fromMe: false },
+          messageTimestamp: Math.floor(Math.min(t, kini) / 1000),
+          message: { callLogMesssage: { isVideo: p.video, callOutcome: 0 } },
+        });
+      }
+      if (selesai) this.panggilan.delete(c.id);
+    }
+    for (const [id, p] of this.panggilan) if (kini - p.sejak > MAKS_DERING) this.panggilan.delete(id);
+    if (mentah.length) await this.#serahkan(await this.#baca(mentah));
   }
   /** Riwayat dari HP datang bertahap. Dikumpulkan sebentar, lalu diproses per rombongan supaya tidak hilang bila mesin mati di tengah jalan. */
   async #terimaRiwayat(mentah) {

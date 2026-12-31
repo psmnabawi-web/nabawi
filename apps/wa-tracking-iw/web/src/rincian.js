@@ -169,7 +169,7 @@ export function bukaRincian(awal, { fokus = "", saatUbah } = {}) {
           const lama = i && p.at - pesan[i - 1].at > 30 * 60e3 ? " jeda-lama" : "";
           const tipe = p.tipe && p.tipe !== "teks" ? `<em>[${esc(NAMA_TIPE[p.tipe] || "Pesan")}]</em> ` : "";
           const k = ket.get(p) || {};
-          const balas = k.otomatis ? "Balasan otomatis, tidak dihitung · " : k.detik !== null && k.detik !== undefined ? `<b class="${k.detik > batas ? "lewat" : "tepat"}">Dibalas ${durasi(k.detik)}</b> · ` : "";
+          const balas = k.otomatis ? "Balasan otomatis, tidak dihitung · " : k.detik !== null && k.detik !== undefined ? `<b class="${k.detik > batas ? "lewat" : "tepat"}">${k.telepon ? (k.detik >= 1 ? `Dijawab lewat telepon setelah ${durasi(k.detik)}` : "Dijawab lewat telepon") : `Dibalas ${durasi(k.detik)}`}</b> · ` : "";
           return `${pemisah}<div class="gelembung ${p.arah === "keluar" ? "keluar" : ""}${lama}">${tipe}${esc(p.teks)}<time>${balas}${jamTitik(p.at)}</time></div>`;
         })
         .join("");

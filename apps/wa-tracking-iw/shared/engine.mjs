@@ -334,6 +334,7 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
   let tanya = false; // customer sudah bertanya, atau menyebut barang, harga, pesanan, atau toko
   let kataDalam = ""; // kata yang biasanya bukan dari customer, misalnya "setoran"
   let notaNilai = 0; // jumlah total nota belanja yang dikirim toko sesudah customer menulis
+  let nTelepon = 0; // panggilan WhatsApp yang tersambung: toko melayani lewat suara
   const notaTeks = new Set(); // nota yang dikirim dua kali dihitung sekali
 
   for (const p of pesan) {
@@ -355,9 +356,25 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
       if (c) indikasiKet = `customer: ${c}`;
     } else {
       nKeluar++;
-      if (balasanOtomatis(p, belumSejak, setelan)) {
+      // Panggilan yang tersambung adalah balasan toko lewat suara. Tidak pernah dianggap balasan otomatis, dan tidak dinilai salam atau ajakannya.
+      const telepon = p.tipe === "telepon";
+      if (telepon) nTelepon++;
+      if (!telepon && balasanOtomatis(p, belumSejak, setelan)) {
         nOtomatis++;
         ket.otomatis = true;
+      } else if (telepon) {
+        if (menungguSejak !== null) {
+          const detik = detikBuka(menungguSejak, p.at, toko, setelan);
+          if (awalMasuk && respon === null) respon = detik;
+          balasN++;
+          balasTotal += detik;
+          balasMaks = Math.max(balasMaks, detik);
+          ket.detik = detik;
+        }
+        belumSejak = null;
+        menungguSejak = null;
+        kruBertanya = false;
+        ket.telepon = true;
       } else {
         if (menungguSejak !== null) {
           const detik = detikBuka(menungguSejak, p.at, toko, setelan);
@@ -417,6 +434,7 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
     indikasi: !!indikasiKet,
     indikasiKet,
     nota: notaNilai > 0, // toko mengirim nota belanja dari kasir di chat ini
+    telepon: nTelepon > 0, // ada panggilan WhatsApp yang tersambung di chat ini
     notaNilai,
     ajak,
     salam, // null = belum ada balasan kru

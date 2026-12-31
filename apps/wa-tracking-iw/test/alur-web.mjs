@@ -423,6 +423,22 @@ try {
   await a.fill('[name="cari"]', "");
   lulus("Chat yang memuat nota belanja dari kasir langsung Closing dengan nilai notanya. Tanda dari orang tetap menang, dan kembali otomatis begitu tandanya dihapus");
 
+  /* ---------- customer bertanya lalu menelepon, toko mengangkat: terhitung dibalas ---------- */
+  const tlp = sesi.find((x) => x.telepon);
+  assert.deepEqual([tlp.jenis, tlp.menunggu, tlp.respon, tlp.nMasuk, tlp.teksAkhir], ["customer", false, 300, 2, "[Telepon] Dari customer, tersambung 4 mnt"], "telepon yang tersambung dihitung sebagai balasan toko, salam otomatis tidak");
+  await a.fill('[name="cari"]', tlp.nama);
+  const barisTlp = a.locator(`#l-tabel [data-buka="${tlp.id}"]`);
+  await barisTlp.locator(".lama", { hasText: "5 mnt" }).waitFor();
+  await barisTlp.locator(".tautan-baris").click();
+  assert.equal(await a.locator("#akar-modal .peringatan", { hasText: "menunggu balasan" }).count(), 0, "tidak tertulis menunggu balasan");
+  await a.locator("#r-chat .gelembung.keluar", { hasText: "Dari customer, tersambung 4 mnt" }).locator("time", { hasText: "Dijawab lewat telepon setelah 5 mnt" }).waitFor();
+  await a.locator("#r-chat .gelembung.keluar", { hasText: "Terima kasih telah menghubungi" }).locator("time", { hasText: "Balasan otomatis, tidak dihitung" }).waitFor();
+  await a.waitForFunction(() => !document.querySelector("#akar-toast .toast"));
+  await foto(a, "08b-dijawab-lewat-telepon");
+  await a.locator("#akar-modal [data-tutup]").first().click();
+  await a.fill('[name="cari"]', "");
+  lulus("Customer bertanya lewat chat lalu menelepon dan toko mengangkat: chatnya terhitung dibalas lewat telepon, bukan menunggu balasan");
+
   /* ---------- customer sudah dilayani di luar chat ---------- */
   // Jam data contoh selalu 14.35, jadi sebelum jam itu sebagian chat contoh bertanggal lebih dari "sekarang". Tanda pada chat seperti itu langsung gugur, jadi tidak dipilih.
   const tunggu = sesi.filter((x) => menungguBalasan(x, Date.now()) && x.akhir < Date.now() - 60e3 && x.jenis === "customer" && x.nama && x.id !== target && x.id !== barisReview.id).sort((p, q) => q.akhir - p.akhir)[0];
