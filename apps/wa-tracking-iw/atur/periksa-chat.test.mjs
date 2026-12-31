@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ringkas, tertinggal } from "./periksa-chat.mjs";
+import { ringkas, ringkasTelepon, tertinggal } from "./periksa-chat.mjs";
 
 const JAM = 3600e3;
 const now = Date.UTC(2026, 0, 10, 5);
@@ -24,4 +24,12 @@ test("chat yang tertulis menunggu padahal toko sudah menulis lagi di chat beriku
   assert.match(baris[3], /ya$/);
   assert.ok(!baris.join(" ").includes("A_"), "kunci kontak tidak ikut tercetak");
   assert.deepEqual(ringkas(tertinggal([], now)), ["Tidak ada chat yang tertulis menunggu balasan."]);
+});
+
+test("chat yang dijawab lewat telepon: hanya ya atau tidak dan persen yang tercetak", () => {
+  assert.match(ringkasTelepon([s("B_1", 3, { jenis: "customer" }), s("B_2", 2, { jenis: "internal", telepon: true })], now), /belum ada yang tercatat$/);
+  // Dua chat dijawab lewat telepon. Di salah satunya customer menulis lagi sesudah telepon, jadi menunggu lagi.
+  const baris = ringkasTelepon([s("B_1", 3, { jenis: "customer", telepon: true }), tunggu("B_3", 2, { jenis: "customer", telepon: true }), s("B_4", 1, { jenis: "customer" })], now);
+  assert.match(baris, /sudah ada yang tercatat, 50% di antaranya tidak lagi dihitung menunggu balasan$/);
+  assert.ok(!baris.includes("B_"), "kunci kontak tidak ikut tercetak");
 });

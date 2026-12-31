@@ -49,6 +49,16 @@ export function ringkas({ tunggu, ditulisLagi, ganda }) {
   ];
 }
 
+/**
+ * Telepon yang tersambung dihitung sebagai balasan toko. Ini memastikan hitungannya sudah sampai ke chat sungguhan.
+ * Yang dicetak hanya ya atau tidak dan persen, bukan jumlah chat.
+ */
+export function ringkasTelepon(sesi, now) {
+  const ada = sesi.filter((s) => s.telepon === true && s.jenis === "customer");
+  if (!ada.length) return "Chat customer 48 jam terakhir yang dijawab lewat telepon: belum ada yang tercatat";
+  return `Chat customer 48 jam terakhir yang dijawab lewat telepon: sudah ada yang tercatat, ${persen(ada.filter((s) => !menungguBalasan(s, now)).length, ada.length)} di antaranya tidak lagi dihitung menunggu balasan`;
+}
+
 /* ---------- Firestore lewat REST ---------- */
 const biasa = (v) => {
   if (v?.mapValue) return bacaIsi(v.mapValue.fields);
@@ -72,7 +82,7 @@ async function jalan() {
     return bacaIsi(d.j?.fields);
   }));
   const daftar = { isi: manual.isi || {}, customer: manual.customer || {}, tokoIw: otomatis.tokoIw || {}, pengirim: otomatis.pengirim || [], grup: otomatis.grup || {}, multi: otomatis.multi || {}, sering: otomatis.sering || {} };
-  const kolom = ["kontak", "nomor", "nama", "namaWa", "kataDalam", "mulai", "akhir", "menunggu", "menungguSejak", "nKeluar", "awalMasuk", "hasil"];
+  const kolom = ["kontak", "nomor", "nama", "namaWa", "kataDalam", "mulai", "akhir", "menunggu", "menungguSejak", "nKeluar", "awalMasuk", "hasil", "telepon"];
   const r = await api("POST", `${alamat}:runQuery`, {
     structuredQuery: {
       from: [{ collectionId: "wtSesi" }],
@@ -82,7 +92,9 @@ async function jalan() {
   });
   if (!r.ok || !Array.isArray(r.j)) throw new Henti("Daftar chat tidak terbaca.");
   const sesi = r.j.filter((x) => x.document).map((x) => bacaIsi(x.document.fields)).filter((s) => s.kontak);
-  ringkas(tertinggal(kenaliSemua(sesi, daftar, { ...SETELAN_AWAL, ...setelan }), now)).forEach(catat);
+  const dikenali = kenaliSemua(sesi, daftar, { ...SETELAN_AWAL, ...setelan });
+  ringkas(tertinggal(dikenali, now)).forEach(catat);
+  catat(ringkasTelepon(dikenali, now));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
