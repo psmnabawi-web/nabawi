@@ -321,11 +321,14 @@ export class Alur {
   /**
    * Angka yang baru ada di versi ini, misalnya nota belanja, dihitung juga untuk chat lama yang isinya masih disimpan.
    * Yang ditulis hanya angka yang belum ada di sesi itu dan ada isinya. Angka lain, hasil, dan review tidak disentuh.
+   * Satu lagi: chat yang dulu tertulis menunggu tetapi menurut hitungan sekarang sudah ditutup customer (misalnya ucapan pamit) berhenti menunggu.
+   * Hanya ke arah itu, chat yang tidak menunggu tidak pernah dibuat menunggu dari sini.
    */
   async lengkapi() {
     const h = await this.#semuaSesi((hasil, lama) => {
-      const baru = Object.entries(hasil).filter(([k, v]) => !(k in lama) && v !== null && v !== false && v !== 0 && v !== "" && !(Array.isArray(v) && !v.length));
-      return baru.length ? Object.fromEntries(baru) : null;
+      const isi = Object.fromEntries(Object.entries(hasil).filter(([k, v]) => !(k in lama) && v !== null && v !== false && v !== 0 && v !== "" && !(Array.isArray(v) && !v.length)));
+      if (lama.menunggu === true && hasil.menunggu === false) Object.assign(isi, { menunggu: false, menungguSejak: null });
+      return Object.keys(isi).length ? isi : null;
     });
     this.catat.info(h, "angka baru dilengkapi di chat lama");
     return h;

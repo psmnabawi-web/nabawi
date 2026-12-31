@@ -115,7 +115,8 @@ test("menunggu balasan: penutup pelanggan tidak dihitung, jawaban atas pertanyaa
   assert.equal(hitung([...dasar, masuk(T("09:02"), "?")]).menunggu, true);
   const tanya = [masuk(T("09:00"), "ada cat?"), keluar(T("09:01"), "Ada, jadi ambil yang 20 kg Pak?")];
   assert.equal(hitung([...tanya, masuk(T("09:02"), "iya")]).menunggu, true);
-  assert.equal(hitung([...tanya, masuk(T("09:02"), "nanti dulu ya, makasih")]).menunggu, true);
+  assert.equal(hitung([...tanya, masuk(T("09:02"), "nanti dulu ya")]).menunggu, true);
+  assert.equal(hitung([...tanya, masuk(T("09:02"), "nanti dulu ya, makasih")]).menunggu, false, "menolak sambil berterima kasih adalah pamit");
   assert.equal(hitung([...tanya, masuk(T("09:02"), "makasih pak")]).menunggu, false);
   const r = hitung([...dasar, masuk(T("09:03"), "berapa?"), masuk(T("09:04"), "kak?")]);
   assert.equal(r.menungguSejak, T("09:03"));
@@ -267,6 +268,35 @@ test("leads harus bertanya, atau menyebut barang, harga, pesanan, atau toko", ()
 test("penutup dengan huruf berulang tetap penutup, panggilan tetap bukan", () => {
   for (const t of ["okeee", "makasihhh kak", "siapp"]) assert.equal(E.pesanPenutup({ tipe: "teks", teks: t }, S), true, t);
   for (const t of ["pak", "kak", "bu?"]) assert.equal(E.pesanPenutup({ tipe: "teks", teks: t }, S), false, t);
+});
+
+test("ucapan pamit customer tidak dihitung menunggu balasan, permintaan dan pertanyaan di dalamnya tetap dihitung", () => {
+  const pamit = (t, tipe = "teks") => E.pesanPamit({ tipe, teks: t }, S);
+  for (const t of [
+    "Baik kak, makasih infonya.. nnt kalau jadi kesana🙏", "Ok makasih kak, nanti saya ke toko aja", "Oke terima kasih banyak ya kak atas informasinya", "ga jadi kak, makasih ya",
+    "Makasih kak, saya pikir-pikir dulu", "Siap kak makasih, besok saya mampir", "terima kasih kak sudah dibantu", "Makasih infonya kak, nanti saya diskusikan dulu sama suami",
+  ]) assert.equal(pamit(t), true, t);
+  for (const t of [
+    "Makasih kak, yang 5 kg berapa?", "makasih kak, tolong kirim katalognya ya", "Terima kasih, saya transfer sekarang", "Makasih kak, jadi pesan 2 pail", "makasih, alamat tokonya dimana",
+    "Ok kak ditunggu infonya ya, makasih", "makasih kak, nanti kabari ya kalau sudah ready", "Makasih kak saya tunggu", "makasih kak, bisa antar ga", "terima kasih, sudah saya transfer ya",
+    "nanti kalau jadi saya ke sana", // tanpa ucapan terima kasih bukan pamit
+    "Makasih ya kak. Oh iya untuk warna abu abu tua merk yang sama apakah tersedia juga untuk ukuran lima kilo dan dua puluh lima kilo", // terlalu panjang untuk sekadar pamit
+  ]) assert.equal(pamit(t), false, t);
+  assert.equal(pamit("makasih infonya kak", "foto"), false, "foto dengan keterangan tetap perlu dilihat kru");
+
+  const tanya = masuk(T("13:40"), "Kak cat tembok putih 5 kg ready?");
+  const jawab = keluar(T("13:45"), "Selamat siang, dengan Inti Warna. Ready Kak, 185 ribu. Mau diambil kapan?");
+  const pamitan = masuk(T("13:52"), "Baik kak, makasih infonya.. nnt kalau jadi kesana🙏");
+  const s = hitung([tanya, jawab, pamitan]);
+  assert.deepEqual([s.menunggu, s.menungguSejak, s.respon, s.nMasuk], [false, null, 300, 2], "sesudah dijawab, pamit customer tidak membuat chat menunggu lagi");
+  assert.equal(hitung([tanya, jawab, masuk(T("13:52"), "Makasih kak, saya tunggu ya")]).menunggu, true, "customer yang menunggu kabar tetap dihitung");
+  // Pertanyaan yang belum dijawab tetap menunggu sejak pertanyaannya, walaupun customer lalu pamit.
+  const belum = hitung([tanya, pamitan]);
+  assert.deepEqual([belum.menunggu, belum.menungguSejak], [true, T("13:40")]);
+  // Di daftar menunggu dan di rata-rata laporan grup chat itu terhitung dibalas 5 menit, bukan menunggu berjam-jam.
+  const sesi = [{ id: "a", toko: toko.kode, nomor: "1", kontak: `${toko.kode}_1`, nama: "", namaWa: "", hasil: "", ...s }];
+  assert.equal(E.menungguBalasan(E.kenaliSemua(sesi, [], S)[0], T("16:43")), false);
+  assert.deepEqual(E.responBerjalan(sesi, () => toko, S, T("16:43")), { rata: 300, dibalas: 1, belum: 0, n: 1 });
 });
 
 test("customer dan internal: tanda manual, nomor toko, dan grup lebih kuat dari nama", () => {

@@ -1,6 +1,6 @@
 {
-  "catatan": "Permintaan pemilik di thread project, 31 Des 2026: dua chat yang dijawab lewat telepon sebelum penghubung 1.5.0 masih tertulis menunggu balasan. Catatan panggilannya dulu tidak disimpan, jadi tidak bisa dihitung ulang, dan ditandai tidak perlu dibalas lagi (sudah ditelepon). Chat ditunjuk dengan kode toko dan jam mulai menunggu, tanpa nama dan nomor.",
-  "terapkan": true,
+  "catatan": "Permintaan pemilik di thread project, 31 Des 2026: dua chat yang dijawab lewat telepon sebelum penghubung 1.5.0 masih tertulis menunggu balasan. Catatan panggilannya dulu tidak disimpan, jadi tidak bisa dihitung ulang, dan ditandai tidak perlu dibalas lagi (sudah ditelepon). Chat ditunjuk dengan kode toko dan jam mulai menunggu, tanpa nama dan nomor. Dipilih pemilik di kartu pilihan 31 Des 18.46 WIB dan sudah diterapkan 18.47 WIB, jadi kembali ke pemeriksaan saja.",
+  "terapkan": false,
   "berlakuSampai": "2026-12-31",
   "oleh": "Claude, atas permintaan pemilik",
   "tanda": [

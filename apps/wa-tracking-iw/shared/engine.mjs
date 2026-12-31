@@ -183,6 +183,23 @@ export function pesanPenutup(pesan, setelan) {
   // Harus ada kata penutupnya, bukan hanya panggilan seperti "Pak".
   return sisaKata(pesan.teks, frasa(setelan, "kataPenutup")) === "" && sisaKata(pesan.teks, frasa(setelan)) !== "";
 }
+// Di dalam ucapan terima kasih, kata-kata ini berarti masih ada yang harus dikerjakan atau ditunggu dari toko, jadi bukan pamit.
+const MASIH_PERLU = [
+  "tolong", "tlg", "tlng", "minta", "mohon", "kirim*", "share*", "tunggu*", "ditunggu*", "menunggu", "nunggu", "kabari", "kabarin", "dikabari", "infokan", "infoin", "info ya",
+  "cek*", "dicek*", "carikan", "cariin", "sisakan", "simpankan", "simpan dulu", "keep", "hubungi", "telepon", "telpon", "telp", "tlp", "call",
+];
+const MAKS_KATA_PAMIT = 14;
+/**
+ * Pamit customer: ucapan terima kasih yang pendek, tidak bertanya, tidak meminta apa pun, dan tidak memuat tanda mau beli.
+ * "Baik kak, makasih infonya, nanti kalau jadi saya ke sana" tidak perlu dibalas. "Makasih kak, yang 5 kg berapa?" dan "makasih, saya tunggu ya" tetap menunggu.
+ */
+export function pesanPamit(pesan, setelan) {
+  if (pesan.tipe && pesan.tipe !== "teks") return false;
+  const teks = pesan.teks || "";
+  if (!adaKata(teks, TERIMA_KASIH) || bertanya(teks) || adaKata(teks, MASIH_PERLU)) return false;
+  if (normalTeks(teks).split(" ").filter(Boolean).length > MAKS_KATA_PAMIT) return false;
+  return suhuPesan(pesan, setelan).suhu === "cold" && !kataKena(teks, setelan.kataClosing);
+}
 /** Pesan yang isinya hanya menyapa atau menutup: "Halo kak", "Assalamualaikum", "P", "ok makasih", stiker, emoji. Belum ada yang ditanyakan. */
 export function hanyaSapaan(pesan, setelan) {
   if (pesan.tipe === "stiker" || pesan.tipe === "reaksi") return true;
@@ -287,8 +304,9 @@ const PANAS = { cold: 0, warm: 1, hot: 2 };
 /**
  * Naikkan bila hitungSesi mendapat angka baru. Penghubung lalu menghitung angka baru itu sekali untuk chat lama yang isinya masih disimpan.
  * 2 = nota belanja (nota, notaNilai).
+ * 3 = ucapan pamit customer dikenali sebagai penutup (pesanPamit): chat lama yang tertulis menunggu padahal sudah ditutup customer berhenti menunggu.
  */
-export const VERSI_ANGKA = 2;
+export const VERSI_ANGKA = 3;
 
 /** Rupiah pertama di sebuah teks: "Rp 526,012.00", "Rp526.012", "Rp 1.250.000,50". Sen dibuang. 0 bila tidak ada. */
 export function rupiahDiTeks(teks) {
@@ -346,7 +364,7 @@ export function hitungSesi(pesan, toko, setelan, { kru = [], saatPesan } = {}) {
       if (isi) bicara = true;
       if (belumSejak === null) belumSejak = p.at;
       // "Ok" atau "iya" yang menjawab pertanyaan atau ajakan kru tetap dihitung menunggu, karena kru harus melanjutkan.
-      const penutup = pesanPenutup(p, setelan) && (!kruBertanya || p.tipe === "stiker" || adaKata(p.teks, TERIMA_KASIH));
+      const penutup = (pesanPenutup(p, setelan) && (!kruBertanya || p.tipe === "stiker" || adaKata(p.teks, TERIMA_KASIH))) || pesanPamit(p, setelan);
       if (menungguSejak === null && !penutup) menungguSejak = p.at;
       const l = suhuPesan(p, setelan, ajak);
       if (l.suhu !== "cold" || (isi && bertanya(p.teks))) tanya = true;

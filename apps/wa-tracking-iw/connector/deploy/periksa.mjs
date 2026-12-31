@@ -35,8 +35,8 @@ const isi = Object.fromEntries((j.documents || []).map((d) => [d.name.split("/")
 const { _penghubung: hub, _pengirim: pengirim, ...toko } = isi;
 const detik = hub ? Math.round((Date.now() - nilai(hub.at)) / 1000) : Infinity;
 catat(hub ? `Penghubung: terakhir melapor ${detik} detik lalu, versi ${nilai(hub.versi) || "-"}, programnya menyala sejak ${Math.round((Date.now() - nilai(hub.mulai)) / 60e3)} menit lalu` : "Penghubung: belum pernah melapor");
-// 2 = VERSI_ANGKA di shared/engine.mjs: nota belanja sudah dihitung untuk chat lama.
-if (hub) catat(`Chat lama: ${Number(nilai(hub.angka)) >= 2 ? "sudah dibaca ulang untuk nota belanja" : "belum dibaca ulang untuk nota belanja, dikerjakan penghubung sekitar 1 menit sesudah menyala"}`);
+// 3 = VERSI_ANGKA di shared/engine.mjs: nota belanja dan ucapan pamit customer sudah dihitung untuk chat lama.
+if (hub) catat(`Chat lama: ${Number(nilai(hub.angka)) >= 3 ? "sudah dibaca ulang untuk nota belanja dan ucapan pamit customer" : "belum dibaca ulang untuk ucapan pamit customer, dikerjakan penghubung sekitar 1 menit sesudah menyala"}`);
 // Telepon yang tersambung dihitung sebagai balasan toko. Yang dicetak hanya ya atau tidak sejak penghubung menyala, bukan jumlahnya.
 if (hub) {
   const t = hub.telepon ? biasa(hub.telepon) : null;

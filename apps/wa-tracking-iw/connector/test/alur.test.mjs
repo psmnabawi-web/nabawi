@@ -288,6 +288,35 @@ test("angka baru dilengkapi di chat lama: hanya yang belum ada yang ditulis, ang
   assert.deepEqual(await x.alur.lengkapi(), { n: 2, berubah: 0 }, "dijalankan lagi tidak menulis apa pun");
 });
 
+test("chat lama yang tertulis menunggu padahal sudah ditutup customer berhenti menunggu, dan tidak pernah sebaliknya", async () => {
+  const x = siapkan();
+  await x.alur.muat();
+  // Sudah dijawab, lalu customer pamit dengan ucapan terima kasih. Versi lama menghitungnya menunggu.
+  await x.alur.terima("ARIFIN", [p("masuk", T("13:40"), "cat tembok putih 5 kg ready?"), p("keluar", T("13:45"), "Ready Kak, 185 ribu"), p("masuk", T("13:52"), "Baik kak, makasih infonya.. nnt kalau jadi kesana")]);
+  // Pertanyaan yang memang belum dijawab.
+  await x.alur.terima("ARIFIN", [p("masuk", T("14:00"), "ada kuas 3 inch?", { nomor: "6281234567802" })]);
+  // Sudah dibalas.
+  await x.alur.terima("ARIFIN", [p("masuk", T("14:10"), "ada thinner?", { nomor: "6281234567803" }), p("keluar", T("14:12"), "Ada Bu", { nomor: "6281234567803" })]);
+  // Belum dijawab, tetapi di database tertulis tidak menunggu: tidak boleh dibuat menunggu dari sini.
+  await x.alur.terima("ARIFIN", [p("masuk", T("14:20"), "ada amplas?", { nomor: "6281234567804" })]);
+  const urut = () => [...x.gudang.sesi.values()].sort((a, b) => a.mulai - b.mulai); // isi gudangnya sendiri, supaya bisa diubah seperti tulisan versi lama
+  assert.deepEqual(urut().map((s) => s.menunggu), [false, true, false, true], "chat baru langsung dihitung dengan cara sekarang");
+  // Seperti sesi yang ditulis versi lama: pamit masih dihitung menunggu. Sesi ketiga dibuat berbeda dari hitungan, untuk memastikan tidak disentuh.
+  const [pamit, , dibalas, terbalik] = urut();
+  Object.assign(pamit, { menunggu: true, menungguSejak: T("13:52"), hasil: "tidak", catatan: "ditandai orang" });
+  Object.assign(dibalas, { respon: 999 });
+  Object.assign(terbalik, { menunggu: false, menungguSejak: null });
+  x.gudang.tulisSesi = 0;
+  assert.deepEqual(await x.alur.lengkapi(), { n: 4, berubah: 1 });
+  assert.equal(x.gudang.tulisSesi, 1, "hanya chat yang ditutup customer yang ditulis");
+  const [a, b, c, d] = urut();
+  assert.deepEqual([a.menunggu, a.menungguSejak, a.hasil, a.catatan], [false, null, "tidak", "ditandai orang"]);
+  assert.deepEqual([b.menunggu, b.menungguSejak], [true, T("14:00")], "yang benar-benar menunggu tetap menunggu");
+  assert.deepEqual([c.menunggu, c.respon], [false, 999]);
+  assert.deepEqual([d.menunggu, d.menungguSejak], [false, null], "tidak pernah dibuat menunggu dari sini");
+  assert.deepEqual(await x.alur.lengkapi(), { n: 4, berubah: 0 });
+});
+
 test("chat dua nomor yang datang bersamaan tidak saling menimpa", async () => {
   const { alur, gudang } = siapkan();
   await alur.muat();

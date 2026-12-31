@@ -164,7 +164,9 @@ try {
   const rataHariIni = rataResponHari(sesi, hariIni(kini), (k) => TOKO_AWAL.find((t) => t.kode === k), SETELAN_AWAL, kini);
   assert.ok(rataHariIni.n > 0 && rataHariIni.belum > 0, "data uji punya chat customer hari ini, sebagian belum dibalas");
   const kartuRata = a.locator(".kepala-angka .ubin", { hasText: "Rata-rata respon" });
-  await kartuRata.locator(".ubin-ket", { hasText: `Dari ${rataHariIni.n} chat, ${rataHariIni.belum} belum dibalas ikut dihitung` }).waitFor();
+  await kartuRata.locator(".ubin-ket", { hasText: `Dari ${rataHariIni.n} chat, ${rataHariIni.belum} belum dibalas ikut dihitung` }).waitFor().catch(async (e) => {
+    throw new Error(`Kartu rata-rata respon menulis "${await kartuRata.locator(".ubin-ket").textContent().catch(() => "?")}", seharusnya ${rataHariIni.n} chat dan ${rataHariIni.belum} belum dibalas. ${e.message.split("\n")[0]}`);
+  });
   assert.equal(await a.locator(".kepala-angka .ubin").count(), 5);
   assert.match(await kartuRata.locator(".ubin-nilai").textContent(), /\d/);
   lulus(`Chat yang masuk ke database langsung tampil di Beranda tanpa muat ulang (${sesi.length} sesi)`);
@@ -438,6 +440,17 @@ try {
   await a.locator("#akar-modal [data-tutup]").first().click();
   await a.fill('[name="cari"]', "");
   lulus("Customer bertanya lewat chat lalu menelepon dan toko mengangkat: chatnya terhitung dibalas lewat telepon, bukan menunggu balasan");
+
+  /* ---------- customer sudah dijawab lalu pamit dengan ucapan terima kasih: tidak menunggu ---------- */
+  const pamit = sesi.find((x) => /makasih infonya/.test(x.teksAkhir));
+  assert.deepEqual([pamit.jenis, pamit.menunggu, pamit.menungguSejak, pamit.respon, pamit.nMasuk], ["customer", false, null, 180, 2], "ucapan pamit customer tidak dihitung menunggu balasan");
+  await a.fill('[name="cari"]', pamit.nama);
+  await a.locator(`#l-tabel [data-buka="${pamit.id}"] .tautan-baris`).click();
+  await a.locator("#r-chat .gelembung", { hasText: "makasih infonya" }).waitFor();
+  assert.equal(await a.locator("#akar-modal .peringatan", { hasText: "menunggu balasan" }).count(), 0, "tidak tertulis menunggu balasan");
+  await a.locator("#akar-modal [data-tutup]").first().click();
+  await a.fill('[name="cari"]', "");
+  lulus("Customer yang sudah dijawab lalu pamit dengan ucapan terima kasih tidak dihitung menunggu balasan");
 
   /* ---------- customer sudah dilayani di luar chat ---------- */
   // Jam data contoh selalu 14.35, jadi sebelum jam itu sebagian chat contoh bertanggal lebih dari "sekarang". Tanda pada chat seperti itu langsung gugur, jadi tidak dipilih.

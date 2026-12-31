@@ -328,6 +328,16 @@ export function buatContoh() {
     ], { nomor: "628000009202", nama: "Pak Yusuf", namaWa: "Yusuf", baru: true });
   }
 
+  // Customer sudah dijawab lalu pamit dengan ucapan terima kasih: tidak perlu dibalas lagi, jadi tidak dihitung menunggu.
+  {
+    const at = now - 95 * MENIT;
+    simpan(toko.find((x) => x.kode === "HR"), acak("pamit"), [
+      { id: "q1", arah: "masuk", tipe: "teks", teks: "Kak, cat genteng merah yang 5 kg berapa ya?", at },
+      { id: "q2", arah: "keluar", tipe: "teks", teks: "Selamat siang, dengan Inti Warna. Yang 5 kg Rp 265.000 Kak, stoknya ready. Mau diambil hari ini?", at: at + 3 * MENIT },
+      { id: "q3", arah: "masuk", tipe: "teks", teks: "Baik kak, makasih infonya. Nanti kalau jadi saya ke sana", at: at + 6 * MENIT },
+    ], { nomor: "628000009203", nama: "Bu Laras", namaWa: "Laras", baru: true });
+  }
+
   const perangkat = {};
   for (const t of toko) {
     const milik = [...sesi.values()].filter((s) => s.toko === t.kode);

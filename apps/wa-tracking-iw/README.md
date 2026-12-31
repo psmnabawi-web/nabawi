@@ -59,6 +59,15 @@ Leads = customer yang chat lebih dulu **dan** bertanya, atau menyebut barang, ha
 - Chat yang masih tertulis menunggu padahal percakapannya berlanjut di chat berikutnya (toko sudah menulis lagi, atau customer menulis lagi dan chat barunya yang menunggu) diberi tanda `dilanjutkan` saat dibaca (`punyaLanjutan` di `shared/engine.mjs`). Chat itu tidak ikut Menunggu balasan, Tidak dibalas, dan rata-rata respon berjalan, di aplikasi maupun di laporan grup. Ini menutup chat yang tercatat sebelum versi 1.3.2 dan kasus customer menulis lagi.
 - Pemeriksaan data asli tanpa membuka aplikasi: `atur/periksa-chat.mjs`, ikut jalan di workflow "Atur laporan grup WA Tracking IW". Yang dicetak hanya persen dan jarak waktu.
 
+## Customer yang menutup percakapan sendiri
+
+Customer yang pesan terakhirnya tidak perlu dibalas tidak dihitung menunggu balasan, supaya daftar menunggu dan rata-rata respon tidak membesar karena chat yang sebenarnya sudah selesai.
+
+- Penutup murni: pesan yang isinya hanya kata penutup, stiker, atau emoji, misalnya "ok makasih kak" (`pesanPenutup` di `shared/engine.mjs`, daftar `kataPenutup` bisa diubah di Pengaturan, Kata kunci). "Ok" atau "iya" yang menjawab pertanyaan kru tetap dihitung menunggu, karena kru harus melanjutkan.
+- Pamit (sejak web 1.11.0 dan penghubung 1.6.0): ucapan terima kasih yang membawa kata lain, misalnya "Baik kak, makasih infonya, nanti kalau jadi saya ke sana" (`pesanPamit`). Syaratnya ketat supaya customer yang masih butuh jawaban tidak ikut hilang: ada ucapan terima kasih, paling banyak 14 kata, tidak bertanya, tidak memuat tanda mau beli atau sudah bayar, dan tidak memuat permintaan atau janji menunggu (tolong, minta, kirim, tunggu, kabari, cek, dan sejenisnya, daftar `MASIH_PERLU`). Syarat ini ASUMSI dari pola chat di toko. "Makasih kak, yang 5 kg berapa?" dan "makasih, saya tunggu ya" tetap menunggu.
+- Pertanyaan yang belum dijawab tetap menunggu sejak pertanyaannya, walaupun customer lalu pamit.
+- Chat lama: penghubung menghitung ulang sekali sesudah versi ini menyala (`VERSI_ANGKA` 3). Chat yang tertulis menunggu padahal sudah ditutup customer berhenti menunggu. Arah sebaliknya tidak pernah ditulis.
+
 ## Customer yang sudah dilayani di luar chat
 
 Tidak semua chat selesai di WhatsApp toko: ada customer yang ditelepon, datang ke toko, atau akhirnya dilayani toko lain. Chat seperti itu dulu terus tertulis menunggu balasan.
@@ -67,6 +76,7 @@ Tidak semua chat selesai di WhatsApp toko: ada customer yang ditelepon, datang k
 - Chat yang ditandai keluar dari Menunggu balasan dan Tidak dibalas, di aplikasi dan di laporan grup. Bila belum pernah dibalas, chat itu tidak ikut rata-rata waktu respon, karena kapan customernya dilayani tidak diketahui. Chatnya tetap dihitung leads.
 - Tandanya gugur sendiri begitu ada pesan baru sesudahnya (`ditanganiLuar` di `shared/engine.mjs`), jadi pertanyaan baru dari customer yang sama tetap dihitung menunggu.
 - Yang bisa menandai dan membatalkan: Admin, Manajemen, dan Kepala Toko untuk tokonya. Tim Toko tidak bisa, supaya chat yang terlambat dibalas tidak bisa dikeluarkan dari hitungan oleh yang membalasnya. Dijaga `firestore.rules`, dan setiap tanda masuk Catatan Aktivitas dengan nama dan alasannya. Di Excel tertulis "Di luar chat" beserta alasannya.
+- Pemilik bisa meminta chat tertentu ditandai tanpa membuka aplikasi: `atur/tandai-luar.json` dan `atur/tandai-luar.mjs`, jalan di workflow "Atur laporan grup WA Tracking IW". Chat ditunjuk dengan kode toko dan jam mulai menunggunya (seperti di Beranda), tanpa nama dan nomor, dan hanya ditandai bila tepat satu chat menunggu yang cocok. Selama `terapkan` false, alat ini hanya memeriksa.
 - Penipu, spam, atau salah sambung tidak memakai tombol ini: tandai **Bukan calon pembeli** di Hasil chat, dan chatnya keluar dari hitungan leads, respon, dan menunggu.
 
 ## Customer yang langsung menelepon
