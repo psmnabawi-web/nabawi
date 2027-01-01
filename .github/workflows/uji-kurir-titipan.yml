@@ -1,0 +1,51 @@
+name: Uji kurir titipan (sementara)
+
+# Hanya menguji di mesin sekali pakai. Tidak memakai rahasia dan tidak menyentuh mesin penghubung yang asli.
+on:
+  push:
+    branches: ["claude/uji-kurir-titipan"]
+
+permissions:
+  contents: read
+
+env:
+  FIREBASE_TOOLS: "16.0.1"
+  FIREBASE_CLI_DISABLE_UPDATE_CHECK: "1"
+
+defaults:
+  run:
+    working-directory: apps/wa-tracking-iw
+
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Uji penghubung dengan WhatsApp tiruan
+        run: |
+          npm ci --prefix connector --ignore-scripts --no-audit --no-fund
+          npm test --prefix connector
+
+  mesin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Pasang di mesin Linux sungguhan, lalu minta QR ke server WhatsApp yang asli
+        env:
+          MESIN_SEKALI_PAKAI: "ya"
+        run: npx -y "firebase-tools@$FIREBASE_TOOLS" emulators:exec --only auth,firestore --project demo-wa-iw "node test/uji-mesin.mjs"
