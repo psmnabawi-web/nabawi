@@ -1,0 +1,7 @@
+{
+  "setuju": true,
+  "jenis": "e2-micro",
+  "wilayah": "us-central1",
+  "cakramGb": 10,
+  "batasBulanan": { "IDR": 250000, "USD": 15 }
+}

@@ -1,0 +1,39 @@
+{
+  "catatan": "Permintaan pemilik di thread project, 29 Des 2026: laporan dikirim jam 12.00 dan 17.00, dan satu grup lagi menerima rekap semua toko. Nama grup tidak ditulis di repo publik, yang disimpan sidik jarinya. Jam kirim dua kali diubah lewat aplikasi oleh akun admin lain (08.16 dan 09.46 WIB), sehingga rekap terkirim jam 09.00 dan 11.00. Pemilik memilih mengunci jam kirim dan grup tujuan untuk akun admin pertama, 29 Des 11.30 WIB. Sudah diterapkan, jadi kembali ke pemeriksaan saja. Baris kunci dibiarkan supaya pemeriksaan berikutnya melaporkan keadaannya. Permintaan pemilik 1 Jan 2027 pagi: blast tambahan setiap pagi jam 08.00 berisi performa sehari penuh kemarin dan grafik tren respon harian per toko. Dinyalakan sesudah penghubung versi 1.7.0 terpasang. Permintaan pemilik 1 Jan 2027, 10.23 WIB: rekap pagi dengan grafik batang dikirim hari itu juga, lalu setiap hari jam 08.00. Kiriman hari itu lewat baris pagiSekali, sampai ke 2 grup jam 10.29 WIB, lalu jam tetapnya dikembalikan ke 08.00 dan baris itu dilepas.",
+  "terapkan": false,
+  "berlakuSampai": "2027-01-02",
+  "oleh": "Claude, atas permintaan pemilik",
+  "kunci": "tutup",
+  "jam": [
+    "12:00",
+    "17:00"
+  ],
+  "jamPagi": "08:00",
+  "tambahGrup": [
+    {
+      "persis": [
+        "803d2ecfe9f84d94802680d22001381e09ac1ecb396d135916eec528ae9bed6a",
+        "2d800900b554f8cfbb4a8ec05b4d288f56878e85074517bdb9692c29d18da0e1",
+        "14a55f77391e6bc4fe79e6fc3f4a4c5d3bfbd49c1334319cfdbb75f98a948bbe",
+        "32f17fb5a1bd6ed137bcf607b6854c0cdecab255209def13636444b4d71847fa"
+      ],
+      "semuaKata": [
+        [
+          "bf24385098410391a81d92b2de72d3a2946d24f42ee387e51004a868281a2408",
+          "d6484cf87ca4bb732e761a6acd22b19503057d9909f1003ea17bdee079f079e8",
+          "fd5cada410102528ca8ef91bd39532cbab732899952ba7d27de39b3ce1fe9699"
+        ],
+        [
+          "a953f09a1b6b6725b81956e9ad0b1eb49e3ad40004c04307ef8af6246a054116",
+          "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+          "552aa4ae2f673ac36d590e44b05977a2847f01bf0c8e80140f7cc32e5c871602"
+        ],
+        [
+          "0ef0102ed9e89adae2ece5540f6af13f4ca93afd305d7dd4696d9db46c3f2f78",
+          "552aa4ae2f673ac36d590e44b05977a2847f01bf0c8e80140f7cc32e5c871602",
+          "54c201e16ad5f7ecae4fa9ef85cacfe8852b0703c6c23c354d478b053cf1c117"
+        ]
+      ]
+    }
+  ]
+}
