@@ -228,6 +228,74 @@ else
 fi
 echo "$VERSI" > "$RUMAH/terpasang"
 rm -f "$RUMAH/gagal"
+
+# ---------- kurir titipan: layanan kedua dengan pengguna, folder data, dan nomor WhatsApp sendiri ----------
+# Dipasang sesudah penghubung toko menyala. Kalau gagal hanya dicatat, penghubung toko tidak ikut berhenti.
+pasang_kurir() {
+  local nama=wa-kurir data=/var/lib/wa-kurir # tautan nomor pengirimnya ada di sini, jangan dihapus
+  id "$nama" > /dev/null 2>&1 || useradd --system --user-group --home-dir "$data" --shell /usr/sbin/nologin "$nama" || return 1
+  install -d -m 0700 -o "$nama" -g "$nama" "$data" || return 1
+  BERUBAH=0
+  tulis /etc/systemd/system/$nama.service 0644 << ISI
+[Unit]
+Description=Kurir titipan grafik WhatsApp
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=$nama
+Group=$nama
+WorkingDirectory=$RILIS/connector
+Environment=NODE_ENV=production
+Environment=TZ=Asia/Jakarta
+Environment=DATA_DIR=$data
+EnvironmentFile=-/etc/wa-tracking-iw/tambahan.env
+ExecStart=$NODE/bin/node --max-old-space-size=160 --disable-warning=ExperimentalWarning src/kurir/index.mjs
+Restart=always
+RestartSec=30
+TimeoutStopSec=60
+UMask=0077
+StandardOutput=journal+console
+StandardError=journal+console
+# Mesinnya kecil: penghubung toko selalu didahulukan, dan kurir yang dihentikan lebih dulu bila memorinya habis.
+Nice=10
+CPUWeight=20
+IOWeight=20
+MemoryHigh=240M
+MemoryMax=320M
+OOMScoreAdjust=800
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=$data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+ISI
+  [ "$BERUBAH" = 0 ] || systemctl daemon-reload || return 1
+  systemctl enable --quiet "$nama" || return 1
+  if [ "$BERUBAH" = 1 ]; then systemctl restart "$nama"; else systemctl start "$nama"; fi
+}
+if [ -f "$RILIS/connector/src/kurir/index.mjs" ]; then
+  if pasang_kurir; then kabar "kurir titipan terpasang"; else kabar "kurir titipan belum terpasang, dicoba lagi waktu mesin menyala ulang atau ada versi baru"; fi
+fi
+
 for r in "$RUMAH"/rilis/* "$RUMAH"/node-v*; do
   case "$r" in "$RILIS" | "$RUMAH/rilis/$LAMA" | "$NODE") ;; *) rm -rf "$r" ;; esac
 done

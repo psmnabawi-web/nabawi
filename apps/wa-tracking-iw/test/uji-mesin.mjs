@@ -1,5 +1,6 @@
 // Uji pemasangan penghubung di mesin Linux sungguhan: skrip mesin, layanan systemd, versi baru, kembali ke versi lama,
-// dan sambungan ke server WhatsApp yang asli sampai QR keluar. Database dan login memakai emulator di mesin yang sama.
+// dan sambungan ke server WhatsApp yang asli sampai QR keluar. Kurir titipan, layanan kedua di mesin itu, ikut diuji.
+// Database dan login memakai emulator di mesin yang sama.
 // Mengubah /opt, /etc, dan systemd, jadi hanya untuk mesin sekali pakai seperti GitHub Actions:
 //   MESIN_SEKALI_PAKAI=ya npx firebase emulators:exec --only auth,firestore --project demo-wa-iw "node test/uji-mesin.mjs"
 import assert from "node:assert/strict";
@@ -18,6 +19,8 @@ const AKAR = fileURLToPath(new URL("..", import.meta.url));
 const LAYANAN = "wa-tracking-iw";
 const RUMAH = "/opt/wa-tracking-iw";
 const DATA = "/var/lib/wa-tracking-iw";
+const KURIR = "wa-kurir";
+const DATA_KURIR = "/var/lib/wa-kurir";
 
 let n = 0;
 const lulus = (t) => console.log(`${String(++n).padStart(2)}. ${t}`);
@@ -37,7 +40,9 @@ const sudoSambilMelayani = (...a) => new Promise((ya, tidak) => spawn("sudo", a,
 const periksaVersi = () => sudoSambilMelayani("systemctl", "start", "wa-iw-perbarui.service");
 const isi = (jalur) => cobaSudo("cat", jalur).stdout.trim();
 const siap = () => cobaSudo("test", "-f", `${DATA}/siap.json`).status === 0;
-const pid = () => Number(sudo("systemctl", "show", "-p", "MainPID", "--value", LAYANAN));
+const pid = (layanan = LAYANAN) => Number(sudo("systemctl", "show", "-p", "MainPID", "--value", layanan));
+const membukaPort = (p) => cobaSudo("ss", "-Hltnp").stdout.split("\n").some((x) => x.includes(`pid=${p},`));
+const memoriMB = (p) => Math.round(Number(sudo("ps", "-o", "rss=", "-p", String(p))) / 1024);
 
 /* ---------- keterangan mesin tiruan, menggantikan metadata.google.internal ---------- */
 const keterangan = { "wa-proyek": PROYEK, "startup-script": readFileSync(join(AKAR, "connector/deploy/mesin.sh"), "utf8") };
@@ -56,19 +61,23 @@ const salinan = () => {
 };
 
 const lingkungan = join(mkdtempSync(join(tmpdir(), "wt-env-")), "tambahan.env");
-writeFileSync(lingkungan, `MD=${MD}\nTUNGGU_SIAP=45\nFIRESTORE_EMULATOR_HOST=${FIRESTORE.replace("http://", "")}\nFIREBASE_AUTH_EMULATOR_HOST=${AUTH.replace("http://", "")}\n`);
+writeFileSync(lingkungan, `MD=${MD}\nTUNGGU_SIAP=45\nFIRESTORE_EMULATOR_HOST=${FIRESTORE.replace("http://", "")}\nFIREBASE_AUTH_EMULATOR_HOST=${AUTH.replace("http://", "")}\nKURIR_PROYEK=${PROYEK}\n`);
 sudo("install", "-D", "-m", "0644", lingkungan, "/etc/wa-tracking-iw/tambahan.env");
 await kosongkan();
 await tulisDok("wtToko", "ARIFIN", { nama: "Arifin", urut: 1, aktif: true });
 await tulisDok("wtToko", "TJ", { nama: "Tunas Jaya", urut: 2, aktif: true });
 await tulisDok("wtPengguna", "uji-admin", { nama: "Admin Uji", username: "admin.uji", peran: "admin", toko: "ALL", aktif: true, gantiPassword: false });
 
-async function perintah(jenis, toko) {
+async function suruh(koleksi, jenis, isi) {
   const id = `uji-${jenis}-${Date.now()}`;
-  await tulisDok("wtPerintah", id, { jenis, toko, uid: "uji-admin", nama: "Admin Uji", at: new Date(), status: "baru" });
-  const hasil = await sampai(async () => { const x = await bacaDok("wtPerintah", id); return ["selesai", "gagal"].includes(x?.status) && x; }, `perintah ${jenis} dijawab`);
+  await tulisDok(koleksi, id, { jenis, status: "baru", ...isi });
+  const hasil = await sampai(async () => { const x = await bacaDok(koleksi, id); return ["selesai", "gagal"].includes(x?.status) && x; }, `perintah ${jenis} dijawab`);
   assert.equal(hasil.status, "selesai", hasil.galat);
 }
+const perintah = (jenis, toko) => suruh("wtPerintah", jenis, { toko, uid: "uji-admin", nama: "Admin Uji", at: new Date() });
+const perintahKurir = (jenis) => suruh("st_kurir_perintah", jenis, { perangkat: "Uji Kurir", dibuat: Date.now() });
+/** Kurir versi itu sudah menyala dan melapor ke database. */
+const kurirMelapor = (versi) => sampai(async () => { const x = await bacaDok("st_kurir", "status"); return x?.mesin && x.versi.endsWith(`+${versi}`) && x; }, "kurir melapor");
 
 try {
   /* ---------- pasang dari nol ---------- */
@@ -85,7 +94,7 @@ try {
   assert.equal(sudo("ps", "-o", "user=", "-p", String(pid())), "wa-iw");
   assert.equal(sudo("stat", "-c", "%a %U", DATA), "700 wa-iw");
   assert.notEqual(cobaSudo("-u", "wa-iw", "touch", `${RUMAH}/sekarang/connector/src/coba.mjs`).status, 0);
-  assert.equal(cobaSudo("ss", "-Hltnp").stdout.split("\n").filter((x) => x.includes(`pid=${pid()},`)).length, 0, "penghubung tidak membuka port");
+  assert.ok(!membukaPort(pid()), "penghubung tidak membuka port");
   lulus("Jalan sebagai pengguna tanpa hak, tidak bisa mengubah kodenya sendiri, tidak membuka port");
 
   /* ---------- server WhatsApp yang asli ---------- */
@@ -100,9 +109,31 @@ try {
   assert.deepEqual([status, galat], ["belum", ""], "membatalkan bukan kegagalan");
   assert.notEqual(cobaSudo("test", "-e", `${DATA}/sesi-ARIFIN.db`).status, 0);
   lulus("Server WhatsApp yang asli mengirim QR, lalu dibatalkan dan tidak meninggalkan apa pun");
-  const memori = Number(sudo("ps", "-o", "rss=", "-p", String(pid())));
-  console.log(`    memori terpakai ${Math.round(memori / 1024)} MB`);
-  assert.ok(memori < 400 * 1024, "memori terlalu besar untuk mesin 1 GB");
+  const memori = memoriMB(pid());
+  console.log(`    memori terpakai ${memori} MB`);
+  assert.ok(memori < 400, "memori terlalu besar untuk mesin 1 GB");
+
+  /* ---------- kurir titipan ---------- */
+  assert.equal((await kurirMelapor(asli.versi)).status, "belum");
+  assert.equal(sudo("ps", "-o", "user=", "-p", String(pid(KURIR))), KURIR);
+  assert.equal(sudo("stat", "-c", "%a %U", DATA_KURIR), `700 ${KURIR}`);
+  assert.notEqual(cobaSudo("-u", KURIR, "ls", DATA).status, 0, "tautan WhatsApp toko tidak bisa dibuka kurir");
+  assert.notEqual(cobaSudo("-u", "wa-iw", "ls", DATA_KURIR).status, 0);
+  assert.ok(!membukaPort(pid(KURIR)), "kurir tidak membuka port");
+  assert.equal(sudo("systemctl", "show", "-p", "MemoryMax", "--value", KURIR), String(320 * 1024 * 1024));
+  await perintahKurir("taut-qr");
+  const taut = await sampai(async () => { const x = await bacaDok("st_kurir", "taut"); return x?.qr && x; }, "QR untuk kurir dari server WhatsApp", 90);
+  assert.ok(taut.qr.length > 100 && taut.qr.split(",").length >= 4, "bentuk QR kurir tidak dikenal");
+  const memoriKurir = memoriMB(pid(KURIR));
+  await perintahKurir("batal-taut");
+  await sampai(async () => !(await bacaDok("st_kurir", "taut")) && (await bacaDok("st_kurir", "status")).status === "belum", "QR kurir dihapus");
+  console.log(`    memori kurir ${memoriKurir} MB`);
+  assert.ok(memoriKurir < 240, "memori kurir terlalu besar untuk mesin 1 GB");
+  const [toko, kurir] = [pid(), pid(KURIR)];
+  sudo("systemctl", "kill", "-s", "KILL", KURIR);
+  await sampai(() => { const p = pid(KURIR); return p && p !== kurir; }, "kurir menyala lagi sendiri", 90);
+  assert.equal(pid(), toko, "kurir yang mati tidak menyentuh penghubung toko");
+  lulus("Kurir titipan jalan sebagai layanan terpisah, mendapat QR dari server WhatsApp yang asli, dan matinya tidak menyentuh penghubung toko");
 
   /* ---------- mati mendadak dan dinyalakan ulang ---------- */
   const lama = pid();
@@ -129,7 +160,20 @@ try {
   assert.equal(await periksaVersi(), 0, "versi baru gagal dipasang");
   assert.equal(isi(`${RUMAH}/terpasang`), versiBaru.versi);
   assert.ok(siap() && (await bacaDok("wtPerangkat", "_penghubung")).versi.endsWith(`+${versiBaru.versi}`));
-  lulus("Versi baru terpasang sendiri lewat pemeriksa versi");
+  await kurirMelapor(versiBaru.versi);
+  lulus("Versi baru terpasang sendiri lewat pemeriksa versi, juga untuk kurir");
+
+  const kurirRusak = salinan();
+  writeFileSync(join(kurirRusak, "connector/src/kurir/index.mjs"), 'throw new Error("kurir sengaja rusak");\n');
+  const versiKurirRusak = bungkus(kurirRusak);
+  pakaiKode(versiKurirRusak);
+  assert.equal(await periksaVersi(), 0, "kurir yang rusak tidak boleh menggagalkan pemasangan");
+  assert.equal(isi(`${RUMAH}/terpasang`), versiKurirRusak.versi);
+  assert.ok(siap() && (await bacaDok("wtPerangkat", "_penghubung")).versi.endsWith(`+${versiKurirRusak.versi}`));
+  await sampai(() => pid(KURIR) === 0, "kurir yang rusak berhenti");
+  assert.equal(await periksaVersi(), 0);
+  assert.ok(siap(), "penghubung toko tetap menyala");
+  lulus("Kurir yang rusak tidak mengganggu penghubung toko");
 
   const rusak = salinan();
   writeFileSync(join(rusak, "connector/src/index.mjs"), 'throw new Error("sengaja rusak");\n');
@@ -137,21 +181,21 @@ try {
   pakaiKode(versiRusak);
   assert.notEqual(await periksaVersi(), 0);
   assert.equal(isi(`${RUMAH}/gagal`), versiRusak.versi);
-  assert.equal(sudo("readlink", `${RUMAH}/sekarang`), `rilis/${versiBaru.versi}`);
+  assert.equal(sudo("readlink", `${RUMAH}/sekarang`), `rilis/${versiKurirRusak.versi}`);
   await sampai(siap, "versi lama menyala lagi");
   const p = pid();
   assert.equal(await periksaVersi(), 0);
   assert.equal(pid(), p, "versi yang rusak tidak dicoba terus-menerus");
   lulus("Versi yang rusak tidak dipakai: penghubung kembali ke versi sebelumnya sendiri");
-  assert.equal(sudo("systemctl", "is-enabled", LAYANAN), "enabled");
+  for (const x of [LAYANAN, KURIR]) assert.equal(sudo("systemctl", "is-enabled", x), "enabled");
   assert.equal(sudo("systemctl", "is-active", "wa-iw-perbarui.timer"), "active");
   lulus("Menyala sendiri setiap mesin dinyalakan, dan versi baru diperiksa setiap 2 menit");
   console.log(`\nSemua ${n} pemeriksaan mesin lulus.`);
 } catch (e) {
   // Hanya berisi data uji. Nomor sudah disamarkan oleh penghubungnya sendiri.
-  console.log(cobaSudo("journalctl", "-u", LAYANAN, "-u", "wa-iw-perbarui", "--no-pager", "-o", "cat", "-n", "60").stdout);
+  console.log(cobaSudo("journalctl", "-u", LAYANAN, "-u", KURIR, "-u", "wa-iw-perbarui", "--no-pager", "-o", "cat", "-n", "80").stdout);
   throw e;
 } finally {
   server.close();
-  cobaSudo("systemctl", "stop", "wa-iw-perbarui.timer", LAYANAN);
+  cobaSudo("systemctl", "stop", "wa-iw-perbarui.timer", LAYANAN, KURIR);
 }

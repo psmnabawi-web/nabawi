@@ -8,7 +8,8 @@ const CRM = "https://cloudresourcemanager.googleapis.com/v1";
 const IAM = "https://iam.googleapis.com/v1";
 const BILLING = "https://cloudbilling.googleapis.com/v1";
 const BUDGET = "https://billingbudgets.googleapis.com/v1";
-const LAYANAN = ["compute.googleapis.com", "iam.googleapis.com", "logging.googleapis.com", "cloudbilling.googleapis.com", "billingbudgets.googleapis.com"];
+// cloudresourcemanager dipakai kurir titipan untuk mencari project yang memberinya izin.
+const LAYANAN = ["compute.googleapis.com", "iam.googleapis.com", "logging.googleapis.com", "cloudbilling.googleapis.com", "billingbudgets.googleapis.com", "cloudresourcemanager.googleapis.com"];
 /** Hak penghubung di project ini: baca tulis database, reset sandi dan hapus akun, dan menulis catatan kerja. Tidak lebih. */
 const PERAN = ["roles/datastore.user", "roles/firebaseauth.admin", "roles/logging.logWriter"];
 const JAM_SEBULAN = 730;
