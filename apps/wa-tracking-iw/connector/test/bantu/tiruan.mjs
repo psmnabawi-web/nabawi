@@ -110,9 +110,9 @@ export class HpTiruan {
     this.keluar = 0;
     this.terkirim = [];
     this.unggahan = [];
-    this.sambungan = async ({ berkas, abaikan, riwayat, cariPesan }) => {
+    this.sambungan = async ({ berkas, abaikan, riwayat, cariPesan, peramban }) => {
       const hp = this;
-      hp.opsi = { abaikan, riwayat, cariPesan };
+      hp.opsi = { abaikan, riwayat, cariPesan, peramban };
       const simpan = (isi) => writeFileSync(berkas, JSON.stringify(isi));
       const creds = () => JSON.parse(readFileSync(berkas, "utf8"));
       if (!existsSync(berkas)) simpan({});
@@ -149,6 +149,10 @@ export class HpTiruan {
           const g = hp.grup.find((x) => x.id === id);
           if (!g) throw Object.assign(new Error("forbidden"), { data: 403, output: { statusCode: 500 } });
           return g;
+        },
+        // Semua nomor dianggap terdaftar di WhatsApp, kecuali yang ada di hp.bukanWa.
+        async onWhatsApp(nomor) {
+          return hp.bukanWa?.includes(nomor) ? [] : [{ jid: `${nomor}@s.whatsapp.net`, exists: true }];
         },
         async relayMessage(jid, message, { messageId, awaitServerAck }) {
           await jeda();

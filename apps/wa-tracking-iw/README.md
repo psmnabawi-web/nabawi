@@ -195,6 +195,18 @@ Satu mesin `e2-micro` di project Firebase yang sama, dibuat oleh workflow **Peng
 - Setiap push memasang versi baru sendiri dalam 2 menit. Versi yang tidak bisa menyala dikembalikan ke versi sebelumnya.
 - Tautan WhatsApp disimpan di cakram mesin, `/var/lib/wa-tracking-iw`. Bila mesinnya hilang, toko cukup menautkan lagi. Chat yang sudah tersimpan tidak ikut hilang.
 
+### Kurir titipan
+
+Sejak penghubung 1.8.0 mesin itu juga menjalankan program kedua, `wa-kurir`. Tugasnya mengirim foto grafik titipan satu aplikasi lain milik pemilik yang sama ke WhatsApp, dari nomor milik aplikasi itu. Kodenya di `connector/src/kurir`.
+
+- Terpisah dari penghubung toko: layanan, pengguna sistem, folder data (`/var/lib/wa-kurir`), nomor WhatsApp, dan databasenya sendiri. Penghubung toko selalu didahulukan, dan kurir yang dihentikan lebih dulu bila memori mesin habis. Kurir yang rusak tidak menggagalkan pemasangan versi baru penghubung toko.
+- Menyala hanya bila pemilik aplikasi itu memberi peran **Cloud Datastore User** di projectnya ke akun layanan mesin ini, `penghubung-wa@wa-tracking-iw.iam.gserviceaccount.com`. Kurir memeriksanya setiap 2 menit. Mencabut peran itu menghentikan kurir. Nama projectnya tidak ditulis di repo, hanya sidik sha256-nya di `penitip.mjs`.
+- Aplikasi penitip menulis titipannya di database miliknya sendiri, koleksi `st_kurir_kirim`, lalu membaca jawabannya di dokumen yang sama. Semua isi koleksinya dijelaskan di awal `kurir.mjs`. Aturan akses aplikasi itu tidak boleh membuka koleksi `st_kurir*` untuk penggunanya.
+- Kurir hanya mengirim. Chat yang masuk ke nomornya tidak dibuka dan tidak disimpan.
+- Paling banyak 60 kiriman dalam 24 jam, satu per satu dengan jeda 3 sampai 6 detik. Titipan yang lewat waktunya tidak dikirim. Kalau fotonya gagal, pesan teks cadangannya yang dikirim.
+- Titipan dan perintah dihapus setelah 7 hari, dan gambarnya langsung dihapus begitu terkirim.
+- Catatan pemasangan mesin menulis keadaannya dengan awalan "kurir titipan:", tanpa nama aplikasi, nomor, atau grup.
+
 ### Di komputer sendiri
 
 Komputernya harus menyala dan online terus. Perlu Node.js 22.13 atau lebih baru, dan berkas kunci dari Firebase Console, Project settings, Service accounts. Berkas itu rahasia dan tidak boleh masuk repo.

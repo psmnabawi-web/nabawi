@@ -29,16 +29,16 @@ export const sudahTertaut = (creds) => !!(creds?.me?.id && creds.account);
 /**
  * Sambungan WhatsApp yang sebenarnya. Uji memakai tiruannya.
  * Nomor pengirim laporan mengganti tiga hal: `abaikan` (chat mana yang tidak dibuka), `riwayat` (chat lama ikut diunduh atau tidak),
- * dan `cariPesan` (isi pesan yang pernah dikirim, bila ada anggota grup yang belum menerimanya).
+ * dan `cariPesan` (isi pesan yang pernah dikirim, bila ada anggota grup yang belum menerimanya). Kurir titipan juga mengganti `peramban`.
  */
-export async function sambunganAsli({ berkas, catat, abaikan = jidDiabaikan, riwayat = true, cariPesan = async () => undefined }) {
+export async function sambunganAsli({ berkas, catat, abaikan = jidDiabaikan, riwayat = true, cariPesan = async () => undefined, peramban = PERAMBAN }) {
   const { state, saveCreds, close } = await useSqliteAuthState({ dbPath: berkas });
   const version = await versiWa();
   const sock = makeWASocket({
     auth: state,
     ...(version ? { version } : {}),
     logger: catat.child({ bagian: "baileys" }, { level: "error" }),
-    browser: PERAMBAN,
+    browser: peramban,
     autoConnect: false,
     markOnlineOnConnect: false,
     syncFullHistory: false,
