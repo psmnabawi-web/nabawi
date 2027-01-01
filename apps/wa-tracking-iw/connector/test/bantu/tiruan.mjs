@@ -109,6 +109,7 @@ export class HpTiruan {
     this.sock = null;
     this.keluar = 0;
     this.terkirim = [];
+    this.unggahan = [];
     this.sambungan = async ({ berkas, abaikan, riwayat, cariPesan }) => {
       const hp = this;
       hp.opsi = { abaikan, riwayat, cariPesan };
@@ -152,8 +153,16 @@ export class HpTiruan {
         async relayMessage(jid, message, { messageId, awaitServerAck }) {
           await jeda();
           if (hp.tolakKirim) throw galat(hp.tolakKirim);
-          hp.terkirim.push({ jid, id: messageId, teks: message.extendedTextMessage.text, dipastikan: awaitServerAck === true });
+          const foto = message.imageMessage;
+          hp.terkirim.push({ jid, id: messageId, teks: foto ? foto.caption : message.extendedTextMessage.text, dipastikan: awaitServerAck === true, ...(foto ? { foto: { lebar: foto.width, tinggi: foto.height, jenis: foto.mimetype, kecil: foto.jpegThumbnail?.length || 0, alamat: foto.url } } : {}) });
           return messageId;
+        },
+        // Unggahan foto ke server WhatsApp. hp.tolakUnggah = true bila unggahannya harus gagal.
+        async waUploadToServer(berkas, { mediaType }) {
+          await jeda();
+          if (hp.tolakUnggah) throw galat(503);
+          hp.unggahan.push(mediaType);
+          return { mediaUrl: `https://mmg.whatsapp.net/uji/${hp.unggahan.length}`, directPath: `/uji/${hp.unggahan.length}` };
         },
         async disconnect() {
           if (sock.ditutup) return;

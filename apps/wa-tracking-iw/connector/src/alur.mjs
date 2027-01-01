@@ -293,11 +293,15 @@ export class Alur {
     });
   }
 
-  /** Buang dari memori sesi yang pasti sudah selesai. */
+  /**
+   * Buang dari memori sesi yang pasti sudah selesai. Lewat antrean toko: riwayat lama yang sedang dicatat belum ditulis ke database,
+   * jadi isinya tidak boleh dilepas di tengah jalan.
+   */
   bersihkan() {
     const batas = this.jam() - this.#mundur() - JAM;
     const lepasIsi = this.jam() - this.#jeda() - JAM;
-    for (const r of this.keadaan.values())
+    this.lengkapSejak = Math.max(this.lengkapSejak, batas); // dinaikkan lebih dulu: yang lebih tua dibaca lagi dari database, tidak dianggap belum ada
+    return Promise.all([...this.keadaan].map(([kode, r]) => this.#antre(kode, () => {
       for (const [nomor, k] of r.kontak) {
         k.sesi = k.sesi.filter((s) => s.akhir >= batas);
         // Sesi yang jeda sesinya sudah lewat hanya diingat ringkasnya. Isinya sudah ditulis, dan dibaca lagi dari database bila ternyata dibalas.
@@ -305,7 +309,7 @@ export class Alur {
         k.sejak = null;
         if (!k.sesi.length) r.kontak.delete(nomor);
       }
-    this.lengkapSejak = Math.max(this.lengkapSejak, batas);
+    })));
   }
 
   /**

@@ -229,7 +229,7 @@ service cloud.firestore {
         return admin() && d.toko == '' && (
           (d.jenis == 'hitung-ulang' && d.keys().hasOnly(['jenis', 'toko', 'status', 'uid', 'nama', 'at']))
           || (d.jenis == 'grup' && d.keys().hasOnly(['jenis', 'toko', 'lewat', 'status', 'uid', 'nama', 'at']) && d.get('lewat', 'nomor') in ['nomor', 'fonnte'])
-          || (d.jenis == 'tes-laporan' && d.keys().hasOnly(['jenis', 'toko', 'ke', 'grup', 'lewat', 'nilai', 'status', 'uid', 'nama', 'at']) && (d.ke == 'manajemen' || kodeSah(d.ke)) && d.grup != '' && grupSah(d.grup)
+          || (d.jenis == 'tes-laporan' && d.keys().hasOnly(['jenis', 'toko', 'ke', 'grup', 'lewat', 'nilai', 'status', 'uid', 'nama', 'at']) && (d.ke == 'manajemen' || d.ke == 'pagi' || kodeSah(d.ke)) && d.grup != '' && grupSah(d.grup)
             && d.get('lewat', 'nomor') in ['nomor', 'fonnte'] && d.get('nilai', false) is bool)
           || (d.jenis == 'hapus-pengguna' && d.keys().hasOnly(['jenis', 'toko', 'sasaran', 'status', 'uid', 'nama', 'at']) && teks(d.sasaran, 8, 128) && d.sasaran != request.auth.uid)
           || (d.jenis == 'sandi' && d.keys().hasOnly(['jenis', 'toko', 'sasaran', 'sandi', 'status', 'uid', 'nama', 'at']) && teks(d.sasaran, 8, 128) && teks(d.sandi, 8, 72)));
@@ -251,11 +251,12 @@ service cloud.firestore {
         return v is list && v.size() <= 4 && (v.size() == 0 || v.join(',').matches('^[0-9-]{8,40}@g[.]us(,[0-9-]{8,40}@g[.]us)*$'));
       }
       function sah(d) {
-        return d.keys().hasOnly(['aktif', 'lewat', 'jadwal', 'jam', 'grupManajemen', 'grupTambahan', 'grupToko', 'nilai', 'tokenAda', 'diubahAt', 'diubahOleh'])
+        return d.keys().hasOnly(['aktif', 'lewat', 'jadwal', 'jam', 'jamPagi', 'grupManajemen', 'grupTambahan', 'grupToko', 'nilai', 'tokenAda', 'diubahAt', 'diubahOleh'])
           && (!('aktif' in d) || d.aktif is bool)
           && (!('lewat' in d) || d.lewat in ['nomor', 'fonnte'])
           && (!('jadwal' in d) || d.jadwal in ['harian', 'waktu'])
           && (!('jam' in d) || daftarJamSah(d.jam))
+          && (!('jamPagi' in d) || d.jamPagi == '' || jamSah(d.jamPagi))
           && (!('nilai' in d) || d.nilai is bool)
           && (!('grupManajemen' in d) || grupSah(d.grupManajemen))
           && (!('grupTambahan' in d) || grupLainSah(d.grupTambahan))

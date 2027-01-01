@@ -96,3 +96,27 @@ test("pesan galat menyebut nomor pengirim, bukan HP toko", async () => {
   assert.equal(x.status.at(-1).galat, "Tautan dilepas dari HP nomor pengirim atau oleh WhatsApp. Tautkan lagi untuk mengirim laporan lagi.");
   assert.equal(x.p.kendala(), "Nomor pengirim laporan belum ditautkan");
 });
+
+test("kirim foto ke grup: diunggah dulu, keterangannya ikut, dan isinya disimpan untuk anggota yang HP-nya sedang mati", async () => {
+  const x = await tertaut();
+  const foto = { jpeg: Buffer.from("isi-foto-uji"), lebar: 1080, tinggi: 1800, kecil: Buffer.from("kecil") };
+  assert.deepEqual(await x.p.kirimGambar(G(1), { ...foto, teks: "*Rekap Harian* kemarin" }, "3EB0F1"), { ok: true });
+  assert.deepEqual(x.hp.unggahan, ["image"]);
+  assert.deepEqual(x.hp.terkirim, [{ jid: G(1), id: "3EB0F1", teks: "*Rekap Harian* kemarin", dipastikan: true, foto: { lebar: 1080, tinggi: 1800, jenis: "image/jpeg", kecil: 5, alamat: "https://mmg.whatsapp.net/uji/1" } }]);
+  const ulang = await x.hp.opsi.cariPesan({ id: "3EB0F1" });
+  assert.deepEqual([ulang.imageMessage.caption, ulang.imageMessage.url, ulang.imageMessage.width, ulang.imageMessage.mediaKey.length], ["*Rekap Harian* kemarin", "https://mmg.whatsapp.net/uji/1", 1080, 32], "yang dikirim ulang fotonya, bukan teksnya saja");
+  // Grup yang tidak bisa dikirimi: alasannya sama dengan pesan teks, dan fotonya tidak diunggah.
+  assert.match((await x.p.kirimGambar(G(2), { ...foto, teks: "x" }, "3EB0F2")).alasan, /Jadikan nomor pengirim admin grupnya/);
+  assert.equal(x.hp.unggahan.length, 1);
+  // Unggahan ditolak: ditandai sebagai masalah gambar, supaya laporannya dikirim sebagai teks.
+  x.hp.tolakUnggah = true;
+  assert.deepEqual(await x.p.kirimGambar(G(1), { ...foto, teks: "x" }, "3EB0F3"), { ok: false, gambar: true, alasan: "Gambar grafik tidak bisa diunggah ke WhatsApp" });
+  assert.equal(await x.p.ujiUnggah(foto), false);
+  x.hp.tolakUnggah = false;
+  assert.equal(await x.p.ujiUnggah(foto), true);
+  assert.equal(x.hp.terkirim.length, 1, "uji unggah tidak mengirim pesan apa pun");
+  x.hp.tolakKirim = 429;
+  assert.match((await x.p.kirimGambar(G(1), { ...foto, teks: "x" }, "3EB0F4")).alasan, /membatasi/);
+  await x.p.berhenti();
+  assert.equal(await x.p.ujiUnggah(foto), false, "tidak tersambung");
+});

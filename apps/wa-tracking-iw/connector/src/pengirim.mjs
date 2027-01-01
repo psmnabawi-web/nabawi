@@ -2,7 +2,7 @@
 // Chat yang masuk ke nomor ini tidak dibaca, tidak disimpan, dan tidak dihitung. Nomor toko tidak pernah memakai bagian ini.
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { generateWAMessageFromContent, isJidGroup, jidNormalizedUser } from "baileys";
+import { generateWAMessageFromContent, isJidGroup, jidNormalizedUser, prepareWAMessageMedia, proto } from "baileys";
 import { KODE_PENGIRIM, POLA } from "../../shared/defaults.mjs";
 import { Perangkat } from "./perangkat.mjs";
 import { jidDiabaikan, kunciJid } from "./pesan.mjs";
@@ -19,7 +19,7 @@ const MAKS_GRUP = 400;
 export class PesanTerkirim {
   constructor({ berkas = "", catat, jam = Date.now }) {
     Object.assign(this, { berkas, catat, jam });
-    this.isiPesan = new Map(); // id -> { at, grup, teks }
+    this.isiPesan = new Map(); // id -> { at, grup, teks, foto }. foto = isi pesan bergambar dalam base64, fotonya sendiri tetap di server WhatsApp
     if (berkas && existsSync(berkas))
       try {
         this.isiPesan = new Map(Object.entries(JSON.parse(readFileSync(berkas, "utf8"))));
@@ -27,15 +27,22 @@ export class PesanTerkirim {
         catat?.warn({ err: e.message }, "catatan laporan terkirim rusak, dimulai dari kosong");
       }
   }
-  catatPesan(id, grup, teks) {
+  /** `foto` = isi pesan bergambar (hasil prepareWAMessageMedia), hanya untuk laporan yang dikirim bersama gambar. */
+  catatPesan(id, grup, teks, foto) {
     this.isiPesan.delete(id);
-    this.isiPesan.set(id, { at: this.jam(), grup, teks });
+    this.isiPesan.set(id, { at: this.jam(), grup, teks, ...(foto ? { foto: Buffer.from(proto.Message.encode(foto).finish()).toString("base64") } : {}) });
     for (const [k, x] of this.isiPesan) if (this.isiPesan.size > MAKS_SIMPAN || x.at < this.jam() - SIMPAN) this.isiPesan.delete(k);
     this.simpan();
   }
   /** Isi pesan dalam bentuk Baileys, atau undefined bila bukan laporan kita. */
   ambil(id) {
     const x = this.isiPesan.get(id);
+    if (x?.foto)
+      try {
+        return proto.Message.decode(Buffer.from(x.foto, "base64"));
+      } catch {
+        // catatannya rusak: teksnya saja yang dikirim ulang
+      }
     return x && { extendedTextMessage: { text: x.teks } };
   }
   keGrup(jid) {
@@ -113,6 +120,37 @@ export class Pengirim extends Perangkat {
    * Baru dianggap terkirim setelah server WhatsApp menerimanya. id yang sama boleh dikirim ulang, di grup tetap tampil sekali.
    */
   async kirim(grup, teks, id) {
+    return this.#kirimIsi(grup, teks, id, () => ({ extendedTextMessage: { text: teks } }));
+  }
+  /**
+   * Kirim satu foto dengan keterangan ke satu grup. foto = { jpeg, lebar, tinggi, kecil } dari gambar.mjs.
+   * Bila fotonya tidak bisa diunggah, hasilnya { ok: false, gambar: true }: pemanggilnya lalu mengirim teks saja, supaya laporannya tetap sampai.
+   */
+  async kirimGambar(grup, { jpeg, lebar, tinggi, kecil, teks }, id) {
+    return this.#kirimIsi(grup, teks, id, async () => {
+      try {
+        return await this.#unggah({ jpeg, lebar, tinggi, kecil, teks });
+      } catch (e) {
+        this.catat.warn({ kode: kodeGalat(e), err: e.message }, "gambar laporan tidak bisa diunggah");
+        throw Object.assign(new Error("gambar"), { gambar: true });
+      }
+    });
+  }
+  /** Mengunggah foto ke server WhatsApp tanpa mengirim pesan apa pun. Hasilnya isi pesan bergambar yang siap dikirim. */
+  #unggah({ jpeg, lebar, tinggi, kecil, teks = "" }) {
+    return prepareWAMessageMedia({ image: jpeg, mimetype: "image/jpeg", caption: teks, width: lebar, height: tinggi, jpegThumbnail: kecil }, { upload: this.sock.waUploadToServer, mediaUploadTimeoutMs: 60e3 });
+  }
+  /** Mencoba mengunggah satu foto, tanpa mengirim apa pun ke siapa pun. true = server WhatsApp menerimanya. Tidak pernah melempar galat. */
+  async ujiUnggah(foto) {
+    if (this.kendala()) return false;
+    try {
+      return !!(await this.#unggah(foto)).imageMessage?.url;
+    } catch (e) {
+      this.catat.warn({ kode: kodeGalat(e), err: e.message }, "uji unggah gambar gagal");
+      return false;
+    }
+  }
+  async #kirimIsi(grup, teks, id, isi) {
     const kendala = this.kendala();
     if (kendala) return { ok: false, semua: true, alasan: kendala };
     const { sock } = this;
@@ -124,9 +162,16 @@ export class Pengirim extends Perangkat {
       return { ok: false, ...alasanWa(e, true) };
     }
     if (this.#tertutup(meta)) return { ok: false, alasan: "Hanya admin grup yang bisa mengirim di grup ini. Jadikan nomor pengirim admin grupnya" };
-    this.terkirim.catatPesan(id, grup, teks);
+    let pesan;
     try {
-      const { message } = generateWAMessageFromContent(grup, { extendedTextMessage: { text: teks } }, { userJid: sock.user.id, messageId: id, ephemeralExpiration: meta.ephemeralDuration || undefined });
+      pesan = await isi();
+    } catch (e) {
+      if (e?.gambar) return { ok: false, gambar: true, alasan: "Gambar grafik tidak bisa diunggah ke WhatsApp" };
+      throw e;
+    }
+    this.terkirim.catatPesan(id, grup, teks, pesan.imageMessage ? pesan : undefined);
+    try {
+      const { message } = generateWAMessageFromContent(grup, pesan, { userJid: sock.user.id, messageId: id, ephemeralExpiration: meta.ephemeralDuration || undefined });
       await sock.relayMessage(grup, message, { messageId: id, awaitServerAck: true });
       return { ok: true };
     } catch (e) {

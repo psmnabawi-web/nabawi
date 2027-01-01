@@ -5,7 +5,9 @@ import { muatSesi } from "../muat.js";
 import { JENIS, penghubungHidup, tautkan } from "./whatsapp.js";
 import { KODE_PENGIRIM, MAKS_GRUP_REKAP, MAKS_JAM_LAPORAN, POLA, STATUS_PERANGKAT } from "../../../shared/defaults.mjs";
 import { keMenit, tambahHari, tampilNomor, wib } from "../../../shared/engine.mjs";
-import { belumTaut, daftarJam, grupRekap, jadwalKirim, kirimanBerikutnya, rentangKini, teksLaporanManajemen, teksLaporanToko } from "../../../shared/laporan.mjs";
+import { belumTaut, daftarJam, grupRekap, jadwalKirim, kirimanBerikutnya, rentangKini, teksLaporanManajemen, teksLaporanPagi, teksLaporanToko } from "../../../shared/laporan.mjs";
+import { angkaTren, rentangTren } from "../../../shared/harian.mjs";
+import { svgTren } from "../../../shared/grafik-tren.mjs";
 
 const PENGIRIM = { kode: KODE_PENGIRIM, nama: "Nomor pengirim laporan" };
 const kalimat = (sesudah) => ({
@@ -43,13 +45,15 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   let draf = null; // yang sedang diisi di layar
   let ditebak = false; // grupnya dipilihkan aplikasi, belum disimpan
   let sesi = null; // untuk pratinjau: hari ini dan 2 hari sebelumnya, seperti yang dibaca penghubung
+  let sesiPagi = null; // untuk pratinjau rekap pagi: sejak sehari sebelum rentang grafik tren, baru dimuat waktu pratinjaunya dipilih
   let pratinjau = "manajemen";
+  const REKAP = ["manajemen", "pagi"]; // pratinjau yang dikirim ke grup rekap semua toko
   let tesKe = ""; // grup yang menerima Kirim tes, bila rekapnya dikirim ke beberapa grup
 
   // Rekap semua toko bisa ke beberapa grup: yang pertama di grupManajemen, sisanya di grupTambahan.
   const dari = (x) => {
     const rekap = grupRekap(x);
-    return structuredClone({ aktif: x.aktif, lewat: x.lewat, jadwal: x.jadwal, jam: daftarJam(x.jam), grupManajemen: rekap[0] || "", grupTambahan: rekap.slice(1), grupToko: x.grupToko || {}, nilai: x.nilai === true });
+    return structuredClone({ aktif: x.aktif, lewat: x.lewat, jadwal: x.jadwal, jam: daftarJam(x.jam), jamPagi: POLA.jam.test(x.jamPagi || "") ? x.jamPagi : "", grupManajemen: rekap[0] || "", grupTambahan: rekap.slice(1), grupToko: x.grupToko || {}, nilai: x.nilai === true });
   };
   const berubah = () => { ditebak = false; aturKotor(true); };
   const cariGrup = (id) => cfg.grup.find((g) => g.id === id);
@@ -114,7 +118,7 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
       : !hidup ? "Penghubung WhatsApp sedang tidak menyala. Laporan dikirim lagi setelah menyala."
       : !siap ? "Laporan mulai dikirim setelah semua bagian di atas siap."
       : w ? `Kiriman berikutnya ${w.tanggal === tanggalIni() ? "hari ini" : "besok"} jam ${jamTitik(w.hhmm)}.` : "Jadwal kirimnya belum diatur.";
-    const html = `<header class="kartu-kepala"><div><h2>Laporan otomatis ke grup</h2><p>${cfg.jadwal === "waktu" ? "Dikirim sendiri setiap akhir pembagian waktu" : `Dikirim sendiri setiap hari jam ${gabung(daftarJam(cfg.jam).map(jamTitik))} WIB`}</p></div>${!cfg.aktif ? pil("Mati") : siap ? pil("Menyala", "baik") : pil("Belum lengkap", "awas")}</header>
+    const html = `<header class="kartu-kepala"><div><h2>Laporan otomatis ke grup</h2><p>${cfg.jadwal === "waktu" ? "Dikirim sendiri setiap akhir pembagian waktu" : `Dikirim sendiri setiap hari jam ${gabung(daftarJam(cfg.jam).map(jamTitik))} WIB`}${POLA.jam.test(cfg.jamPagi || "") ? `, ditambah rekap pagi dengan grafik jam ${jamTitik(cfg.jamPagi)}` : ""}</p></div>${!cfg.aktif ? pil("Mati") : siap ? pil("Menyala", "baik") : pil("Belum lengkap", "awas")}</header>
       <ul class="siap">${baris.map(([judul, x]) => `<li class="${x.ok ? "sudah" : ""}">${ikon(x.ok ? "centangBulat" : "peringatan", 22)}<div><b>${judul}</b> ${x.pil || ""}<p>${esc(x.teks)}</p></div>${x.tombol ? `<div class="deret">${x.tombol}</div>` : ""}</li>`).join("")}</ul>
       <p class="siap-kabar"><b>${esc(kabar)}</b></p>`;
     if (html === siapLama && kotak.childElementCount) return;
@@ -131,9 +135,44 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     const umum = { sesi, tanggal: tanggalIni(), rentang: rentangKini(cfg, st.setelan, sekarang()), setelan: st.setelan, now: sekarang(), nilai: draf.nilai };
     return ke === "manajemen" ? teksLaporanManajemen({ ...umum, toko, perangkat: st.perangkat }) : teksLaporanToko({ ...umum, toko: cariToko(ke), putus: st.perangkat[ke]?.status !== "tersambung" });
   }
+  /** Rekap pagi: sehari penuh kemarin dan gambar tren, sama dengan yang dikirim penghubung. */
+  function isiPagi() {
+    const umum = { toko, sesi: sesiPagi, hari: tambahHari(tanggalIni(), -1), setelan: st.setelan, now: sekarang() };
+    const tren = angkaTren(umum);
+    return { gambar: svgTren(tren, { target: st.setelan.slaMenit }).svg, teks: teksLaporanPagi({ ...umum, tren, perangkat: st.perangkat, nilai: draf.nilai }) };
+  }
   function gambarPratinjau() {
     const kotak = $("#p-teks", el);
-    if (kotak) kotak.innerHTML = sesi ? tebal(teks(pratinjau)) : "Memuat angka hari ini...";
+    const foto = $("#p-gambar", el);
+    if (!kotak) return;
+    if (pratinjau !== "pagi") {
+      foto.hidden = true;
+      foto.innerHTML = "";
+      kotak.innerHTML = sesi ? tebal(teks(pratinjau)) : "Memuat angka hari ini...";
+      return;
+    }
+    if (!sesiPagi) {
+      foto.hidden = true;
+      kotak.textContent = "Memuat angka sejak awal rentang grafik...";
+      return void muatPagi();
+    }
+    const isi = isiPagi();
+    foto.hidden = false;
+    foto.innerHTML = isi.gambar; // SVG buatan aplikasi sendiri: nama toko di dalamnya sudah diamankan
+    kotak.innerHTML = tebal(isi.teks);
+  }
+  let muatKe = 0;
+  async function muatPagi() {
+    const ke = ++muatKe;
+    const hari = tanggalIni();
+    try {
+      const x = await muatSesi({ dari: tambahHari(rentangTren(tambahHari(hari, -1)).dari, -1), sampai: hari });
+      if (ke !== muatKe) return;
+      sesiPagi = x;
+      if (pratinjau === "pagi") gambarPratinjau();
+    } catch (e) {
+      if (ke === muatKe && pratinjau === "pagi" && $("#p-teks", el)) $("#p-teks", el).textContent = `Pratinjau gagal dimuat: ${e.message}`;
+    }
   }
   let muat = 0;
   async function muatAngka() {
@@ -192,7 +231,7 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   function gambarTes() {
     const kotak = $("#p-grup", el);
     if (!kotak) return;
-    const rekap = pratinjau === "manajemen" ? rekapDraf() : [];
+    const rekap = REKAP.includes(pratinjau) ? rekapDraf() : [];
     if (!rekap.includes(tesKe)) tesKe = rekap[0] || "";
     kotak.hidden = rekap.length < 2;
     const html = rekap.map((id) => `<option value="${esc(id)}" ${id === tesKe ? "selected" : ""}>${esc(cariGrup(id)?.nama || "Grup yang tidak ada di daftar")}</option>`).join("");
@@ -216,6 +255,8 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
         <div class="isian" id="l-grup-lain"></div>
         <div class="form-2"><label class="isian"><span>Jadwal</span><select class="inp" name="jadwal"><option value="harian" ${draf.jadwal !== "waktu" ? "selected" : ""}>Setiap hari di jam tertentu</option><option value="waktu" ${draf.jadwal === "waktu" ? "selected" : ""}>Setiap akhir pembagian waktu (${esc(st.setelan.waktu.map((w) => w.nama).join(", "))})</option></select></label>
           <div class="isian" data-jam ${draf.jadwal === "waktu" ? "hidden" : ""}><span>Jam kirim (WIB)</span><div class="deret-jam" id="l-jam"></div><small id="l-ket-jam"></small></div></div>
+        <div class="form-2"><label class="centang"><input type="checkbox" name="pagi" ${draf.jamPagi ? "checked" : ""}><span><b>Rekap pagi dengan grafik</b><small>Sehari penuh kemarin dan gambar tren rata-rata respon harian per toko, ke grup rekap semua toko</small></span></label>
+          <label class="isian" data-pagi ${draf.jamPagi ? "" : "hidden"}><span>Jam rekap pagi (WIB)</span><input class="inp" type="time" name="jamPagi" value="${esc(draf.jamPagi)}" aria-label="Jam rekap pagi"></label></div>
         <label class="centang"><input type="checkbox" name="nilai" ${draf.nilai ? "checked" : ""}><span><b>Tulis nilai rupiah closing</b><small>Biasanya tidak untuk grup leader</small></span></label>
         <details class="definisi" data-lipat="toko" ${buka("toko", perToko > 0)}><summary>Laporan satu toko ke grup tokonya sendiri${perToko ? ` (${perToko})` : ", tidak wajib"}</summary>
           <p class="kecil redup-teks lipat-ket">Laporan per toko memuat nama customer yang menunggu dan 4 angka terakhir nomornya, jadi pilih grup yang isinya kru toko itu saja.</p>
@@ -241,8 +282,8 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   function gambar() {
     el.innerHTML = `<div class="form"><section class="kartu" id="l-siap"></section><form id="l-form" novalidate autocomplete="off"></form>
       <div class="kolom-2"><section class="kartu"><header class="kartu-kepala"><div><h2>Pratinjau</h2><p>Isi yang sama dengan yang dikirim, memakai angka sekarang</p></div></header>
-        <select class="inp" id="p-ke" aria-label="Laporan yang dilihat"><option value="manajemen">Rekap semua toko</option>${toko.map((t) => `<option value="${esc(t.kode)}">${esc(t.nama)}</option>`).join("")}</select>
-        <div class="pratinjau lipat-ket" id="p-teks"></div><div class="aksi"><select class="inp" id="p-grup" aria-label="Grup yang menerima tes" hidden></select><button type="button" class="btn btn-garis" data-tes>${ikon("kirim", 18)}Kirim tes ke grup ini</button></div></section>
+        <select class="inp" id="p-ke" aria-label="Laporan yang dilihat"><option value="manajemen">Rekap semua toko</option><option value="pagi">Rekap pagi dengan grafik (kemarin)</option>${toko.map((t) => `<option value="${esc(t.kode)}">${esc(t.nama)}</option>`).join("")}</select>
+        <div class="pratinjau-gambar lipat-ket" id="p-gambar" hidden></div><div class="pratinjau lipat-ket" id="p-teks"></div><div class="aksi"><select class="inp" id="p-grup" aria-label="Grup yang menerima tes" hidden></select><button type="button" class="btn btn-garis" data-tes>${ikon("kirim", 18)}Kirim tes ke grup ini</button></div></section>
       <section class="kartu" id="l-riwayat"></section></div></div>`;
     tesLama = null;
     gambarForm();
@@ -261,7 +302,11 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     if (x.id === "p-grup") return void (tesKe = x.value);
     if (!x.name || !x.closest("#l-form")) return;
     if (x.name === "aktif" || x.name === "nilai") draf[x.name] = x.checked;
-    else if (x.name === "jam") draf.jam[Number(x.dataset.i)] = x.value;
+    else if (x.name === "pagi") {
+      draf.jamPagi = x.checked ? draf.jamPagi || "08:00" : "";
+      $("[data-pagi]", el).hidden = !x.checked;
+      $('[name="jamPagi"]', el).value = draf.jamPagi;
+    } else if (x.name === "jam") draf.jam[Number(x.dataset.i)] = x.value;
     else if (x.name === "g-manajemen") draf.grupManajemen = x.value;
     else if (x.name === "g-lain") draf.grupTambahan[Number(x.dataset.i)] = x.value;
     else if (x.name.startsWith("g-")) {
@@ -284,11 +329,13 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
     tolak("");
     if (dikunci()) return tolak(cfg.kunci.tutup ? "Pengaturan ini dikunci untuk semua akun. Perubahannya lewat pemilik aplikasi." : "Pengaturan ini dikunci. Hanya akun pemegang kuncinya yang bisa mengubah.");
     if (draf.jadwal !== "waktu" && (draf.jam.some((x) => !POLA.jam.test(x)) || new Set(draf.jam).size !== draf.jam.length)) return tolak("Jam kirim belum benar. Isi semua jam, dan jangan ada yang sama.");
+    if (draf.jamPagi && !POLA.jam.test(draf.jamPagi)) return tolak("Jam rekap pagi belum benar.");
+    if (draf.aktif && draf.jamPagi && !rekapDraf().length) return tolak("Rekap pagi dikirim ke grup rekap semua toko. Pilih grupnya dulu, atau hilangkan centang Rekap pagi dengan grafik.");
     if (draf.aktif && !adaTujuan(draf)) return tolak("Pilih grup tujuannya dulu, atau hilangkan centang Kirim laporan ke grup.");
     if (draf.aktif && draf.lewat === "fonnte" && !cfg.tokenAda) return tolak("Isi token Fonnte dulu.");
     const rekap = rekapDraf();
     const baru = { ...structuredClone(draf), jam: daftarJam(draf.jam), grupManajemen: rekap[0] || "", grupTambahan: rekap.slice(1) };
-    const kapanKirim = baru.jadwal === "waktu" ? "setiap akhir pembagian waktu" : `jam ${gabung(baru.jam.map(jamTitik))}`;
+    const kapanKirim = `${baru.jadwal === "waktu" ? "setiap akhir pembagian waktu" : `jam ${gabung(baru.jam.map(jamTitik))}`}${baru.jamPagi ? `, rekap pagi jam ${jamTitik(baru.jamPagi)}` : ""}`;
     const grup = [rekap.length && `rekap semua toko ke ${gabung(rekap.map((id) => cariGrup(id)?.nama || "grup yang dipilih"))}`, Object.keys(baru.grupToko).length && `${Object.keys(baru.grupToko).length} grup toko`].filter(Boolean).join(", ");
     try {
       await sibuk(e.submitter || $(".btn-utama", $("#l-form", el)), "Menyimpan", () => st.data.simpanLaporan({ ...baru, ringkas: (baru.aktif ? `Menyala, ${kapanKirim}, ${grup}` : "Laporan otomatis mati").slice(0, 280) }));
@@ -336,8 +383,8 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   async function kirimTes(b) {
     const ke = pratinjau;
     const rekap = rekapDraf();
-    const id = ke === "manajemen" ? (rekap.includes(tesKe) ? tesKe : rekap[0]) : draf.grupToko[ke];
-    if (!id) return toast(ke === "manajemen" ? "Pilih grup untuk rekap semua toko dulu." : "Pilih grup untuk toko ini dulu.", "awas");
+    const id = REKAP.includes(ke) ? (rekap.includes(tesKe) ? tesKe : rekap[0]) : draf.grupToko[ke];
+    if (!id) return toast(REKAP.includes(ke) ? "Pilih grup untuk rekap semua toko dulu." : "Pilih grup untuk toko ini dulu.", "awas");
     if (draf.lewat !== "fonnte" && statusPengirim() !== "tersambung") return toast("Tautkan nomor pengirimnya dulu.", "awas");
     const nama = cariGrup(id)?.nama || "grup yang dipilih";
     if (!(await tanya(`Laporan ini dikirim sekarang ke grup "${nama}". Semua anggota grup akan membacanya.`, { judul: "Kirim tes", ya: "Kirim sekarang" }))) return;
@@ -417,11 +464,15 @@ export function bagianLaporan(induk, { kotor, aturKotor }) {
   return {
     tutup() {
       muat++;
+      muatKe++;
       lepas();
     },
     perbarui(apa) {
       if (!cfg) return;
-      if (apa === "sesi") return void muatAngka();
+      if (apa === "sesi") {
+        if (sesiPagi) muatPagi();
+        return void muatAngka();
+      }
       if (!["perangkat", "dasar", "waktu"].includes(apa)) return;
       gambarSiap();
       gambarPratinjau();

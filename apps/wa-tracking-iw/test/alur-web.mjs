@@ -559,6 +559,20 @@ try {
   await a.locator("#l-form [data-fonnte] .pil", { hasText: "Sudah diisi" }).waitFor();
   assert.equal(await a.locator('#l-form [name="lewat"][value="fonnte"]').isChecked(), true, "isian yang belum disimpan tidak hilang karena token disimpan");
   await foto(a, "10b-laporan-grup");
+  // Rekap pagi dengan grafik: pratinjaunya gambar tren dan keterangannya, dan centangnya mengisi jam 08.00.
+  await a.selectOption("#p-ke", "pagi");
+  await a.locator("#p-gambar svg").waitFor();
+  await a.locator("#p-teks", { hasText: "Rekap Harian WA Inti Warna" }).waitFor();
+  assert.match(await a.textContent("#p-gambar"), /Tren rata-rata respon per toko/);
+  assert.match(await a.textContent("#p-teks"), /sehari penuh[\s\S]*Per toko[\s\S]*Rata-rata respon \d/);
+  await foto(a, "10b2-rekap-pagi");
+  await a.selectOption("#p-ke", "manajemen");
+  assert.equal(await a.locator("#p-gambar").isVisible(), false, "gambar hanya tampil di pratinjau rekap pagi");
+  assert.equal(await a.locator("#l-form [data-pagi]").isVisible(), false);
+  await a.locator('#l-form [name="pagi"]').check({ force: true });
+  assert.equal(await a.inputValue('#l-form [name="jamPagi"]'), "08:00");
+  await a.locator('#l-form [name="pagi"]').uncheck({ force: true });
+  assert.equal(await a.locator("#l-form [data-pagi]").isVisible(), false);
   // Isian belum disimpan: pindah halaman ditanya dulu.
   await a.evaluate(() => (location.hash = "beranda"));
   await a.locator("#akar-modal .dialog", { hasText: "belum disimpan" }).waitFor();

@@ -324,6 +324,9 @@ test("Perangkat, QR, dan perintah: menautkan hanya admin dan kepala toko itu", a
   await assertFails(kirim("adm", { jenis: "tes-laporan", ke: "manajemen", grup: "120363000000000000@g.us", nilai: "ya" }));
   await assertSucceeds(kirim("adm", { jenis: "tes-laporan", ke: "manajemen", grup: "120363000000000000@g.us" }));
   await assertFails(kirim("adm", { jenis: "tes-laporan", ke: "manajemen", grup: "6281234567890" }));
+  // Tes rekap pagi dengan grafik: tujuan "pagi", selain itu hanya rekap semua toko atau kode toko.
+  await assertSucceeds(kirim("adm", { jenis: "tes-laporan", ke: "pagi", grup: "120363000000000000@g.us" }));
+  await assertFails(kirim("adm", { jenis: "tes-laporan", ke: "sore", grup: "120363000000000000@g.us" }));
   await assertSucceeds(kirim("adm", { jenis: "hapus-pengguna", sasaran: "tim-uji-1234" }));
   await assertFails(kirim("adm", { jenis: "hapus-pengguna", sasaran: "adm" }));
   await assertSucceeds(kirim("adm", { jenis: "sandi", sasaran: "tim-uji-1234", sandi: "sandi-uji-1" }));
@@ -410,6 +413,9 @@ test("Laporan grup dan token: hanya admin, token tidak pernah bisa dibaca", asyn
     await assertFails(setDoc(doc(db("adm"), "wtLaporan", "config"), c({ grupTambahan: x })));
   for (const x of [{ grupManajemen: "6281234567890" }, { jam: [] }, { jam: ["10:00", "25:00"] }, { jam: ["10:00", "14:00,15"] }, { jam: ["08:00", "10:00", "12:00", "14:00", "16:00"] }, { jam: [10] }, { lewat: "sms" }, { nilai: 1 }, { asing: true }])
     await assertFails(setDoc(doc(db("adm"), "wtLaporan", "config"), c(x)));
+  // Rekap pagi dengan grafik: satu jam, atau kosong bila tidak dikirim.
+  for (const x of ["08:00", ""]) await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), c({ jamPagi: x })));
+  for (const x of ["8.00", "25:00", ["08:00"], true]) await assertFails(setDoc(doc(db("adm"), "wtLaporan", "config"), c({ jamPagi: x })));
   await assertFails(setDoc(doc(db("adm"), "wtLaporan", "status"), { log: [] }));
   await assertSucceeds(setDoc(doc(db("adm"), "wtLaporan", "config"), { tokenAda: true }, { merge: true }));
   await assertSucceeds(setDoc(doc(db("adm"), "wtRahasia", "fonnte"), { token: "token-uji-1234", uid: "adm", at: T() }));

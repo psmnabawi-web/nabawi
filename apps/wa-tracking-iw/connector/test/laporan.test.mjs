@@ -24,13 +24,16 @@ function sesiDb() {
   ]);
 }
 /** lewat: "fonnte" memakai panggilan tiruan ke Fonnte, "nomor" memakai nomor pengirim tiruan. Isi yang dikirim sama-sama masuk ke `kirim`. */
-function siapkan({ lewat = "fonnte", config = {}, kini = T("17:15"), token = "TOKEN-UJI", jawab = () => ({ status: true }), hasil = () => ({ ok: true }), kendala = "", status = { ARIFIN: { status: "tersambung" } }, db } = {}) {
+function siapkan({ lewat = "fonnte", config = {}, kini = T("17:15"), token = "TOKEN-UJI", jawab = () => ({ status: true }), hasil = () => ({ ok: true }), kendala = "", status = { ARIFIN: { status: "tersambung" } }, db, foto, hasilFoto = () => ({ ok: true }) } = {}) {
   const d = db || dbTiruan({ wtSesi: sesiDb(), wtRahasia: token ? { fonnte: { token } } : {} });
   const jam = { kini };
   const kirim = [];
   const nomor = { kendala, kirim: async (grup, message, id) => { kirim.push({ target: grup, message, id }); return hasil(grup, kirim.length); } };
+  // Nomor pengirim yang bisa mengirim foto. Fotonya dicatat bersama keterangannya.
+  const kirimGambar = async (grup, { teks, ...f }, id) => { kirim.push({ target: grup, message: teks, id, foto: f }); return hasilFoto(grup, kirim.length); };
   const l = new Laporan({
-    db: d, catat: diam, setelan: () => SETELAN_AWAL, toko: () => toko, perangkat: () => status, pengirim: () => ({ kendala: () => nomor.kendala, kirim: nomor.kirim, ambilGrup: async () => 7 }),
+    db: d, catat: diam, setelan: () => SETELAN_AWAL, toko: () => toko, perangkat: () => status, pengirim: () => ({ kendala: () => nomor.kendala, kirim: nomor.kirim, ambilGrup: async () => 7, ...(foto ? { kirimGambar } : {}) }),
+    ...(foto ? { foto } : { foto: async () => { throw new Error("alat gambar tidak ada"); } }),
     daftar: () => ({ isi: {}, customer: {}, tokoIw: {}, grup: {}, multi: {} }), jam: () => jam.kini, tidur: async () => {},
     panggil: async (t, jalur, isi = {}) => { kirim.push({ t, jalur, ...isi }); return jawab(jalur, isi, kirim.length); },
   });
@@ -270,4 +273,106 @@ test("alasan gagal dari Fonnte dibuat mudah dibaca", () => {
   assert.equal(alasanFonnte({ detail: "token invalid" }), "Token Fonnte salah atau sudah diganti");
   assert.equal(alasanFonnte({ detail: "you have no whatsapp group yet" }), "Nomor Fonnte belum masuk ke grup mana pun");
   assert.equal(alasanFonnte(null), "Fonnte: tidak ada keterangan");
+});
+
+/* ---------- rekap pagi ---------- */
+const BESOK = "2026-12-23";
+const fotoUji = async (svg) => ({ jpeg: Buffer.from(svg.slice(0, 40)), lebar: 1080, tinggi: 900, kecil: Buffer.from("kecil") });
+const pagi = (opsi = {}) => siapkan({ lewat: "nomor", kini: T("08:00", BESOK), foto: fotoUji, ...opsi, config: { jam: ["12:00", "17:00"], jamPagi: "08:00", grupTambahan: [G(4)], diubahAt: T("07:00"), ...opsi.config } });
+
+test("rekap pagi: jam 08.00, sekali, hanya ke grup rekap, foto tren dengan keterangan sehari penuh kemarin", async () => {
+  assert.deepEqual(jadwalTiba({ ...LAPORAN_AWAL, jamPagi: "08:00" }, SETELAN_AWAL, T("08:00", BESOK)).map((x) => [x.kunci, x.hari]), [[`${BESOK}_harian`, HARI]]);
+  assert.deepEqual(jadwalTiba({ ...LAPORAN_AWAL, jamPagi: "08:00" }, SETELAN_AWAL, T("09:30", BESOK)), [], "telat 1,5 jam tidak dikirim lagi");
+  assert.deepEqual(jadwalTiba({ ...LAPORAN_AWAL, jamPagi: "12:00" }, SETELAN_AWAL, T("12:00", BESOK)).map((x) => x.kunci), [`${BESOK}_harian`, `${BESOK}_12:00`], "boleh sejam dengan laporan biasa");
+  assert.deepEqual(jadwalTiba(LAPORAN_AWAL, SETELAN_AWAL, T("08:00", BESOK)), [], "tidak dikirim selama belum dinyalakan");
+
+  const x = pagi({ kini: T("07:59", BESOK) });
+  assert.equal(await x.l.cek(), 0);
+  x.jam.kini = T("08:00", BESOK);
+  assert.equal(await x.l.cek(), 2);
+  assert.deepEqual(x.kirim.map((k) => k.target), [G(1), G(4)], "grup toko tidak menerima rekap pagi");
+  const [a, b] = x.kirim;
+  assert.match(a.message, /^\*Rekap Harian WA Inti Warna\*\nSelasa, 22 Des 2026, sehari penuh\n\nLeads: 2 customer bertanya\nRata-rata respon: 12 mnt \(target 5 mnt\)\nDari 2 chat customer: 2 dibalas\n/);
+  assert.match(a.message, /\n\n\*Per toko\*\nArifin: 1 leads, respon 3 mnt, closing 0\nTunas Jaya: 1 leads, respon 20 mnt, closing 0\n/);
+  assert.match(a.message, /\*Rata-rata respon 22 Des 2026\*: 12 mnt$/, "sebelum aplikasi dipakai: hari itu saja");
+  assert.equal(/Pak Budi|Bu Sari|62812/.test(a.message), false, "nama dan nomor customer tidak ditulis");
+  assert.equal(a.message, b.message, "semua grup membaca isi yang sama");
+  assert.deepEqual([a.foto.lebar, a.foto.tinggi, a.foto.kecil.toString()], [1080, 900, "kecil"]);
+  assert.match(a.foto.jpeg.toString(), /^<svg xmlns/);
+  assert.match(a.id, /^3EB0[0-9A-F]{18}$/);
+  assert.notEqual(a.id, b.id);
+  assert.match(x.log()[0].teks, /^Rekap pagi jam 08\.00, Rabu, 23 Des 2026: 2 grup terkirim$/);
+  x.jam.kini = T("08:01", BESOK);
+  assert.equal(await x.l.cek(), 0, "tidak diulang");
+  // Laporan jam 12.00 hari itu tetap jalan sendiri, dengan bentuk yang lama.
+  x.jam.kini = T("12:00", BESOK);
+  assert.equal(await x.l.cek(), 4);
+  assert.match(x.kirim[2].message, /^\*Rekap WA Inti Warna\*\nRabu, 23 Des 2026, jam 12\.00\n/);
+  assert.equal(x.kirim[2].foto, undefined);
+});
+
+test("rekap pagi tanpa gambar: alat gambar rusak atau foto ditolak WhatsApp, teksnya tetap sampai dan dicatat", async () => {
+  const rusak = pagi({ foto: async () => { throw new Error("tidak ada alat"); } });
+  assert.equal(await rusak.l.cek(), 2);
+  assert.deepEqual(rusak.kirim.map((k) => [k.target, !!k.foto]), [[G(1), false], [G(4), false]]);
+  assert.match(rusak.kirim[0].message, /^\*Rekap Harian WA Inti Warna\*/);
+  assert.match(rusak.log()[0].teks, /: 2 grup terkirim\. Gambar grafiknya tidak bisa dikirim, jadi yang terkirim teksnya saja$/);
+
+  const ditolak = pagi({ hasilFoto: () => ({ ok: false, gambar: true, alasan: "Gambar grafik tidak bisa diunggah ke WhatsApp" }) });
+  assert.equal(await ditolak.l.cek(), 2);
+  assert.deepEqual(ditolak.kirim.map((k) => !!k.foto), [true, false, true, false], "foto dicoba dulu, lalu teksnya");
+  assert.notEqual(ditolak.kirim[0].id, ditolak.kirim[1].id);
+  assert.equal(ditolak.log()[0].ok, true);
+
+  // Grupnya sendiri yang bermasalah: tidak diganti teks, dicoba lagi seperti laporan biasa.
+  const grup = pagi({ hasilFoto: (g) => (g === G(4) ? { ok: false, alasan: "Nomor pengirim bukan anggota grup ini, atau tidak boleh mengirim ke sini" } : { ok: true }) });
+  assert.equal(await grup.l.cek(), 1);
+  assert.deepEqual(grup.kirim.map((k) => [k.target, !!k.foto]), [[G(1), true], [G(4), true]]);
+  assert.match(grup.log()[0].teks, /1 grup terkirim\. Gagal ke .*bukan anggota grup ini.*Dicoba lagi 5 menit lagi$/);
+
+  // Lewat Fonnte tidak ada jalan untuk foto: teksnya saja.
+  const fonnte = pagi({ lewat: "fonnte" });
+  assert.equal(await fonnte.l.cek(), 2);
+  assert.deepEqual(fonnte.kirim.map((k) => k.jalur), ["/send", "/send"]);
+});
+
+test("rekap pagi: keterangan yang terlalu panjang untuk satu foto dikirim sebagai teks sesudah fotonya", async () => {
+  const banyak = Array.from({ length: 40 }, (_, i) => ({ kode: `T${String(i).padStart(2, "0")}`, nama: `IW Toko Nomor ${i} Yang Namanya Panjang`, pendek: `Toko Nomor ${i} Panjang`, aktif: true }));
+  const isi = Object.fromEntries(banyak.map((t, i) => {
+    const at = T("09:00") + i * 60e3;
+    const pesan = [{ id: `m${i}`, arah: "masuk", tipe: "teks", teks: "harga cat berapa", at }, { id: `k${i}`, arah: "keluar", tipe: "teks", teks: "Ada", at: at + 60e3 }];
+    return [`${t.kode}_${i}`, { toko: t.kode, kontak: `${t.kode}_6281${i}`, nomor: `62810000${i}`, nama: "", namaWa: "", kontakBaru: false, ...hitungSesi(pesan, t, SETELAN_AWAL) }];
+  }));
+  const x = pagi({ db: dbTiruan({ wtSesi: isi }), config: { grupTambahan: [] }, status: Object.fromEntries(banyak.map((t) => [t.kode, { status: "tersambung" }])) });
+  x.l.toko = () => banyak;
+  assert.equal(await x.l.cek(), 1);
+  assert.deepEqual(x.kirim.map((k) => !!k.foto), [true, false]);
+  assert.match(x.kirim[0].message, /^\*Rekap Harian WA Inti Warna\*\nSelasa, 22 Des 2026, sehari penuh\nRinciannya di pesan berikutnya\.$/);
+  assert.ok(x.kirim[1].message.length > 1024);
+});
+
+test("uji gambar sesudah rekap pagi dinyalakan: dibuat, diunggah, dan rekap kemarin disusun, tanpa mengirim pesan", async () => {
+  const mati = pagi({ config: { jamPagi: "" } });
+  assert.deepEqual(await mati.l.ujiGambar(), { buat: null, unggah: null, isi: null, muat: null }, "tidak diuji selama rekap pagi mati");
+  const x = pagi({ kini: T("10:00", BESOK), foto: async (svg) => ({ ...(await fotoUji(svg)), jpeg: Buffer.from(svg) }) });
+  const unggah = [];
+  const p = x.l.pengirim();
+  x.l.pengirim = () => ({ ...p, ujiUnggah: async (foto) => unggah.push(foto.jpeg.toString()) > 0 });
+  assert.deepEqual(await x.l.ujiGambar(), { buat: true, unggah: true, isi: true, muat: true });
+  assert.equal(unggah.length, 1);
+  assert.match(unggah[0], /width="320"/, "yang diunggah gambar uji yang kecil, bukan rekapnya");
+  assert.deepEqual([x.kirim.length, x.log().length], [0, 0], "tidak ada pesan yang dikirim dan tidak ada riwayat kirim");
+  await x.l.ujiGambar();
+  assert.equal(unggah.length, 1, "cukup sekali");
+  const rusak = pagi({ kini: T("10:00", BESOK), foto: async () => { throw new Error("tidak ada alat"); } });
+  assert.deepEqual(await rusak.l.ujiGambar(), { buat: false, unggah: null, isi: null, muat: null });
+});
+
+test("tes rekap pagi dari aplikasi: foto dan keterangan yang sama dengan kiriman pagi", async () => {
+  const x = pagi({ kini: T("10:00", BESOK) });
+  await x.l.tes({ ke: "pagi", grup: G(9) });
+  assert.deepEqual(x.kirim.map((k) => [k.target, !!k.foto]), [[G(9), true]]);
+  assert.match(x.kirim[0].message, /^\*Rekap Harian WA Inti Warna\*\nSelasa, 22 Des 2026, sehari penuh\n/);
+  assert.match(x.log()[0].teks, /^Tes Rekap pagi ke grup yang dipilih: terkirim$/);
+  await assert.rejects(x.l.tes({ ke: "TIDAKADA", grup: G(9) }), /Tokonya tidak ditemukan/);
 });

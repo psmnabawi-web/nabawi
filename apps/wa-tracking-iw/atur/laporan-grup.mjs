@@ -1,4 +1,4 @@
-// Mengubah pengaturan laporan grup atas permintaan pemilik, tanpa membuka aplikasi: jam kirim, dan grup tambahan untuk rekap semua toko.
+// Mengubah pengaturan laporan grup atas permintaan pemilik, tanpa membuka aplikasi: jam kirim, rekap pagi dengan grafik, dan grup tambahan untuk rekap semua toko.
 //   FIREBASE_TOKEN=... node atur/laporan-grup.mjs
 // Permintaannya ada di atur/laporan-grup.json. Selama "terapkan" masih false, skrip ini hanya melihat dan melapor.
 //
@@ -12,6 +12,12 @@ import { daftarJam, grupRekap } from "../shared/laporan.mjs";
 import { dariWib, wib } from "../shared/engine.mjs";
 
 const VERSI_PENGHUBUNG = [1, 3, 0]; // sebelum versi ini penghubung hanya mengirim rekap ke satu grup, dan isinya masih cara lama
+const VERSI_PAGI = [1, 7, 0]; // sebelum versi ini penghubung belum mengenal rekap pagi dengan grafik
+/** Versi penghubung yang menyala ("1.7.0+abc") tidak lebih lama dari `minimal`. */
+export function cukupVersi(versi, minimal) {
+  const v = String(versi || "").split("+")[0].split(".").map(Number);
+  return v.length === 3 && v.every(Number.isFinite) && (v[0] - minimal[0] || v[1] - minimal[1] || v[2] - minimal[2]) >= 0;
+}
 const sidik = (t) => createHash("sha256").update(t).digest("hex");
 /** Nama grup tanpa spasi, tanda baca, dan emoji, huruf kecil semua. */
 export const rapat = (nama) => String(nama || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -44,6 +50,14 @@ export function susun(lap, daftarGrup, minta) {
       kabar.push(`jam kirim diganti menjadi ${jam.length} jam`);
     } else kabar.push("jam kirim sudah sesuai");
   }
+  // Rekap pagi: "08:00" menyalakan, "" mematikan. Bila tidak disebut di permintaan, tidak disentuh.
+  if (typeof minta.jamPagi === "string") {
+    if (minta.jamPagi && !POLA.jam.test(minta.jamPagi)) throw new Henti("Jam rekap pagi di permintaan tidak sah.");
+    if ((lap.jamPagi || "") !== minta.jamPagi) {
+      baru.jamPagi = minta.jamPagi;
+      kabar.push(minta.jamPagi ? `rekap pagi dengan grafik dinyalakan jam ${minta.jamPagi}` : "rekap pagi dengan grafik dimatikan");
+    } else kabar.push(minta.jamPagi ? `rekap pagi dengan grafik sudah menyala jam ${minta.jamPagi}` : "rekap pagi dengan grafik memang tidak menyala");
+  }
   const rekap = grupRekap(lap);
   for (const [i, g] of (minta.tambahGrup || []).entries()) {
     const { cara, cocok } = cariGrup(daftarGrup, g);
@@ -66,7 +80,7 @@ export function susun(lap, daftarGrup, minta) {
     }
   }
   const nama = (id) => daftarGrup.find((g) => g.id === id)?.nama || "grup yang dipilih";
-  const ringkas = [baru.jam && `Jam kirim ${baru.jam.map((j) => j.replace(":", ".")).join(" dan ")}`, baru.grupManajemen && `Rekap semua toko ke ${rekap.map(nama).join(" dan ")}`].filter(Boolean).join(". ");
+  const ringkas = [baru.jam && `Jam kirim ${baru.jam.map((j) => j.replace(":", ".")).join(" dan ")}`, baru.jamPagi !== undefined && (baru.jamPagi ? `Rekap pagi dengan grafik jam ${baru.jamPagi.replace(":", ".")}` : "Rekap pagi dengan grafik dimatikan"), baru.grupManajemen && `Rekap semua toko ke ${rekap.map(nama).join(" dan ")}`].filter(Boolean).join(". ");
   return { baru, kabar, ringkas };
 }
 
@@ -164,9 +178,8 @@ async function jalan() {
   kabar.forEach((k) => catat(k[0].toUpperCase() + k.slice(1)));
   if (!Object.keys(baru).length && !kunci.aksi) return catat("Tidak ada yang perlu diubah.");
   if (minta.terapkan !== true) return catat("Belum diterapkan: ini baru pemeriksaan.");
-  const [a, b, c] = versi.split("+")[0].split(".").map(Number);
-  const cukup = [a, b, c].every(Number.isFinite) && (a - VERSI_PENGHUBUNG[0] || b - VERSI_PENGHUBUNG[1] || c - VERSI_PENGHUBUNG[2]) >= 0;
-  if (!cukup) throw new Henti("Penghubung yang menyala belum versi baru, jadi pengaturannya belum diubah.");
+  if (!cukupVersi(versi, VERSI_PENGHUBUNG)) throw new Henti("Penghubung yang menyala belum versi baru, jadi pengaturannya belum diubah.");
+  if (baru.jamPagi && !cukupVersi(versi, VERSI_PAGI)) throw new Henti("Penghubung yang menyala belum bisa mengirim rekap pagi, jadi pengaturannya belum diubah.");
 
   const catatan = (aksi, isi) => ({
     update: { name: `${dasar}/wtAudit/atur${randomBytes(8).toString("hex")}`, fields: { uid: tulisIsi(""), nama: tulisIsi(minta.oleh), peran: tulisIsi("admin"), aksi: tulisIsi(aksi), toko: tulisIsi(""), ringkas: tulisIsi(isi.slice(0, 300)) } },

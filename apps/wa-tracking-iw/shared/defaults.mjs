@@ -5,7 +5,6 @@ export const APP = {
   nama: "WA Tracking",
   klien: "Inti Warna",
   slogan: "Memberi Warna untuk Bahagia",
-  versi: "1.5.1",
 };
 
 export const PERAN = {
@@ -291,7 +290,10 @@ export const LAPORAN_AWAL = {
   grupTambahan: [], // grup lain yang menerima ringkasan yang sama
   grupToko: {}, // { KODE: idGrup }, laporan satu toko ke grupnya sendiri
   nilai: false, // nilai rupiah closing ikut ditulis
+  jamPagi: "", // "08:00" = rekap pagi: sehari penuh kemarin dan gambar tren respon harian per toko, ke grup rekap. "" = tidak dikirim
 };
+/** Hari aplikasi mulai dipakai. Grafik tren di rekap pagi tidak pernah dimulai sebelum hari ini. */
+export const MULAI_PAKAI = "2026-12-24";
 export const MAKS_JAM_LAPORAN = 4;
 export const MAKS_GRUP_REKAP = 5; // grup pertama ditambah empat grup lain
 

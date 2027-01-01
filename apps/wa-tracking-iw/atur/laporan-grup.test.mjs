@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { LAPORAN_AWAL } from "../shared/defaults.mjs";
-import { aturKunci, cariGrup, kata, rapat, riwayatUbah, susun } from "./laporan-grup.mjs";
+import { aturKunci, cariGrup, cukupVersi, kata, rapat, riwayatUbah, susun } from "./laporan-grup.mjs";
 
 const sidik = (t) => createHash("sha256").update(t).digest("hex");
 const G = (n) => `12036300000000000${n}@g.us`;
@@ -110,4 +110,21 @@ test("kunci laporan grup: dipasang untuk akun admin yang dibuat paling dulu, tan
   assert.throws(() => aturKunci("siapa-saja", null, pengguna));
   assert.throws(() => aturKunci("admin-pertama", null, pengguna.filter((u) => u.peran !== "admin")));
   for (const x of [aturKunci("", { uid: "u2" }, pengguna), pasang, aturKunci("lepas", { uid: "u9" }, pengguna)]) assert.ok(!/Orang|Akun Toko|Dimatikan/.test(x.kabar), x.kabar);
+});
+
+test("rekap pagi dengan grafik: dinyalakan, dimatikan, atau tidak disentuh", () => {
+  const lap = { ...LAPORAN_AWAL, grupManajemen: G(1) };
+  const nyala = susun(lap, daftar, { jamPagi: "08:00" });
+  assert.deepEqual(nyala.baru, { jamPagi: "08:00" }, "jam kirim dan grup tidak ikut berubah");
+  assert.deepEqual(nyala.kabar, ["rekap pagi dengan grafik dinyalakan jam 08:00"]);
+  assert.equal(nyala.ringkas, "Rekap pagi dengan grafik jam 08.00");
+  assert.deepEqual(susun({ ...lap, jamPagi: "08:00" }, daftar, { jamPagi: "08:00" }).baru, {}, "sudah menyala: tidak ditulis lagi");
+  const mati = susun({ ...lap, jamPagi: "08:00" }, daftar, { jamPagi: "" });
+  assert.deepEqual([mati.baru, mati.ringkas], [{ jamPagi: "" }, "Rekap pagi dengan grafik dimatikan"]);
+  assert.deepEqual(susun({ ...lap, jamPagi: "08:00" }, daftar, { jam: ["12:00", "17:00"] }).baru, {}, "tidak disebut di permintaan: tidak disentuh");
+  assert.throws(() => susun(lap, daftar, { jamPagi: "8 pagi" }), /Jam rekap pagi di permintaan tidak sah/);
+  assert.deepEqual([cukupVersi("1.7.0+abc", [1, 7, 0]), cukupVersi("1.6.0+abc", [1, 7, 0]), cukupVersi("2.0.0", [1, 7, 0]), cukupVersi("", [1, 7, 0])], [true, false, true, false]);
+  const isi = JSON.parse(readFileSync(new URL("./laporan-grup.json", import.meta.url), "utf8"));
+  assert.equal(isi.jamPagi, "08:00", "permintaan pemilik 1 Jan 2027");
+  assert.deepEqual(isi.jam, ["12:00", "17:00"], "jam 12.00 dan 17.00 tetap");
 });

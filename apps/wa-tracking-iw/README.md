@@ -165,6 +165,21 @@ Satu pesan berisi rekap semua toko, terkirim sendiri setiap hari jam 12.00 dan 1
 - **Kunci.** Jam kirim dan grup tujuan bisa dikunci untuk satu akun admin. Selama dikunci, admin lain hanya bisa melihatnya, dan itu dijaga aturan database, bukan hanya tampilan. Kunci tidak bisa dipasang atau dilepas dari aplikasi: isi `"kunci": "admin-pertama"` (akun admin yang dibuat paling dulu), `"kunci": "tutup"` (tidak ada akun yang bisa mengubah dari aplikasi, perubahan hanya lewat berkas ini), atau `"kunci": "lepas"` di `atur/laporan-grup.json`, lalu `"terapkan": true`. Tanpa baris `kunci`, alat itu hanya melaporkan keadaannya.
 - Alat `atur/` juga mencetak perubahan laporan grup hari itu: jam berapa, lewat alat atau akun admin ke berapa, dan jam kirim yang disimpan. Nama orang dan nama grup tidak ikut tercetak.
 
+### Rekap pagi dengan grafik
+
+Sejak web 1.12.0 dan penghubung 1.7.0 ada satu kiriman tambahan setiap pagi, jam 08.00 WIB, ke grup rekap semua toko yang sama. Kiriman jam 12.00 dan 17.00 tidak berubah.
+
+- Isinya satu foto dengan keterangan. Keterangannya rekap sehari penuh kemarin: leads, rata-rata respon, chat yang masih menunggu, closing, lalu angka yang sama per toko. Fotonya grafik tren rata-rata respon harian, satu baris per toko.
+- Rentang grafik: sejak aplikasi dipakai (`MULAI_PAKAI` di `shared/defaults.mjs`, 24 Des 2026) sampai kemarin. Mulai Februari 2027 rentangnya bulan berjalan, dari tanggal 1 sampai kemarin (`rentangTren` di `shared/harian.mjs`).
+- Angka satu hari: rata-rata waktu respon semua chat customer yang mulai dihitung hari itu. Chat yang belum dibalas ikut dihitung sampai toko tutup hari itu, jadi angka hari yang sudah lewat tidak membesar lagi. Hitungannya sama dengan kartu "Rata-rata respon" di Beranda (`rataResponHari`).
+- Semua toko memakai skala yang sama supaya bisa dibandingkan. Garis putus-putus adalah target respon. Hari tanpa chat customer dibiarkan kosong, tidak disambung. Nilai yang jauh di atas skala digambar sebagai segitiga di batas atas, dan angkanya tetap tertulis.
+- Gambarnya dibuat di mesin penghubung (`connector/src/gambar.mjs`: SVG dari `shared/grafik-tren.mjs` menjadi JPEG, huruf Plus Jakarta Sans), lalu dikirim dari nomor pengirim. Tidak ada layanan luar yang dipakai, dan gambarnya tidak memuat nama atau nomor customer.
+- Bila gambarnya tidak bisa dibuat atau diunggah, yang terkirim teksnya saja dan itu dicatat di Riwayat kirim. Lewat Fonnte juga teks saja.
+- Menyalakan dan mematikan: centang **Rekap pagi dengan grafik** di Pengaturan, Laporan grup, atau `"jamPagi": "08:00"` (kosong untuk mematikan) di `atur/laporan-grup.json` selama pengaturannya dikunci. Rekap pagi yang dinyalakan sesudah jamnya lewat mulai terkirim hari berikutnya.
+- Pratinjau dan **Kirim tes** ada di halaman yang sama: pilih "Rekap pagi dengan grafik (kemarin)".
+- Keterangan foto di WhatsApp paling banyak 1024 huruf. Sepuluh toko yang ramai masih muat. Bila lebih, fotonya dikirim dengan dua baris judul lalu rinciannya menyusul sebagai pesan teks.
+- Begitu dinyalakan, penghubung menguji sekali bahwa gambar bisa dibuat, bisa diunggah dari nomor pengirim, dan rekap kemarin bisa disusun dari angka sungguhan, tanpa mengirim pesan apa pun. Hasilnya, hanya ya atau tidak, terbaca di workflow "Periksa penghubung WA Tracking IW".
+
 ### Di Google Cloud (disarankan)
 
 Satu mesin `e2-micro` di project Firebase yang sama, dibuat oleh workflow **Penghubung WA Tracking IW**. Mesinnya berbayar, jadi ada dua syarat:

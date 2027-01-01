@@ -624,7 +624,7 @@ export async function adaptorFirebase() {
       return () => lepas.forEach((f) => f());
     },
     simpanLaporan(c) {
-      const isi = { aktif: c.aktif, lewat: c.lewat, jadwal: c.jadwal, jam: c.jam, grupManajemen: c.grupManajemen, grupTambahan: c.grupTambahan || [], grupToko: c.grupToko, nilai: c.nilai, ...olehku() };
+      const isi = { aktif: c.aktif, lewat: c.lewat, jadwal: c.jadwal, jam: c.jam, jamPagi: c.jamPagi || "", grupManajemen: c.grupManajemen, grupTambahan: c.grupTambahan || [], grupToko: c.grupToko, nilai: c.nilai, ...olehku() };
       // mergeFields: daftar grup diganti seluruhnya, jadi grup yang dilepas benar-benar hilang.
       return tulis((b) => b.set(dok("wtLaporan", "config"), isi, { mergeFields: Object.keys(isi) }), "Ubah laporan grup", "", c.ringkas);
     },
@@ -641,7 +641,7 @@ export async function adaptorFirebase() {
     },
     async tesLaporan({ ke, grup, nama, lewat, nilai }) {
       await suruh("tes-laporan", { ke, grup, lewat, nilai }, 2 * 60e3);
-      await setDoc(dok("wtAudit"), catatan("Tes laporan grup", ke === "manajemen" ? "" : ke, `Dikirim ke ${nama || grup}`)).catch(() => {});
+      await setDoc(dok("wtAudit"), catatan("Tes laporan grup", ["manajemen", "pagi"].includes(ke) ? "" : ke, `${ke === "pagi" ? "Rekap pagi dikirim" : "Dikirim"} ke ${nama || grup}`)).catch(() => {});
     },
   };
   function kePenggunaId(d) {

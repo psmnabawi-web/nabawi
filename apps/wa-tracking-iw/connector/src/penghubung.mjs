@@ -39,9 +39,9 @@ function tandaMesin(folder) {
 /**
  * Menyalakan penghubung. Hasilnya { tutup, … }.
  * env: FIREBASE_PROJECT (wajib), DATA_DIR (tempat tautan WhatsApp), KUNCI_FIREBASE (berkas kunci, hanya bila tidak jalan di Google Cloud).
- * sambungan, panggilFonnte, dan waktu hanya diisi saat pengujian. saatMati dipanggil bila penghubung harus dinyalakan ulang dari awal.
+ * sambungan, panggilFonnte, fotoUji, dan waktu hanya diisi saat pengujian. saatMati dipanggil bila penghubung harus dinyalakan ulang dari awal.
  */
-export async function jalankan({ env = process.env, sambungan, panggilFonnte, catat = buatCatatan({ level: env.LOG_LEVEL || "info" }), waktu = {}, saatMati = () => {} } = {}) {
+export async function jalankan({ env = process.env, sambungan, panggilFonnte, fotoUji, catat = buatCatatan({ level: env.LOG_LEVEL || "info" }), waktu = {}, saatMati = () => {} } = {}) {
   const w = { denyut: 2 * MENIT, menit: MENIT, ulangi: MENIT / 2, antarToko: 1500, internal: 4000, tulis: 3000, pastikan: PASTIKAN, ...waktu };
   const folder = env.DATA_DIR || "data";
   mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -54,12 +54,14 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
   let angka = 0; // VERSI_ANGKA yang sudah dihitung untuk chat lama, lihat lengkapiAngka
   // Ya atau tidak saja, untuk pemeriksaan: sejak menyala, adakah panggilan masuk yang terbaca, yang terbaca diangkat, dan catatan panggilan di chat.
   let kabarTelepon = () => ({ masuk: false, diangkat: false, catatan: false, akhir: [] });
+  // Ya atau tidak saja: gambar rekap pagi bisa dibuat di mesin ini, bisa diunggah dari nomor pengirim, dan rekap kemarin bisa disusun dan muat di satu foto. null = belum diuji.
+  let kabarGambar = () => ({ buat: null, unggah: null, isi: null, muat: null });
   const lapor = () =>
     db.runTransaction(async (t) => {
       const x = (await t.get(hub)).data() || {};
       if (x.mesin && x.mesin !== mesin && Date.now() - ms(x.at) < LEPAS_GILIRAN) throw new Error("Penghubung lain masih menyala di mesin yang berbeda. Matikan salah satunya.");
       angka = Math.max(angka, Number(x.angka) || 0);
-      t.set(hub, { at: Date.now(), versi: VERSI, mulai, mesin, angka, telepon: kabarTelepon() });
+      t.set(hub, { at: Date.now(), versi: VERSI, mulai, mesin, angka, telepon: kabarTelepon(), gambar: kabarGambar() });
       return ms(x.at);
     });
   const terakhirHidup = await lapor();
@@ -111,7 +113,9 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     sebelumBaca: () => gudang.kuras({ paksa: true }),
     ...(panggilFonnte ? { panggil: panggilFonnte } : {}),
     ...(w.antarGrup === undefined ? {} : { tidur: () => new Promise((ya) => setTimeout(ya, w.antarGrup)) }),
+    ...(fotoUji ? { foto: fotoUji } : {}),
   });
+  kabarGambar = () => ({ ...laporan.gambarSiap });
 
   /* ---------- menulis status dan QR, berurutan per toko ---------- */
   const antreTulis = new Map();
@@ -392,7 +396,10 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     jadwal.push(t);
   }
   berkala(w.denyut, "lapor menyala", () => lapor().catch((e) => (/Penghubung lain/.test(e.message) ? mati(e.message, e) : Promise.reject(e))));
-  berkala(w.menit, "laporan grup", () => laporan.cek());
+  berkala(w.menit, "laporan grup", async () => {
+    await laporan.cek();
+    await laporan.ujiGambar();
+  });
   let tahan = 0;
   berkala(w.ulangi, "pesan yang tertunda", async () => {
     if (!alur.gagal.length || Date.now() < tahan) return;
@@ -433,7 +440,7 @@ export async function jalankan({ env = process.env, sambungan, panggilFonnte, ca
     }
   }
   berkala(w.menit, "merapikan data lama", async () => {
-    alur.bersihkan();
+    await alur.bersihkan();
     await lengkapiAngka();
     await rapikanHarian();
   });

@@ -431,6 +431,33 @@ try {
   await roti(a, "Terkirim ke Kru Arifin");
   assert.deepEqual([terkirim.length, terkirim[4].jid], [5, GRUP.kru]);
   await a.locator("#l-riwayat", { hasText: "Tes Rekap semua toko ke Kru Arifin: terkirim" }).waitFor();
+  // Rekap pagi dengan grafik: pratinjaunya gambar tren dan keterangannya, dan tes mengirim foto dengan keterangan yang sama.
+  await a.selectOption("#p-ke", "pagi");
+  await a.locator("#p-gambar svg").waitFor();
+  await a.locator("#p-teks", { hasText: "Rekap Harian WA Inti Warna" }).waitFor();
+  const pagi = await a.textContent("#p-teks");
+  assert.match(pagi, /sehari penuh/);
+  assert.match(pagi, /Rata-rata respon \d/);
+  assert.match(await a.textContent("#p-gambar"), /Tren rata-rata respon per toko/);
+  assert.doesNotMatch(pagi + (await a.textContent("#p-gambar")), /Rp|Doni|628\d{6}/, "tanpa rupiah, nama, dan nomor customer");
+  await foto(a, "h12b-rekap-pagi");
+  await a.click("[data-tes]");
+  await a.getByText('dikirim sekarang ke grup "Kru Arifin"').waitFor();
+  await a.click("[data-ya]");
+  await sampai(() => terkirim.length >= 6, "tes rekap pagi terkirim", 30e3);
+  assert.deepEqual([terkirim.length, terkirim[5].jid, terkirim[5].foto?.lebar, terkirim[5].foto?.jenis], [6, GRUP.kru, 1080, "image/jpeg"], "yang terkirim foto, bukan teks saja");
+  assert.equal(samakan(terkirim[5].teks), samakan(pagi), "keterangan fotonya sama persis dengan pratinjau");
+  await a.locator("#l-riwayat", { hasText: "Tes Rekap pagi ke Kru Arifin: terkirim" }).waitFor();
+  // Dinyalakan jam 08.00: tersimpan, tidak ada yang terkirim di luar jamnya, dan penghubung melaporkan gambarnya bisa dibuat dan diunggah.
+  await a.selectOption("#p-ke", "manajemen");
+  await a.locator('#l-form [name="pagi"]').check({ force: true });
+  assert.equal(await a.inputValue('#l-form [name="jamPagi"]'), "08:00");
+  await a.click("text=Simpan laporan grup");
+  await sampai(async () => (await bacaDok("wtLaporan", "config")).jamPagi === "08:00", "jam rekap pagi tersimpan");
+  assert.ok((await bacaKoleksi("wtAudit")).some((x) => x.aksi === "Ubah laporan grup" && /rekap pagi jam 08\.00/.test(x.ringkas)), "catatan aktivitas menyebut rekap pagi");
+  await sampai(async () => { const g = (await bacaDok("wtPerangkat", "_penghubung"))?.gambar; return g?.buat === true && g?.unggah === true && g?.isi === true && g?.muat === true; }, "penghubung melaporkan gambar bisa dibuat dan diunggah, dan rekap kemarin bisa disusun", 30e3);
+  await tunggu(2500);
+  assert.equal(terkirim.length, 6, "menyalakan rekap pagi sesudah jamnya lewat tidak mengirim apa pun hari ini");
   // Grup kedua dihapus lagi: kiriman berikutnya kembali ke satu grup.
   await a.click('[data-hapus-grup="0"]');
   await a.click("text=Simpan laporan grup");

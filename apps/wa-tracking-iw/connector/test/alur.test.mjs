@@ -201,6 +201,27 @@ test("database tidak menjawab: pesannya ditahan lalu dicoba lagi, tidak hilang",
   assert.equal(gudang.sesi.size, 1);
 });
 
+test("memori dibersihkan tepat waktu riwayat lama sedang dibaca: chatnya tetap tersimpan, tidak ada yang hilang", async () => {
+  const { alur, gudang } = siapkan();
+  await alur.muat();
+  // Riwayat 20 hari lalu sedang dicatat dan masih menunggu jawaban database, lalu pembersihan setiap menit ikut jalan.
+  let lepas;
+  const asli = gudang.kontakNomor.bind(gudang);
+  const ditahan = new Promise((ya) => (lepas = ya));
+  gudang.kontakNomor = async (n) => (await ditahan, asli(n));
+  const kerja = alur.terima("ARIFIN", [p("masuk", T("09:00", "2026-12-02"), "ada cat jotun putih?"), p("keluar", T("09:05", "2026-12-02"), "Ada Pak -Dewi")]);
+  await new Promise((ya) => setTimeout(ya, 5));
+  const bersih = alur.bersihkan();
+  lepas();
+  await Promise.all([kerja, bersih]);
+  assert.equal(alur.gagal.length, 0, "tidak ada yang gagal diproses");
+  assert.equal(sesi(gudang).length, 1);
+  assert.equal(gudang.isiChat.get(sesi(gudang)[0].id).pesan.length, 2);
+  // Sesudah dibersihkan, pesan yang sama dikirim ulang WhatsApp: tidak jadi chat kedua.
+  await alur.terima("ARIFIN", [p("masuk", T("09:00", "2026-12-02"), "ada cat jotun putih?", { id: gudang.isiChat.get(sesi(gudang)[0].id).pesan[0].id })]);
+  assert.equal(sesi(gudang).length, 1);
+});
+
 test("nama kontak di HP toko diganti jadi SCM: semua chat nomor itu ikut, dan dibaca internal", async () => {
   const x = siapkan({ nama: { [NOMOR]: { nama: "Budi", namaWa: "Budi" } } });
   await x.alur.muat();

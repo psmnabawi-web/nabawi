@@ -3,7 +3,7 @@
 //
 // Hasilnya tampil di log repo publik, jadi yang dicetak hanya keadaan dan jumlah. Nama toko, nama grup, nomor telepon, dan isi galat tidak.
 import { Henti, buatApi, cariProyek, catat } from "../../scripts/google.mjs";
-import { LAPORAN_AWAL } from "../../shared/defaults.mjs";
+import { LAPORAN_AWAL, POLA } from "../../shared/defaults.mjs";
 import { daftarJam, grupRekap } from "../../shared/laporan.mjs";
 import { NAMA, catatanMesin, halamanPembayaran, pembayaran } from "./mesin-google.mjs";
 
@@ -74,6 +74,10 @@ const gagalTaut = sebab.find(([pola]) => pola.test(nilai(pengirim?.galat) || "")
 const menit = pengirim ? Math.round((Date.now() - nilai(pengirim.sejak)) / 60e3) : 0;
 catat(`Nomor pengirim laporan: ${pengirim ? `${nilai(pengirim.status) || "belum"} sejak ${menit} menit lalu${gagalTaut ? `, terakhir gagal: ${gagalTaut}` : ""}` : "belum pernah dicoba ditautkan"}, ${(grup.daftar || []).length} grup terbaca`);
 catat(`Laporan grup: ${lap.aktif ? "menyala" : "mati"}, lewat ${lap.lewat === "fonnte" ? "Fonnte" : "nomor pengirim"}, ${lap.jadwal === "waktu" ? "setiap akhir pembagian waktu" : `jam ${daftarJam(lap.jam).join(" dan ")} WIB`}, rekap semua toko ke ${grupRekap(lap).length} grup (${grupRekap(lap).filter((id) => (grup.daftar || []).some((x) => x.id === id && !x.tutup)).length} masih bisa dikirimi nomor pengirim), ${Object.keys(lap.grupToko || {}).length} grup toko`);
+// Rekap pagi: sehari penuh kemarin dan gambar tren respon harian per toko. Yang dicetak hanya jamnya dan ya atau tidak.
+const g = hub?.gambar ? biasa(hub.gambar) : null;
+const kata = (v, ya, tidak) => (v === true ? ya : v === false ? tidak : "belum diuji");
+catat(`Rekap pagi: ${POLA.jam.test(lap.jamPagi || "") ? `menyala, jam ${lap.jamPagi} WIB ke ${grupRekap(lap).length} grup` : "tidak dinyalakan"}. Gambar grafik: ${!g ? "penghubung versi ini belum membuat gambar" : `${kata(g.buat, "bisa dibuat di mesin ini", "TIDAK bisa dibuat di mesin ini")}, ${kata(g.unggah, "uji unggah dari nomor pengirim berhasil", "uji unggah dari nomor pengirim GAGAL")}. Rekap kemarin dengan angka sungguhan, disusun tanpa dikirim: ${kata(g.isi, "berhasil", "GAGAL")}${g.isi ? `, ${g.muat ? "muat di satu foto" : "terlalu panjang untuk satu foto, rinciannya jadi pesan kedua"}` : ""}`}`);
 // Dari catatan kirim hanya jumlah grupnya yang dicetak, karena kalimatnya bisa memuat nama grup.
 const nGrup = /(\d+) grup terkirim/.exec(String(kirimAkhir?.teks || ""))?.[1];
 catat(kirimAkhir ? `Kiriman terakhir: ${kirimAkhir.lewati ? "dilewati" : kirimAkhir.ok ? "berhasil" : "gagal"}${nGrup ? `, ${nGrup} grup terkirim` : ""}, ${new Date(kirimAkhir.at).toISOString()}` : "Kiriman terakhir: belum ada");
