@@ -6,8 +6,8 @@
 import { pathToFileURL } from "node:url";
 import { Henti, buatApi, cariProyek, catat } from "../scripts/google.mjs";
 import { SETELAN_AWAL } from "../shared/defaults.mjs";
-import { chatCustomer, kenaliSemua, menungguBalasan, pesanPamit, tambahHari, wib } from "../shared/engine.mjs";
-import { angkaTren, pencariToko, rentangTren, tanggalHitung } from "../shared/harian.mjs";
+import { kenaliSemua, menungguBalasan, pesanPamit, tambahHari, wib } from "../shared/engine.mjs";
+import { angkaTren, rentangTren } from "../shared/harian.mjs";
 import { sebutRentang } from "../shared/laporan.mjs";
 import { skalaTren } from "../shared/grafik-tren.mjs";
 
@@ -90,29 +90,6 @@ export function ringkasTren(tren, target = SETELAN_AWAL.slaMenit) {
   ];
 }
 
-/**
- * Chat customer yang balasannya tercatat di chat berikutnya (jeda lebih dari 12 jam), per tanggal. Yang dicetak hanya persen:
- * toko yang punya chat customer di tanggal itu, dan chat yang balasannya ada di chat berikutnya.
- */
-export function ringkasLanjut(tren, sesi, toko, setelan) {
-  const cari = pencariToko(toko);
-  const aktif = new Set(tren.toko.map((t) => t.kode));
-  const per = new Map(tren.tanggal.map((t) => [t, { toko: new Set(), n: 0, lanjut: 0 }]));
-  for (const s of sesi) {
-    const x = aktif.has(s.toko) && chatCustomer(s) ? per.get(tanggalHitung(s, cari, setelan)) : null;
-    if (!x) continue;
-    x.n++;
-    x.toko.add(s.toko);
-    if ((s.respon === null || s.respon === undefined) && s.menunggu && s.dilanjutkan) x.lanjut++;
-  }
-  const tgl = (t) => `${Number(t.slice(8))}/${Number(t.slice(5, 7))}`;
-  const baris = [...per];
-  return [
-    `Toko yang punya chat customer: ${baris.map(([t, x]) => `${tgl(t)} ${persen(x.toko.size, aktif.size)}`).join(", ")}`,
-    `Chat customer yang balasannya tercatat di chat berikutnya: ${baris.map(([t, x]) => `${tgl(t)} ${persen(x.lanjut, x.n)}`).join(", ")}`,
-  ];
-}
-
 /* ---------- Firestore lewat REST ---------- */
 const biasa = (v) => {
   if (v?.mapValue) return bacaIsi(v.mapValue.fields);
@@ -171,9 +148,7 @@ async function jalan() {
   const toko = (dToko.j.documents || []).map((d) => ({ ...bacaIsi(d.fields), kode: d.name.split("/").pop() }));
   const waktu = (x) => (typeof x.luarAt === "string" ? { ...x, luarAt: Date.parse(x.luarAt) } : x);
   const isi = kenaliSemua(dTren.j.filter((x) => x.document).map((x) => waktu(bacaIsi(x.document.fields))), daftar, dipakai);
-  const tren = angkaTren({ toko, sesi: isi, setelan: dipakai, hari: kemarin, now });
-  ringkasTren(tren, dipakai.slaMenit).forEach(catat);
-  ringkasLanjut(tren, isi, toko, dipakai).forEach(catat);
+  ringkasTren(angkaTren({ toko, sesi: isi, setelan: dipakai, hari: kemarin, now }), dipakai.slaMenit).forEach(catat);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SETELAN_AWAL } from "../shared/defaults.mjs";
-import { ringkas, ringkasPamit, ringkasTelepon, ringkasTren, tertinggal, ringkasLanjut } from "./periksa-chat.mjs";
+import { ringkas, ringkasPamit, ringkasTelepon, ringkasTren, tertinggal } from "./periksa-chat.mjs";
 
 const JAM = 3600e3;
 const now = Date.UTC(2026, 0, 10, 5);
@@ -63,14 +63,4 @@ test("grafik tren dari data asli: hanya tanggal, persen toko, dan banyaknya hari
   assert.equal(baris[2], "Titik grafik yang digambar terpotong karena jauh di atas yang lain: 0%");
   assert.doesNotMatch(baris.join(" "), /RAHASIA|Rahasia|7777|130|41|53/, "nama toko, angka respon, dan jumlah chat tidak tercetak");
   assert.match(ringkasTren({ ...t, toko: [{ harian: [h(0), h(0), h(0)], periode: h(0) }] })[1], /belum ada toko yang punya angka/);
-});
-
-test("chat yang balasannya tercatat di chat berikutnya: hanya persen per tanggal yang tercetak", () => {
-  const at = (tgl, jam) => Date.parse(`${tgl}T${jam}:00+07:00`);
-  const toko = [{ kode: "RAHASIA1", nama: "Toko Rahasia", jamBuka: "08:00", jamTutup: "17:00" }, { kode: "RAHASIA2", nama: "Toko Lain", jamBuka: "08:00", jamTutup: "17:00" }];
-  const s = (kode, tgl, x) => ({ toko: kode, jenis: "customer", awalMasuk: true, hasil: "", mulai: at(tgl, "10:00"), tanggal: tgl, respon: null, menunggu: false, dilanjutkan: false, ...x });
-  const sesi = [s("RAHASIA1", "2026-12-28", { menunggu: true, dilanjutkan: true }), s("RAHASIA1", "2026-12-28", { respon: 60 }), s("RAHASIA2", "2026-12-29", { respon: 60 }), s("RAHASIA1", "2026-12-29", { menunggu: true }), s("RAHASIA1", "2026-12-29", { jenis: "internal" })];
-  const baris = ringkasLanjut({ tanggal: ["2026-12-28", "2026-12-29"], toko }, sesi, toko, { jamBuka: "08:00", jamTutup: "17:00" });
-  assert.deepEqual(baris, ["Toko yang punya chat customer: 28/12 50%, 29/12 100%", "Chat customer yang balasannya tercatat di chat berikutnya: 28/12 50%, 29/12 0%"]);
-  assert.doesNotMatch(baris.join(" "), /RAHASIA|Rahasia/);
 });
