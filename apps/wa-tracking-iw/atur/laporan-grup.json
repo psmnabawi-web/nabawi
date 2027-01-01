@@ -1,6 +1,6 @@
 {
-  "catatan": "Permintaan pemilik di thread project, 29 Des 2026: laporan dikirim jam 12.00 dan 17.00, dan satu grup lagi menerima rekap semua toko. Nama grup tidak ditulis di repo publik, yang disimpan sidik jarinya. Jam kirim dua kali diubah lewat aplikasi oleh akun admin lain (08.16 dan 09.46 WIB), sehingga rekap terkirim jam 09.00 dan 11.00. Pemilik memilih mengunci jam kirim dan grup tujuan untuk akun admin pertama, 29 Des 11.30 WIB. Sudah diterapkan, jadi kembali ke pemeriksaan saja. Baris kunci dibiarkan supaya pemeriksaan berikutnya melaporkan keadaannya. Permintaan pemilik 1 Jan 2027 pagi: blast tambahan setiap pagi jam 08.00 berisi performa sehari penuh kemarin dan grafik tren respon harian per toko. Dinyalakan sesudah penghubung versi 1.7.0 terpasang. Permintaan pemilik 1 Jan 2027, 10.23 WIB: rekap pagi dengan grafik batang dikirim hari itu juga, lalu setiap hari jam 08.00. Kiriman hari itu diatur lewat baris pagiSekali, jadi tetap lewat jadwal yang sama dan tidak bisa terkirim dua kali.",
-  "terapkan": true,
+  "catatan": "Permintaan pemilik di thread project, 29 Des 2026: laporan dikirim jam 12.00 dan 17.00, dan satu grup lagi menerima rekap semua toko. Nama grup tidak ditulis di repo publik, yang disimpan sidik jarinya. Jam kirim dua kali diubah lewat aplikasi oleh akun admin lain (08.16 dan 09.46 WIB), sehingga rekap terkirim jam 09.00 dan 11.00. Pemilik memilih mengunci jam kirim dan grup tujuan untuk akun admin pertama, 29 Des 11.30 WIB. Sudah diterapkan, jadi kembali ke pemeriksaan saja. Baris kunci dibiarkan supaya pemeriksaan berikutnya melaporkan keadaannya. Permintaan pemilik 1 Jan 2027 pagi: blast tambahan setiap pagi jam 08.00 berisi performa sehari penuh kemarin dan grafik tren respon harian per toko. Dinyalakan sesudah penghubung versi 1.7.0 terpasang. Permintaan pemilik 1 Jan 2027, 10.23 WIB: rekap pagi dengan grafik batang dikirim hari itu juga, lalu setiap hari jam 08.00. Kiriman hari itu lewat baris pagiSekali, sampai ke 2 grup jam 10.29 WIB, lalu jam tetapnya dikembalikan ke 08.00 dan baris itu dilepas.",
+  "terapkan": false,
   "berlakuSampai": "2027-01-02",
   "oleh": "Claude, atas permintaan pemilik",
   "kunci": "tutup",
@@ -9,10 +9,6 @@
     "17:00"
   ],
   "jamPagi": "08:00",
-  "pagiSekali": {
-    "tanggal": "2027-01-01",
-    "jam": "10:29"
-  },
   "tambahGrup": [
     {
       "persis": [
