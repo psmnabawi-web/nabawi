@@ -8,7 +8,8 @@ import { Henti, buatApi, cariProyek, catat } from "../scripts/google.mjs";
 import { SETELAN_AWAL } from "../shared/defaults.mjs";
 import { chatCustomer, kenaliSemua, menungguBalasan, pesanPamit, tambahHari, wib } from "../shared/engine.mjs";
 import { angkaTren, pencariToko, rentangTren, tanggalHitung } from "../shared/harian.mjs";
-import { rentangPendek } from "../shared/laporan.mjs";
+import { sebutRentang } from "../shared/laporan.mjs";
+import { skalaTren } from "../shared/grafik-tren.mjs";
 
 const JAM = 3600e3;
 
@@ -71,17 +72,21 @@ export function ringkasPamit(sesi, now, setelan) {
 }
 
 /**
- * Grafik tren di rekap pagi harus memuat semua hari sejak aplikasi dipakai. `tren` = hasil angkaTren.
- * Yang dicetak hanya tanggal, persen toko yang punya angka di tanggal itu, dan banyaknya hari. Angka respon, nama toko, dan jumlah chat tidak.
+ * Grafik tren di rekap pagi harus memuat semua hari sejak aplikasi dipasang. `tren` = hasil angkaTren, `target` = target respon dalam menit.
+ * Yang dicetak hanya tanggal, banyaknya hari, dan persen: toko yang punya angka, dan titik yang digambar terpotong.
+ * Angka respon, nama toko, dan jumlah chat tidak.
  */
-export function ringkasTren(tren) {
+export function ringkasTren(tren, target = SETELAN_AWAL.slaMenit) {
   const ramai = tren.toko.filter((t) => t.periode.n);
   const hariIsi = ramai.map((t) => t.harian.filter((x) => x.n).length);
+  const menit = [tren.semua, ...tren.toko].flatMap((t) => t.harian.filter((x) => x.n).map((x) => x.rata / 60));
+  const { maks } = skalaTren(menit, target);
   return [
-    `Grafik tren rekap pagi: ${rentangPendek(tren.dari, tren.sampai)}, ${tren.tanggal.length} hari. Toko yang punya angka: ${tren.tanggal.map((t, i) => `${Number(t.slice(8))}/${Number(t.slice(5, 7))} ${persen(tren.toko.filter((x) => x.harian[i].n).length, tren.toko.length)}`).join(", ")}`,
+    `Grafik tren rekap pagi: ${sebutRentang(tren)}. Toko yang punya angka: ${tren.tanggal.map((t, i) => `${Number(t.slice(8))}/${Number(t.slice(5, 7))} ${persen(tren.toko.filter((x) => x.harian[i].n).length, tren.toko.length)}`).join(", ")}`,
     ramai.length
       ? `Di grafik itu ${persen(hariIsi.filter((n) => n > 1).length, tren.toko.length)} toko punya garis lebih dari satu hari. Paling sedikit ${Math.min(...hariIsi)} hari, paling banyak ${Math.max(...hariIsi)} hari`
       : "Di grafik itu belum ada toko yang punya angka",
+    `Titik grafik yang digambar terpotong karena jauh di atas yang lain: ${persen(menit.filter((x) => x > maks).length, menit.length)}`,
   ];
 }
 
@@ -167,7 +172,7 @@ async function jalan() {
   const waktu = (x) => (typeof x.luarAt === "string" ? { ...x, luarAt: Date.parse(x.luarAt) } : x);
   const isi = kenaliSemua(dTren.j.filter((x) => x.document).map((x) => waktu(bacaIsi(x.document.fields))), daftar, dipakai);
   const tren = angkaTren({ toko, sesi: isi, setelan: dipakai, hari: kemarin, now });
-  ringkasTren(tren).forEach(catat);
+  ringkasTren(tren, dipakai.slaMenit).forEach(catat);
   ringkasLanjut(tren, isi, toko, dipakai).forEach(catat);
 }
 

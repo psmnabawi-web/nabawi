@@ -53,14 +53,15 @@ test("chat yang masih menunggu sejak ucapan pamit customer: hanya ada atau tidak
 
 test("grafik tren dari data asli: hanya tanggal, persen toko, dan banyaknya hari yang tercetak", () => {
   const h = (n) => ({ n, rata: n ? 7777 : null, dibalas: n, belum: 0 });
-  const t = { dari: "2026-12-29", sampai: "2026-12-31", sejakPakai: true, tanggal: ["2026-12-29", "2026-12-30", "2026-12-31"], toko: [
+  const t = { dari: "2026-12-29", sampai: "2026-12-31", jenis: "pakai", tanggal: ["2026-12-29", "2026-12-30", "2026-12-31"], semua: { harian: [h(3), h(41), h(14)] }, toko: [
     { kode: "RAHASIA1", nama: "Toko Rahasia", harian: [h(3), h(41), h(9)], periode: h(53), akhir: h(9) },
     { kode: "RAHASIA2", nama: "Toko Lain", harian: [h(0), h(0), h(5)], periode: h(5), akhir: h(5) },
   ] };
   const baris = ringkasTren(t);
-  assert.equal(baris[0], "Grafik tren rekap pagi: 29-31 Des 2026, 3 hari. Toko yang punya angka: 29/12 50%, 30/12 50%, 31/12 100%");
+  assert.equal(baris[0], "Grafik tren rekap pagi: 29-31 Des 2026, 3 hari sejak aplikasi dipasang. Toko yang punya angka: 29/12 50%, 30/12 50%, 31/12 100%");
   assert.equal(baris[1], "Di grafik itu 50% toko punya garis lebih dari satu hari. Paling sedikit 1 hari, paling banyak 3 hari");
-  assert.doesNotMatch(baris.join(" "), /RAHASIA|Rahasia|7777|41|53/, "nama toko, angka respon, dan jumlah chat tidak tercetak");
+  assert.equal(baris[2], "Titik grafik yang digambar terpotong karena jauh di atas yang lain: 0%");
+  assert.doesNotMatch(baris.join(" "), /RAHASIA|Rahasia|7777|130|41|53/, "nama toko, angka respon, dan jumlah chat tidak tercetak");
   assert.match(ringkasTren({ ...t, toko: [{ harian: [h(0), h(0), h(0)], periode: h(0) }] })[1], /belum ada toko yang punya angka/);
 });
 
