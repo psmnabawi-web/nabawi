@@ -38,6 +38,18 @@ export function cariGrup(daftar, { persis = [], semuaKata = [] }) {
   return { cara: "kata di namanya", cocok: mirip };
 }
 
+/**
+ * Rekap pagi yang diminta dikirim sekali di luar jam tetapnya: minta.pagiSekali = { tanggal, jam }. Hasilnya jam itu selama masih akan datang
+ * di hari yang sama, selain itu "". Jadi menjalankan alat ini sekali lagi sesudah jamnya lewat memasang kembali jam tetapnya (minta.jamPagi).
+ * Kirimannya tetap lewat jadwal penghubung, yang hanya mengirim satu rekap pagi per hari.
+ */
+export function pagiSekali(minta, kini) {
+  const s = minta.pagiSekali;
+  if (!s) return "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s.tanggal || "") || !POLA.jam.test(s.jam || "") || !minta.jamPagi) throw new Henti("Permintaan rekap pagi sekali tidak sah.");
+  return s.tanggal === wib(kini).tanggal && kini < dariWib(s.tanggal, s.jam) ? s.jam : "";
+}
+
 /** Pengaturan baru dari pengaturan sekarang dan permintaannya. Tidak menyentuh apa pun selain jam dan grup rekap. */
 export function susun(lap, daftarGrup, minta) {
   const kabar = [];
@@ -168,7 +180,9 @@ async function jalan() {
     baris.slice(0, 12).forEach((b) => catat(`  ${b}`));
   } else catat("Riwayat perubahan hari ini tidak terbaca.");
 
-  const { baru, kabar, ringkas } = susun(lap, daftar, minta);
+  const sekali = pagiSekali(minta, Date.now());
+  if (sekali) catat(`Rekap pagi hari ini diminta dikirim jam ${sekali}. Jalankan alat ini lagi sesudahnya untuk kembali ke jam ${minta.jamPagi}`);
+  const { baru, kabar, ringkas } = susun(lap, daftar, sekali ? { ...minta, jamPagi: sekali } : minta);
   // Kunci: dokumen tersendiri, supaya aplikasi tidak bisa memasang atau melepasnya.
   const kunciDok = await api("GET", `${alamat}/wtLaporan/kunci`);
   if (!kunciDok.ok && kunciDok.status !== 404) throw new Henti("Kunci laporan grup tidak terbaca.");

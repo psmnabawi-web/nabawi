@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { LAPORAN_AWAL } from "../shared/defaults.mjs";
-import { aturKunci, cariGrup, cukupVersi, kata, rapat, riwayatUbah, susun } from "./laporan-grup.mjs";
+import { aturKunci, cariGrup, cukupVersi, kata, rapat, riwayatUbah, susun, pagiSekali } from "./laporan-grup.mjs";
 
 const sidik = (t) => createHash("sha256").update(t).digest("hex");
 const G = (n) => `12036300000000000${n}@g.us`;
@@ -110,6 +110,19 @@ test("kunci laporan grup: dipasang untuk akun admin yang dibuat paling dulu, tan
   assert.throws(() => aturKunci("siapa-saja", null, pengguna));
   assert.throws(() => aturKunci("admin-pertama", null, pengguna.filter((u) => u.peran !== "admin")));
   for (const x of [aturKunci("", { uid: "u2" }, pengguna), pasang, aturKunci("lepas", { uid: "u9" }, pengguna)]) assert.ok(!/Orang|Akun Toko|Dimatikan/.test(x.kabar), x.kabar);
+});
+
+test("rekap pagi sekali di luar jam tetapnya: hanya hari itu dan sebelum jamnya lewat, sesudah itu jam tetapnya dipasang lagi", () => {
+  const t = (tanggal, jam) => Date.parse(`${tanggal}T${jam}:00+07:00`);
+  const minta = { jam: ["12:00", "17:00"], jamPagi: "08:00", pagiSekali: { tanggal: "2027-01-01", jam: "10:30" } };
+  assert.equal(pagiSekali(minta, t("2027-01-01", "10:27")), "10:30");
+  assert.equal(pagiSekali(minta, t("2027-01-01", "10:30")), "", "jamnya sudah lewat: kembali ke jam tetap");
+  assert.equal(pagiSekali(minta, t("2027-01-02", "09:00")), "", "besoknya tidak terulang");
+  assert.equal(pagiSekali({ jamPagi: "08:00" }, t("2027-01-01", "10:27")), "");
+  assert.throws(() => pagiSekali({ ...minta, pagiSekali: { tanggal: "2027-01-01", jam: "10.30" } }, t("2027-01-01", "10:27")), /tidak sah/);
+  assert.throws(() => pagiSekali({ pagiSekali: minta.pagiSekali }, t("2027-01-01", "10:27")), /tidak sah/, "harus ada jam tetap untuk kembali");
+  const lap = { ...LAPORAN_AWAL, grupManajemen: G(1), jam: ["12:00", "17:00"], jamPagi: "10:30" };
+  assert.deepEqual(susun(lap, daftar, minta).baru, { jamPagi: "08:00" }, "dijalankan lagi sesudah terkirim: hanya jam rekap pagi yang kembali");
 });
 
 test("rekap pagi dengan grafik: dinyalakan, dimatikan, atau tidak disentuh", () => {
