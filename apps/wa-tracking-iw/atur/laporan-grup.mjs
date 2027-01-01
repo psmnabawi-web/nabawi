@@ -50,6 +50,20 @@ export function pagiSekali(minta, kini) {
   return s.tanggal === wib(kini).tanggal && kini < dariWib(s.tanggal, s.jam) ? s.jam : "";
 }
 
+/**
+ * Rekap pagi hari itu menurut catatan penghubung (wtLaporan/status). Yang dicetak hanya jamnya, jumlah grupnya, dan dengan atau tanpa gambar:
+ * catatan aslinya bisa memuat nama grup.
+ */
+export function ringkasPagi(status, tanggal) {
+  const n = Object.keys(status?.terkirim?.[`${tanggal}_harian`] || {}).length;
+  const c = (status?.log || []).filter((x) => String(x.teks || "").startsWith("Rekap pagi jam") && wib(x.at).tanggal === tanggal);
+  if (!n && !c.length) return "Rekap pagi hari ini: belum dikirim";
+  const gagal = c[0] && !c[0].ok ? ", kiriman terakhirnya ada yang gagal" : "";
+  if (!n) return `Rekap pagi hari ini: belum sampai ke grup mana pun${gagal}`;
+  const sampai = c.filter((x) => /\b[1-9]\d* grup terkirim/.test(x.teks));
+  return `Rekap pagi hari ini: terkirim ke ${n} grup${sampai.length ? ` jam ${sampai.map((x) => wib(x.at).hhmm.replace(":", ".")).reverse().join(" dan ")}, ${sampai.some((x) => x.teks.includes("teksnya saja")) ? "teks saja karena gambarnya tidak bisa dikirim" : "dengan gambar"}` : ""}${gagal}`;
+}
+
 /** Pengaturan baru dari pengaturan sekarang dan permintaannya. Tidak menyentuh apa pun selain jam dan grup rekap. */
 export function susun(lap, daftarGrup, minta) {
   const kabar = [];
@@ -156,13 +170,14 @@ async function jalan() {
   if (!proyek) throw new Henti("Project WA Tracking Inti Warna belum ada.");
   const dasar = `projects/${proyek}/databases/(default)/documents`;
   const alamat = `https://firestore.googleapis.com/v1/${dasar}`;
-  const [config, grup, hub] = await Promise.all(["wtLaporan/config", "wtLaporan/grup", "wtPerangkat/_penghubung"].map((x) => api("GET", `${alamat}/${x}`)));
+  const [config, grup, hub, riwayat] = await Promise.all(["wtLaporan/config", "wtLaporan/grup", "wtPerangkat/_penghubung", "wtLaporan/status"].map((x) => api("GET", `${alamat}/${x}`)));
   if (!config.ok) throw new Henti(config.status === 404 ? "Laporan grup belum pernah diatur di aplikasi." : "Pengaturan laporan grup tidak terbaca.");
   if (!grup.ok || !hub.ok) throw new Henti("Daftar grup atau keadaan penghubung tidak terbaca.");
   const lap = { ...LAPORAN_AWAL, ...bacaIsi(config.j.fields) };
   const daftar = (bacaIsi(grup.j.fields).daftar || []).filter((g) => g && typeof g.id === "string");
   const versi = String(bacaIsi(hub.j.fields).versi || "");
   catat(`Sekarang: ${daftarJam(lap.jam).length} jam kirim, ${grupRekap(lap).length} grup rekap, ${daftar.length} grup terbaca dari nomor pengirim, penghubung versi ${versi.split("+")[0] || "-"}`);
+  catat(riwayat.ok ? ringkasPagi(bacaIsi(riwayat.j.fields), wib(Date.now()).tanggal) : "Catatan kiriman tidak terbaca");
   // Siapa yang terakhir mengubah tidak dicetak, hanya kapan dan lewat mana. Namanya ada di Catatan Aktivitas aplikasi.
   catat(`Pengaturan terakhir diubah ${lap.diubahAt || "-"}, ${lap.diubahOleh === minta.oleh ? "oleh alat ini" : "lewat aplikasi oleh akun admin"}`);
 

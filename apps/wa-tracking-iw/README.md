@@ -163,7 +163,7 @@ Satu pesan berisi rekap semua toko, terkirim sendiri setiap hari jam 12.00 dan 1
 - Cara lain tetap ada: nomor yang disambungkan di Fonnte.
 - Halaman Laporan grup menulis kapan dan oleh siapa pengaturannya terakhir diubah.
 - **Kunci.** Jam kirim dan grup tujuan bisa dikunci untuk satu akun admin. Selama dikunci, admin lain hanya bisa melihatnya, dan itu dijaga aturan database, bukan hanya tampilan. Kunci tidak bisa dipasang atau dilepas dari aplikasi: isi `"kunci": "admin-pertama"` (akun admin yang dibuat paling dulu), `"kunci": "tutup"` (tidak ada akun yang bisa mengubah dari aplikasi, perubahan hanya lewat berkas ini), atau `"kunci": "lepas"` di `atur/laporan-grup.json`, lalu `"terapkan": true`. Tanpa baris `kunci`, alat itu hanya melaporkan keadaannya.
-- Alat `atur/` juga mencetak perubahan laporan grup hari itu: jam berapa, lewat alat atau akun admin ke berapa, dan jam kirim yang disimpan. Nama orang dan nama grup tidak ikut tercetak.
+- Alat `atur/` juga mencetak perubahan laporan grup hari itu: jam berapa, lewat alat atau akun admin ke berapa, dan jam kirim yang disimpan, lalu rekap pagi hari itu: jam terkirimnya, jumlah grupnya, dan dengan atau tanpa gambar. Nama orang dan nama grup tidak ikut tercetak.
 
 ### Rekap pagi dengan grafik
 

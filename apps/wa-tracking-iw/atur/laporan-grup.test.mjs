@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { LAPORAN_AWAL } from "../shared/defaults.mjs";
-import { aturKunci, cariGrup, cukupVersi, kata, rapat, riwayatUbah, susun, pagiSekali } from "./laporan-grup.mjs";
+import { aturKunci, cariGrup, cukupVersi, kata, rapat, riwayatUbah, susun, pagiSekali, ringkasPagi } from "./laporan-grup.mjs";
 
 const sidik = (t) => createHash("sha256").update(t).digest("hex");
 const G = (n) => `12036300000000000${n}@g.us`;
@@ -123,6 +123,19 @@ test("rekap pagi sekali di luar jam tetapnya: hanya hari itu dan sebelum jamnya 
   assert.throws(() => pagiSekali({ pagiSekali: minta.pagiSekali }, t("2027-01-01", "10:27")), /tidak sah/, "harus ada jam tetap untuk kembali");
   const lap = { ...LAPORAN_AWAL, grupManajemen: G(1), jam: ["12:00", "17:00"], jamPagi: "10:30" };
   assert.deepEqual(susun(lap, daftar, minta).baru, { jamPagi: "08:00" }, "dijalankan lagi sesudah terkirim: hanya jam rekap pagi yang kembali");
+});
+
+test("rekap pagi hari ini: hanya jam, jumlah grup, dan dengan atau tanpa gambar yang tercetak", () => {
+  const at = (jam, tanggal = "2027-01-01") => Date.parse(`${tanggal}T${jam}:00+07:00`);
+  const dua = { "2027-01-01_harian": { manajemen: at("10:29"), "manajemen-120363": at("10:29") } };
+  const baris = (jam, teks, ok = true) => ({ at: at(jam), ok, teks: `Rekap pagi jam 10.29, Jumat, 1 Jan 2027: ${teks}` });
+  assert.equal(ringkasPagi({}, "2027-01-01"), "Rekap pagi hari ini: belum dikirim");
+  assert.equal(ringkasPagi({ log: [{ at: at("17:00", "2026-12-31"), ok: true, teks: "Laporan jam 17.00, Kamis, 31 Des 2026: 2 grup terkirim" }], terkirim: {} }, "2027-01-01"), "Rekap pagi hari ini: belum dikirim");
+  assert.equal(ringkasPagi({ log: [baris("10:29", "2 grup terkirim")], terkirim: dua }, "2027-01-01"), "Rekap pagi hari ini: terkirim ke 2 grup jam 10.29, dengan gambar");
+  assert.equal(ringkasPagi({ log: [baris("10:29", "2 grup terkirim. Gambar grafiknya tidak bisa dikirim, jadi yang terkirim teksnya saja")], terkirim: dua }, "2027-01-01"), "Rekap pagi hari ini: terkirim ke 2 grup jam 10.29, teks saja karena gambarnya tidak bisa dikirim");
+  const sebagian = ringkasPagi({ log: [baris("10:29", "1 grup terkirim. Gagal ke Rekap pagi ke Grup Rahasia: Nomor pengirim bukan anggota. Dicoba lagi 5 menit lagi", false)], terkirim: { "2027-01-01_harian": { manajemen: at("10:29") } } }, "2027-01-01");
+  assert.equal(sebagian, "Rekap pagi hari ini: terkirim ke 1 grup jam 10.29, dengan gambar, kiriman terakhirnya ada yang gagal");
+  assert.equal(ringkasPagi({ log: [baris("10:29", "0 grup terkirim. Gagal ke Grup Rahasia: putus", false)], terkirim: {} }, "2027-01-01"), "Rekap pagi hari ini: belum sampai ke grup mana pun, kiriman terakhirnya ada yang gagal");
 });
 
 test("rekap pagi dengan grafik: dinyalakan, dimatikan, atau tidak disentuh", () => {
