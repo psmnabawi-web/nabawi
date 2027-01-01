@@ -6,7 +6,9 @@
 import { pathToFileURL } from "node:url";
 import { Henti, buatApi, cariProyek, catat } from "../scripts/google.mjs";
 import { SETELAN_AWAL } from "../shared/defaults.mjs";
-import { kenaliSemua, menungguBalasan, pesanPamit } from "../shared/engine.mjs";
+import { kenaliSemua, menungguBalasan, pesanPamit, tambahHari, wib } from "../shared/engine.mjs";
+import { angkaTren, rentangTren } from "../shared/harian.mjs";
+import { rentangPendek } from "../shared/laporan.mjs";
 
 const JAM = 3600e3;
 
@@ -68,6 +70,21 @@ export function ringkasPamit(sesi, now, setelan) {
   return `Chat yang masih tertulis menunggu sejak ucapan pamit customer: ${sisa ? "masih ada" : "tidak ada"}`;
 }
 
+/**
+ * Grafik tren di rekap pagi harus memuat semua hari sejak aplikasi dipakai. `tren` = hasil angkaTren.
+ * Yang dicetak hanya tanggal, persen toko yang punya angka di tanggal itu, dan banyaknya hari. Angka respon, nama toko, dan jumlah chat tidak.
+ */
+export function ringkasTren(tren) {
+  const ramai = tren.toko.filter((t) => t.periode.n);
+  const hariIsi = ramai.map((t) => t.harian.filter((x) => x.n).length);
+  return [
+    `Grafik tren rekap pagi: ${rentangPendek(tren.dari, tren.sampai)}, ${tren.tanggal.length} hari. Toko yang punya angka: ${tren.tanggal.map((t, i) => `${Number(t.slice(8))}/${Number(t.slice(5, 7))} ${persen(tren.toko.filter((x) => x.harian[i].n).length, tren.toko.length)}`).join(", ")}`,
+    ramai.length
+      ? `Di grafik itu ${persen(hariIsi.filter((n) => n > 1).length, tren.toko.length)} toko punya garis lebih dari satu hari. Paling sedikit ${Math.min(...hariIsi)} hari, paling banyak ${Math.max(...hariIsi)} hari`
+      : "Di grafik itu belum ada toko yang punya angka",
+  ];
+}
+
 /* ---------- Firestore lewat REST ---------- */
 const biasa = (v) => {
   if (v?.mapValue) return bacaIsi(v.mapValue.fields);
@@ -106,6 +123,27 @@ async function jalan() {
   ringkas(tertinggal(dikenali, now)).forEach(catat);
   catat(ringkasTelepon(dikenali, now));
   catat(ringkasPamit(dikenali, now, dipakai));
+
+  // Grafik tren rekap pagi dari chat sungguhan, dihitung dengan cara yang sama dengan penghubung.
+  const hariIni = wib(now).tanggal;
+  const kemarin = tambahHari(hariIni, -1);
+  const kolomTren = ["toko", "tanggal", "kontak", "nomor", "nama", "namaWa", "kataDalam", "mulai", "akhir", "menunggu", "menungguSejak", "nKeluar", "awalMasuk", "respon", "hasil", "luar", "luarAt"];
+  const batas = (op, tanggal) => ({ fieldFilter: { field: { fieldPath: "tanggal" }, op, value: { stringValue: tanggal } } });
+  const [dToko, dTren] = await Promise.all([
+    api("GET", `${alamat}/wtToko?pageSize=300`),
+    api("POST", `${alamat}:runQuery`, {
+      structuredQuery: {
+        from: [{ collectionId: "wtSesi" }],
+        where: { compositeFilter: { op: "AND", filters: [batas("GREATER_THAN_OR_EQUAL", tambahHari(rentangTren(kemarin).dari, -1)), batas("LESS_THAN_OR_EQUAL", hariIni)] } },
+        select: { fields: kolomTren.map((fieldPath) => ({ fieldPath })) },
+      },
+    }),
+  ]);
+  if (!dToko.ok || !dTren.ok || !Array.isArray(dTren.j)) throw new Henti("Chat untuk grafik tren tidak terbaca.");
+  const toko = (dToko.j.documents || []).map((d) => ({ ...bacaIsi(d.fields), kode: d.name.split("/").pop() }));
+  const waktu = (x) => (typeof x.luarAt === "string" ? { ...x, luarAt: Date.parse(x.luarAt) } : x);
+  const isi = kenaliSemua(dTren.j.filter((x) => x.document).map((x) => waktu(bacaIsi(x.document.fields))), daftar, dipakai);
+  ringkasTren(angkaTren({ toko, sesi: isi, setelan: dipakai, hari: kemarin, now })).forEach(catat);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SETELAN_AWAL } from "../shared/defaults.mjs";
-import { ringkas, ringkasPamit, ringkasTelepon, tertinggal } from "./periksa-chat.mjs";
+import { ringkas, ringkasPamit, ringkasTelepon, ringkasTren, tertinggal } from "./periksa-chat.mjs";
 
 const JAM = 3600e3;
 const now = Date.UTC(2026, 0, 10, 5);
@@ -49,4 +49,17 @@ test("chat yang masih menunggu sejak ucapan pamit customer: hanya ada atau tidak
   const baris = ringkasPamit(beres, now, SETELAN_AWAL);
   assert.match(baris, /tidak ada$/);
   assert.ok(!baris.includes("C_") && !baris.includes("makasih"), "kunci kontak dan isi chat tidak ikut tercetak");
+});
+
+test("grafik tren dari data asli: hanya tanggal, persen toko, dan banyaknya hari yang tercetak", () => {
+  const h = (n) => ({ n, rata: n ? 7777 : null, dibalas: n, belum: 0 });
+  const t = { dari: "2026-12-29", sampai: "2026-12-31", sejakPakai: true, tanggal: ["2026-12-29", "2026-12-30", "2026-12-31"], toko: [
+    { kode: "RAHASIA1", nama: "Toko Rahasia", harian: [h(3), h(41), h(9)], periode: h(53), akhir: h(9) },
+    { kode: "RAHASIA2", nama: "Toko Lain", harian: [h(0), h(0), h(5)], periode: h(5), akhir: h(5) },
+  ] };
+  const baris = ringkasTren(t);
+  assert.equal(baris[0], "Grafik tren rekap pagi: 29-31 Des 2026, 3 hari. Toko yang punya angka: 29/12 50%, 30/12 50%, 31/12 100%");
+  assert.equal(baris[1], "Di grafik itu 50% toko punya garis lebih dari satu hari. Paling sedikit 1 hari, paling banyak 3 hari");
+  assert.doesNotMatch(baris.join(" "), /RAHASIA|Rahasia|7777|41|53/, "nama toko, angka respon, dan jumlah chat tidak tercetak");
+  assert.match(ringkasTren({ ...t, toko: [{ harian: [h(0), h(0), h(0)], periode: h(0) }] })[1], /belum ada toko yang punya angka/);
 });
