@@ -73,7 +73,7 @@ export function ringkasPamit(sesi, now, setelan) {
 
 /**
  * Grafik tren di rekap pagi harus memuat semua hari sejak aplikasi dipasang. `tren` = hasil angkaTren, `target` = target respon dalam menit.
- * Yang dicetak hanya tanggal, banyaknya hari, dan persen: toko yang punya angka, dan titik yang digambar terpotong.
+ * Yang dicetak hanya tanggal, banyaknya hari, dan persen: toko yang punya angka, dan batang yang digambar terpotong.
  * Angka respon, nama toko, dan jumlah chat tidak.
  */
 export function ringkasTren(tren, target = SETELAN_AWAL.slaMenit) {
@@ -84,9 +84,9 @@ export function ringkasTren(tren, target = SETELAN_AWAL.slaMenit) {
   return [
     `Grafik tren rekap pagi: ${sebutRentang(tren)}. Toko yang punya angka: ${tren.tanggal.map((t, i) => `${Number(t.slice(8))}/${Number(t.slice(5, 7))} ${persen(tren.toko.filter((x) => x.harian[i].n).length, tren.toko.length)}`).join(", ")}`,
     ramai.length
-      ? `Di grafik itu ${persen(hariIsi.filter((n) => n > 1).length, tren.toko.length)} toko punya garis lebih dari satu hari. Paling sedikit ${Math.min(...hariIsi)} hari, paling banyak ${Math.max(...hariIsi)} hari`
+      ? `Di grafik itu ${persen(hariIsi.filter((n) => n > 1).length, tren.toko.length)} toko punya batang lebih dari satu hari. Paling sedikit ${Math.min(...hariIsi)} hari, paling banyak ${Math.max(...hariIsi)} hari`
       : "Di grafik itu belum ada toko yang punya angka",
-    `Titik grafik yang digambar terpotong karena jauh di atas yang lain: ${persen(menit.filter((x) => x > maks).length, menit.length)}`,
+    `Batang yang digambar terpotong karena jauh di atas yang lain: ${persen(menit.filter((x) => x > maks).length, menit.length)}`,
   ];
 }
 

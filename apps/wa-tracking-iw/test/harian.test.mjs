@@ -121,46 +121,80 @@ test("rekap pagi: sepuluh toko yang semuanya ramai dan lambat muat sebagai keter
   assert.ok(penuh.length <= 1024, `batas keterangan foto WhatsApp 1024, panjangnya ${penuh.length}`);
 });
 
-/** Angka di satu baris gambar (0 = semua toko), dari kiri ke kanan. */
-const angkaBaris = (svg, nama) => {
+/** Isi satu baris gambar, dari kiri ke kanan: angka di atas batang, tanggal di bawahnya, dan batangnya (warna dan tinggi). */
+const bacaBaris = (svg, nama) => {
   const mulai = svg.indexOf(`>${nama}</text>`);
-  const isi = svg.slice(mulai, svg.indexOf('<rect x="40"', mulai));
-  return [...isi.matchAll(/text-anchor="middle"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  const akhir = svg.indexOf('<rect x="40"', mulai);
+  const isi = svg.slice(mulai, akhir < 0 ? undefined : akhir);
+  const tengah = [...isi.matchAll(/text-anchor="middle"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  const batang = [...isi.matchAll(/<path d="M([\d.]+) ([\d.]+) V[\d.]+ Q[\d.]+ ([\d.]+)[^"]*Z" fill="(#\w+)"\/>(<path d="M[^"]*" stroke="#\w+" stroke-width="[46]" fill="none"\/>)?/g)]
+    .map((m) => ({ warna: m[4], tinggi: Math.round(m[2] - m[3]), terbelah: !!m[5] }));
+  return { angka: tengah.slice(0, tengah.length / 2), tanggal: tengah.slice(tengah.length / 2), batang };
 };
+const TINGGI = 77; // batang setinggi skala
 
 test("gambar tren: setiap tanggal sejak dipasang tertulis angkanya, per toko dan semua toko", () => {
   const t = angkaTren({ toko, sesi, setelan: SETELAN_AWAL, hari: "2026-12-31", now: pagi });
   const g = svgTren(t, { target: 5 });
   assert.equal(g.lebar, 1080);
-  assert.ok(g.tinggi > 1000 && g.tinggi < 1250, `tinggi ${g.tinggi}`);
+  assert.ok(g.tinggi > 1000 && g.tinggi < 1300, `tinggi ${g.tinggi}`);
   assert.match(g.svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="1080" height="\d+" viewBox="0 0 1080 \d+"/);
   for (const isi of ["24-31 Des 2026, 8 hari sejak aplikasi dipasang", "Rata-rata 8 hari", "Kemarin, 31 Des", "2 dari 2 toko", "rata-rata 17 mnt", "5 leads, 0 closing", "belum ada chat customer", "TOKO DAN TOTAL 8 HARI"]) assert.ok(g.svg.includes(isi), isi);
-  for (const d of [24, 25, 26, 27, 28, 29, 30, 31]) assert.equal(g.svg.split(`>${d}</text>`).length - 1 >= 2, true, `tanggal ${d} tertulis di atas dan di bawah`);
-  assert.deepEqual(angkaBaris(g.svg, "Arifin"), ["-", "-", "-", "-", "-", "10", "2", "33"]);
-  assert.deepEqual(angkaBaris(g.svg, "Tunas Jaya"), ["-", "-", "-", "-", "-", "-", "-", "30"]);
-  assert.deepEqual(angkaBaris(g.svg, "Semua toko"), ["-", "-", "-", "-", "-", "10", "2", "32"]);
+  const [semua, arifin, tj, af] = ["Semua toko", "Arifin", "Tunas Jaya", "Al Fatih"].map((n) => bacaBaris(g.svg, n));
+  assert.deepEqual(semua.angka, ["-", "-", "-", "-", "-", "10", "2", "32"]);
+  assert.deepEqual(arifin.angka, ["-", "-", "-", "-", "-", "10", "2", "33"]);
+  assert.deepEqual(tj.angka, ["-", "-", "-", "-", "-", "-", "-", "30"]);
+  for (const b of [semua, arifin, tj, af]) assert.deepEqual(b.tanggal, [24, 25, 26, 27, 28, 29, 30, 31].map((d) => `${d} Des`), "setiap batang punya tanggalnya sendiri, di setiap toko");
   assert.equal((g.svg.match(/fill="#c9f0d6"/g) || []).length, 2, "kotak hijau hanya untuk angka yang sesuai target: 30 Des di Arifin dan di semua toko");
   assert.ok(g.svg.includes("Kotak hijau = sesuai target"));
+  assert.ok(g.svg.includes("Tanda - = tidak ada chat customer"));
   assert.equal(/Customer|6281|<script|href=/.test(g.svg), false);
   // Nama toko yang memuat tanda khusus tidak merusak gambarnya.
   const aneh = svgTren({ ...t, toko: t.toko.map((x, i) => (i ? x : { ...x, nama: 'Toko <A> & "B"' })) }, { target: 5 });
   assert.ok(aneh.svg.includes("Toko &lt;A&gt; &amp; &quot;B&quot;"));
 });
 
-test("gambar tren rentang panjang: garisnya memuat semua hari, angkanya 7 hari terakhir", () => {
-  const penuh = Array.from({ length: 39 }, (_, i) => chat("ARIFIN", tambahHari("2026-12-24", i), "09:00", i + 1));
-  const gambar = (hari) => svgTren(angkaTren({ toko, sesi: penuh, setelan: SETELAN_AWAL, hari, now: T(tambahHari(hari, 1), "08:00") }), { target: 5 }).svg;
-  const duaMinggu = gambar("2027-01-06");
-  assert.deepEqual(angkaBaris(duaMinggu, "Arifin"), Array.from({ length: 14 }, (_, i) => String(i + 1)), "sampai 14 hari semua angkanya tertulis");
-  assert.equal(duaMinggu.includes("Garis memuat"), false);
-  const sebulan = gambar("2027-01-31");
-  assert.deepEqual(angkaBaris(sebulan, "Arifin"), ["33", "34", "35", "36", "37", "38", "39"]);
-  assert.ok(sebulan.includes("Garis memuat 39 hari, angkanya ditulis untuk 7 hari terakhir."));
-  const garis = sebulan.slice(sebulan.indexOf(">Arifin</text>")).match(/<path d="(M[^"]*)" fill="none" stroke="#0071bf"/)[1];
-  assert.equal(garis.split(/[ML]/).length - 1, 39, "39 titik, satu untuk setiap hari");
+test("gambar tren berupa batang: satu batang satu tanggal, tingginya sebanding dengan menitnya", () => {
+  const gambar = (perToko) => svgTren(angkaTren({ toko, sesi: Object.entries(perToko).flatMap(([kode, harian]) => harian.flatMap((m, i) => (m ? [chat(kode, tambahHari("2026-12-24", i), "09:00", m)] : []))), setelan: SETELAN_AWAL, hari: "2026-12-31", now: pagi }), { target: 5 });
+  // Skala 60 menit. Tanggal tanpa chat tidak punya batang, dan kemarin warnanya lain.
+  const a = bacaBaris(gambar({ ARIFIN: [60, 30, 15, null, 45, 3, null, 20] }).svg, "Arifin");
+  assert.deepEqual(a.angka, ["60", "30", "15", "-", "45", "3", "-", "20"]);
+  assert.deepEqual(a.batang.map((b) => b.tinggi), [60, 30, 15, 45, 3, 20].map((m) => Math.round((m / 60) * TINGGI)));
+  assert.deepEqual(a.batang.map((b) => b.warna), [...Array(5).fill("#0071bf"), "#04204c"]);
+  assert.equal(a.batang.some((b) => b.terbelah), false);
+  // Satu hari yang jauh di atas yang lain digambar setinggi skala dan terbelah. Angkanya tetap utuh, dan itu dijelaskan di bawah gambar.
+  const biasa = [10, 12, 9, 11, 10, 8, 12, 10];
+  const g = gambar({ ARIFIN: biasa.with(2, 400), TJ: biasa, AF: biasa });
+  assert.equal(g.potong, true);
+  const b = bacaBaris(g.svg, "Arifin");
+  assert.equal(b.angka[2], "400");
+  assert.deepEqual(b.batang[2], { warna: "#0071bf", tinggi: TINGGI, terbelah: true });
+  assert.equal(b.batang.filter((x) => x.terbelah).length, 1);
+  assert.equal(bacaBaris(g.svg, "Tunas Jaya").batang.some((x) => x.terbelah), false);
+  assert.match(g.svg, /Batang yang terbelah = di atas \d+ mnt, tingginya dipotong\./);
 });
 
-test("skala gambar tren: beberapa hari yang sangat lambat tidak membuat toko lain jadi garis datar", () => {
+test("gambar tren rentang panjang: batangnya memuat semua hari, angkanya 7 hari terakhir", () => {
+  const penuh = Array.from({ length: 39 }, (_, i) => chat("ARIFIN", tambahHari("2026-12-24", i), "09:00", i + 1));
+  const gambar = (hari) => svgTren(angkaTren({ toko, sesi: penuh, setelan: SETELAN_AWAL, hari, now: T(tambahHari(hari, 1), "08:00") }), { target: 5 }).svg;
+  const sembilan = bacaBaris(gambar("2027-01-01"), "Arifin");
+  assert.deepEqual(sembilan.tanggal, ["24 Des", "25 Des", "26 Des", "27 Des", "28 Des", "29 Des", "30 Des", "31 Des", "1 Jan"]);
+  const duaMinggu = gambar("2027-01-06");
+  const empatBelas = bacaBaris(duaMinggu, "Arifin");
+  assert.deepEqual(empatBelas.angka, Array.from({ length: 14 }, (_, i) => String(i + 1)), "sampai 14 hari semua angkanya tertulis");
+  assert.deepEqual(empatBelas.tanggal, ["24", "25", "26", "27", "28", "29", "30", "31", "1 Jan", "2", "3", "4", "5", "6 Jan"], "kalau sempit, bulannya hanya di tanggal 1 dan kemarin");
+  assert.equal(empatBelas.batang.length, 14);
+  assert.equal(duaMinggu.includes("7 HARI TERAKHIR"), false);
+  const sebulan = gambar("2027-01-31");
+  for (const isi of ["SEMUA 39 HARI", "7 HARI TERAKHIR (MENIT)"]) assert.ok(sebulan.includes(isi), isi);
+  const a = bacaBaris(sebulan, "Arifin");
+  assert.deepEqual(a.angka, ["33", "34", "35", "36", "37", "38", "39"]);
+  assert.deepEqual(a.tanggal, ["25", "26", "27", "28", "29", "30", "31 Jan"]);
+  assert.equal(a.batang.length, 39 + 7, "39 batang kecil untuk semua hari, lalu 7 batang besar yang berangka");
+  assert.deepEqual(a.batang.slice(32, 39).map((b) => b.tinggi), a.batang.slice(39).map((b) => b.tinggi), "batang kecil dan besar memakai skala yang sama");
+});
+
+test("skala gambar tren: beberapa hari yang sangat lambat tidak membuat batang toko lain nyaris rata", () => {
   assert.deepEqual(skalaTren([], 5), { maks: 20, potong: false });
   assert.deepEqual(skalaTren([3, 4, 6], 5), { maks: 20, potong: false }, "beda satu dua menit tidak dibesar-besarkan");
   assert.deepEqual(skalaTren([3, 8, 12, 26], 5), { maks: 30, potong: false });
