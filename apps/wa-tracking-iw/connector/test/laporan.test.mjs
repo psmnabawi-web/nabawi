@@ -292,9 +292,8 @@ test("rekap pagi: jam 08.00, sekali, hanya ke grup rekap, foto tren dengan keter
   assert.equal(await x.l.cek(), 2);
   assert.deepEqual(x.kirim.map((k) => k.target), [G(1), G(4)], "grup toko tidak menerima rekap pagi");
   const [a, b] = x.kirim;
-  assert.match(a.message, /^\*Rekap Harian WA Inti Warna\*\nSelasa, 22 Des 2026, sehari penuh\n\nLeads: 2 customer bertanya\nRata-rata respon: 12 mnt \(target 5 mnt\)\nDari 2 chat customer: 2 dibalas\n/);
-  assert.match(a.message, /\n\n\*Per toko\*\nArifin: 1 leads, respon 3 mnt, closing 0\nTunas Jaya: 1 leads, respon 20 mnt, closing 0\n/);
-  assert.match(a.message, /\*Rata-rata respon 22 Des 2026\*: 12 mnt$/, "sebelum aplikasi dipakai: hari itu saja");
+  assert.match(a.message, /^\*Rekap Harian WA Inti Warna\*\n22 Des 2026\n\n\*Kemarin, Selasa 22 Des 2026\*\nLeads: 2\nRata-rata respon: 12 mnt\nDari 2 chat: 2 dibalas\n/, "sebelum hari pasang: hari itu saja");
+  assert.match(a.message, /\n\n\*Per toko kemarin\*\nArifin: 1 leads, respon 3 mnt, closing 0\nTunas Jaya: 1 leads, respon 20 mnt, closing 0\n/);
   assert.equal(/Pak Budi|Bu Sari|62812/.test(a.message), false, "nama dan nomor customer tidak ditulis");
   assert.equal(a.message, b.message, "semua grup membaca isi yang sama");
   assert.deepEqual([a.foto.lebar, a.foto.tinggi, a.foto.kecil.toString()], [1080, 900, "kecil"]);
@@ -347,7 +346,7 @@ test("rekap pagi: keterangan yang terlalu panjang untuk satu foto dikirim sebaga
   x.l.toko = () => banyak;
   assert.equal(await x.l.cek(), 1);
   assert.deepEqual(x.kirim.map((k) => !!k.foto), [true, false]);
-  assert.match(x.kirim[0].message, /^\*Rekap Harian WA Inti Warna\*\nSelasa, 22 Des 2026, sehari penuh\nRinciannya di pesan berikutnya\.$/);
+  assert.match(x.kirim[0].message, /^\*Rekap Harian WA Inti Warna\*\n22 Des 2026\nRinciannya di pesan berikutnya\.$/);
   assert.ok(x.kirim[1].message.length > 1024);
 });
 
@@ -372,7 +371,7 @@ test("tes rekap pagi dari aplikasi: foto dan keterangan yang sama dengan kiriman
   const x = pagi({ kini: T("10:00", BESOK) });
   await x.l.tes({ ke: "pagi", grup: G(9) });
   assert.deepEqual(x.kirim.map((k) => [k.target, !!k.foto]), [[G(9), true]]);
-  assert.match(x.kirim[0].message, /^\*Rekap Harian WA Inti Warna\*\nSelasa, 22 Des 2026, sehari penuh\n/);
+  assert.match(x.kirim[0].message, /^\*Rekap Harian WA Inti Warna\*\n22 Des 2026\n\n\*Kemarin, Selasa 22 Des 2026\*\n/);
   assert.match(x.log()[0].teks, /^Tes Rekap pagi ke grup yang dipilih: terkirim$/);
   await assert.rejects(x.l.tes({ ke: "TIDAKADA", grup: G(9) }), /Tokonya tidak ditemukan/);
 });

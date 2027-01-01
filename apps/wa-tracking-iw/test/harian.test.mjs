@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LAPORAN_AWAL, SETELAN_AWAL, TOKO_AWAL } from "../shared/defaults.mjs";
-import { dariWib, hitungSesi } from "../shared/engine.mjs";
+import { dariWib, hitungSesi, kenaliSemua, rekap, responBerjalan, tambahHari } from "../shared/engine.mjs";
 import { angkaTren, rataResponHari, rentangTren, pencariToko } from "../shared/harian.mjs";
-import { kirimanBerikutnya, kirimanPagi, rentangPendek, teksLaporanPagi } from "../shared/laporan.mjs";
+import { kirimanBerikutnya, kirimanPagi, rentangPendek, sebutRentang, teksLaporanPagi } from "../shared/laporan.mjs";
 import { skalaTren, svgTren } from "../shared/grafik-tren.mjs";
 
 const T = (tgl, hhmm) => dariWib(tgl, hhmm);
@@ -29,12 +29,20 @@ const sesi = [
 const pagi = T("2027-01-01", "08:00");
 const mnt = (x) => (x.n ? Math.round(x.rata / 60) : null);
 
-test("rentang grafik tren: sejak aplikasi dipakai di bulan pasang dan bulan sesudahnya, lalu bulan berjalan", () => {
-  assert.deepEqual(rentangTren("2026-12-31"), { dari: "2026-12-24", sampai: "2026-12-31", sejakPakai: true });
-  assert.deepEqual(rentangTren("2027-01-31"), { dari: "2026-12-24", sampai: "2027-01-31", sejakPakai: true }, "Januari tidak dipotong di tanggal 1");
-  assert.deepEqual(rentangTren("2027-02-01"), { dari: "2027-02-01", sampai: "2027-02-01", sejakPakai: false });
-  assert.deepEqual(rentangTren("2027-03-17"), { dari: "2027-03-01", sampai: "2027-03-17", sejakPakai: false });
-  assert.deepEqual(rentangTren("2026-12-20"), { dari: "2026-12-20", sampai: "2026-12-20", sejakPakai: false }, "sebelum hari pakai: hari itu saja");
+test("rentang grafik tren: sejak aplikasi dipasang, lalu bulan berjalan, dan tidak pernah kurang dari 7 hari", () => {
+  assert.deepEqual(rentangTren("2026-12-31"), { dari: "2026-12-24", sampai: "2026-12-31", jenis: "pakai" });
+  assert.deepEqual(rentangTren("2027-01-01"), { dari: "2026-12-24", sampai: "2027-01-01", jenis: "pakai" }, "1 Januari tidak memulai dari nol");
+  assert.deepEqual(rentangTren("2027-01-31"), { dari: "2026-12-24", sampai: "2027-01-31", jenis: "pakai" }, "Januari tidak dipotong di tanggal 1");
+  assert.deepEqual(rentangTren("2027-02-01"), { dari: "2027-01-26", sampai: "2027-02-01", jenis: "minggu" }, "awal bulan: 7 hari terakhir, bukan satu hari");
+  assert.deepEqual(rentangTren("2027-02-06"), { dari: "2027-01-31", sampai: "2027-02-06", jenis: "minggu" });
+  assert.deepEqual(rentangTren("2027-02-07"), { dari: "2027-02-01", sampai: "2027-02-07", jenis: "bulan" });
+  assert.deepEqual(rentangTren("2027-03-17"), { dari: "2027-03-01", sampai: "2027-03-17", jenis: "bulan" });
+  assert.deepEqual(rentangTren("2026-12-20"), { dari: "2026-12-20", sampai: "2026-12-20", jenis: "hari" }, "sebelum hari pasang: hari itu saja");
+  const sebut = (hari) => sebutRentang(angkaTren({ toko, sesi: [], setelan: SETELAN_AWAL, hari }));
+  assert.equal(sebut("2026-12-31"), "24-31 Des 2026, 8 hari sejak aplikasi dipasang");
+  assert.equal(sebut("2027-01-06"), "24 Des 2026 - 6 Jan 2027, 14 hari sejak aplikasi dipasang");
+  assert.equal(sebut("2027-02-01"), "26 Jan - 1 Feb 2027, 7 hari terakhir");
+  assert.equal(sebut("2027-02-14"), "1-14 Feb 2027, 14 hari di bulan berjalan");
   assert.equal(rentangPendek("2026-12-24", "2026-12-31"), "24-31 Des 2026");
   assert.equal(rentangPendek("2026-12-24", "2027-01-06"), "24 Des 2026 - 6 Jan 2027");
   assert.equal(rentangPendek("2027-02-01", "2027-02-01"), "1 Feb 2027");
@@ -52,6 +60,8 @@ test("angka tren: rata-rata per toko per hari, yang belum dibalas dihitung sampa
   assert.equal(t.toko.find((x) => x.kode === "AF").periode.n, 0);
   assert.equal(mnt(t.semua.akhir), 32, "(5+60+30)/3");
   assert.equal(t.semua.periode.n, 6, "chat 20 Des tidak ikut");
+  assert.deepEqual([t.semua.jumlah.leads, arifin.jumlah.leads, t.toko.find((x) => x.kode === "TJ").jumlah.leads], [6, 5, 1], "leads seluruh rentang");
+  assert.equal(t.semua.jumlah.leads, rekap(sesi.filter((s) => s.tanggal >= "2026-12-24"), SETELAN_AWAL, pagi).leads, "sama dengan Dashboard untuk rentang itu");
   // Angka sebuah hari sama dengan kartu rata-rata respon di Beranda untuk hari itu.
   const kartu = rataResponHari(sesi, "2026-12-31", pencariToko(toko), SETELAN_AWAL, pagi);
   assert.equal(Math.round(kartu.rata), Math.round(t.semua.akhir.rata));
@@ -60,43 +70,99 @@ test("angka tren: rata-rata per toko per hari, yang belum dibalas dihitung sampa
   assert.equal(mnt(nanti.toko[0].akhir), 33);
 });
 
-test("rekap pagi: sehari penuh kemarin, per toko, dan rata-rata periodenya", () => {
-  const teks = teksLaporanPagi({ toko, sesi, perangkat: { ARIFIN: { status: "tersambung" }, TJ: { status: "tersambung" }, AF: { status: "tersambung" } }, hari: "2026-12-31", setelan: SETELAN_AWAL, now: pagi });
-  assert.match(teks, /^\*Rekap Harian WA Inti Warna\*\nKamis, 31 Des 2026, sehari penuh\n\nLeads: 3 customer bertanya\n/);
-  assert.match(teks, /Rata-rata respon: 32 mnt \(target 5 mnt\)\nDari 3 chat customer: 2 dibalas, 1 belum dibalas \(ikut dihitung\)\nMenunggu balasan sekarang: 1 chat\n/);
-  assert.match(teks, /\n\n\*Per toko\*\nArifin: 2 leads, respon 33 mnt, menunggu 1, closing 0\nTunas Jaya: 1 leads, respon 30 mnt, closing 0\n/);
-  assert.match(teks, /Belum ada chat hari itu: Al Fatih/);
-  assert.match(teks, /\n\n\*Rata-rata respon 24-31 Des 2026\*: 20 mnt$/);
-  assert.equal(/Customer \d|6281/.test(teks), false, "nama dan nomor customer tidak ditulis");
-  // Sepuluh toko yang semuanya ramai, lambat, dan punya chat menunggu tetap muat sebagai keterangan satu foto (batas WhatsApp 1024).
-  const ramai = TOKO_AWAL.flatMap((t) => Array.from({ length: 24 }, (_, i) => {
-    const s = chat("ARIFIN", "2026-12-31", `${String(8 + (i % 8)).padStart(2, "0")}:${String(i + 10)}`, i < 12 ? null : 75);
-    return { ...s, toko: t.kode, kontakBaru: true };
-  }));
-  const penuh = teksLaporanPagi({ toko: TOKO_AWAL, sesi: ramai, perangkat: Object.fromEntries(TOKO_AWAL.map((t) => [t.kode, { status: "tersambung" }])), hari: "2026-12-31", setelan: SETELAN_AWAL, now: pagi });
-  assert.match(penuh, /Pasir Pengaraian: 24 leads, respon \d jam \d+ mnt, menunggu 12, closing 0/);
-  assert.ok(penuh.length <= 1024, `muat sebagai keterangan foto, panjangnya ${penuh.length}`);
-  const sepi = teksLaporanPagi({ toko, sesi: [], hari: "2026-12-31", setelan: SETELAN_AWAL, now: pagi });
-  assert.match(sepi, /Belum ada chat yang tercatat\./);
-  assert.equal(/Rata-rata respon/.test(sepi), false);
+test("angka tanggal yang sudah lewat sama dengan laporan sore hari itu, dan tidak berubah walaupun chatnya baru dibalas besoknya", () => {
+  const cari = pencariToko(toko);
+  const hitungan = (daftar, tanggal, now) => {
+    const r = rataResponHari(daftar, tanggal, cari, SETELAN_AWAL, now);
+    return [mnt(r), r.dibalas, r.belum];
+  };
+  // Dua chat 30 Des: satu dibalas 10 menit, satu masuk 15.00 dan belum dibalas sampai toko tutup 17.00.
+  const sore = [chat("ARIFIN", "2026-12-30", "09:00", 10), chat("ARIFIN", "2026-12-30", "15:00", null)];
+  assert.equal(mnt(responBerjalan(sore, cari, SETELAN_AWAL, T("2026-12-30", "17:00"))), 65);
+  // Besoknya jam 10.00 baru dibalas. Waktu responnya sendiri jadi 4 jam, tetapi angka 30 Des tetap seperti waktu toko tutup.
+  const dibalas = [sore[0], chat("ARIFIN", "2026-12-30", "15:00", 19 * 60)];
+  assert.equal(dibalas[1].respon, 240 * 60);
+  for (const now of [T("2026-12-31", "08:00"), T("2026-12-31", "12:00"), T("2027-01-08", "08:00")]) assert.deepEqual(hitungan(now < T("2026-12-31", "10:00") ? sore : dibalas, "2026-12-30", now), [65, 1, 1]);
+  // Dibalas sesudah toko tutup tetapi masih hari itu: dihitung dibalas.
+  assert.deepEqual(hitungan([chat("ARIFIN", "2026-12-30", "16:50", 30)], "2026-12-30", pagi), [10, 1, 0]);
+  // Toko baru menulis lagi 19 jam kemudian sehingga tercatat sebagai chat baru: chat lamanya tetap ikut rata-rata hari itu.
+  const lama = chat("ARIFIN", "2026-12-28", "15:00", null);
+  const at = T("2026-12-29", "10:00");
+  const baru = { ...lama, id: "baru", ...hitungSesi([{ id: "b1", arah: "keluar", tipe: "teks", teks: "Maaf baru balas kak, ready", at }], toko[0], SETELAN_AWAL) };
+  const berlanjut = kenaliSemua([lama, baru], {}, SETELAN_AWAL);
+  assert.equal(berlanjut[0].dilanjutkan, true);
+  assert.deepEqual(hitungan(berlanjut, "2026-12-28", pagi), [120, 0, 1]);
+  assert.equal(responBerjalan(berlanjut, cari, SETELAN_AWAL, at).n, 0, "di laporan grup yang sedang berjalan tetap tidak dihitung dua kali");
 });
 
-test("gambar tren: satu baris per toko, skala sama, tanpa nama atau nomor customer", () => {
+test("rekap pagi: seluruh rentang dulu, lalu kemarin sehari penuh, lalu kemarin per toko", () => {
+  const teks = teksLaporanPagi({ toko, sesi, perangkat: { ARIFIN: { status: "tersambung" }, TJ: { status: "tersambung" }, AF: { status: "tersambung" } }, hari: "2026-12-31", setelan: SETELAN_AWAL, now: pagi });
+  assert.match(teks, /^\*Rekap Harian WA Inti Warna\*\n24-31 Des 2026, 8 hari sejak aplikasi dipasang\nLeads: 6 customer bertanya\nRata-rata respon: 20 mnt \(target 5 mnt\)\nClosing: 0 \(0%\), target 30%\n\n/);
+  assert.match(teks, /\n\n\*Kemarin, Kamis 31 Des 2026\*\nLeads: 3\nRata-rata respon: 32 mnt\nDari 3 chat: 2 dibalas, 1 belum \(ikut dihitung\)\nClosing: 0 \(0%\)\nMenunggu balasan sekarang: 1 chat\n\n/);
+  assert.match(teks, /\n\n\*Per toko kemarin\*\nArifin: 2 leads, respon 33 mnt, menunggu 1, closing 0\nTunas Jaya: 1 leads, respon 30 mnt, closing 0\n/);
+  assert.match(teks, /\n\nBelum ada chat kemarin: Al Fatih$/);
+  assert.equal(/Customer \d|6281/.test(teks), false, "nama dan nomor customer tidak ditulis");
+  const sepi = teksLaporanPagi({ toko, sesi: [], hari: "2026-12-31", setelan: SETELAN_AWAL, now: pagi });
+  assert.match(sepi, /\*Kemarin, Kamis 31 Des 2026\*\nBelum ada chat yang tercatat\./);
+  assert.equal(/Rata-rata respon|Leads/.test(sepi), false);
+  // Hari pertama dipasang: rentangnya sehari, jadi angkanya cukup ditulis sekali.
+  const awal = teksLaporanPagi({ toko, sesi: [chat("ARIFIN", "2026-12-24", "09:00", 4)], hari: "2026-12-24", setelan: SETELAN_AWAL, now: T("2026-12-25", "08:00") });
+  assert.match(awal, /^\*Rekap Harian WA Inti Warna\*\n24 Des 2026, 1 hari sejak aplikasi dipasang\n\n\*Kemarin, Kamis 24 Des 2026\*\nLeads: 1\nRata-rata respon: 4 mnt\n/);
+});
+
+test("rekap pagi: sepuluh toko yang semuanya ramai dan lambat muat sebagai keterangan satu foto di rentang terpanjang", () => {
+  const ramai = TOKO_AWAL.flatMap((t) => Array.from({ length: 24 * 39 }, (_, i) => {
+    const s = chat("ARIFIN", tambahHari("2026-12-24", Math.floor(i / 24)), `${String(8 + (i % 8)).padStart(2, "0")}:${String((i % 24) + 10)}`, i % 24 < 12 ? null : 75);
+    return { ...s, toko: t.kode, kontakBaru: true, hasil: i % 24 > 12 ? "closing" : "" };
+  }));
+  const penuh = teksLaporanPagi({ toko: TOKO_AWAL, sesi: ramai, perangkat: Object.fromEntries(TOKO_AWAL.map((t) => [t.kode, { status: "tersambung" }])), hari: "2027-01-31", setelan: SETELAN_AWAL, now: T("2027-02-01", "08:00") });
+  assert.match(penuh, /\n24 Des 2026 - 31 Jan 2027, 39 hari sejak aplikasi dipasang\nLeads: 9\.360 customer bertanya\n/);
+  assert.match(penuh, /Pasir Pengaraian: 24 leads, respon \d{3} mnt, menunggu \d+, closing 11/);
+  assert.ok(penuh.length <= 1024, `batas keterangan foto WhatsApp 1024, panjangnya ${penuh.length}`);
+});
+
+/** Angka di satu baris gambar (0 = semua toko), dari kiri ke kanan. */
+const angkaBaris = (svg, nama) => {
+  const mulai = svg.indexOf(`>${nama}</text>`);
+  const isi = svg.slice(mulai, svg.indexOf('<rect x="40"', mulai));
+  return [...isi.matchAll(/text-anchor="middle"[^>]*>([^<]+)</g)].map((m) => m[1]);
+};
+
+test("gambar tren: setiap tanggal sejak dipasang tertulis angkanya, per toko dan semua toko", () => {
   const t = angkaTren({ toko, sesi, setelan: SETELAN_AWAL, hari: "2026-12-31", now: pagi });
   const g = svgTren(t, { target: 5 });
   assert.equal(g.lebar, 1080);
-  assert.ok(g.tinggi > 700 && g.tinggi < 1100, `tinggi ${g.tinggi}`);
+  assert.ok(g.tinggi > 1000 && g.tinggi < 1250, `tinggi ${g.tinggi}`);
   assert.match(g.svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="1080" height="\d+" viewBox="0 0 1080 \d+"/);
-  for (const nama of ["Arifin", "Tunas Jaya", "Al Fatih", "24-31 Des 2026, sejak aplikasi dipakai", "KEMARIN, 31 DES", "33 mnt", "rata-rata 17 mnt", "belum ada chat customer", "2 dari 2 toko"]) assert.ok(g.svg.includes(nama), nama);
+  for (const isi of ["24-31 Des 2026, 8 hari sejak aplikasi dipasang", "Rata-rata 8 hari", "Kemarin, 31 Des", "2 dari 2 toko", "rata-rata 17 mnt", "5 leads, 0 closing", "belum ada chat customer", "TOKO DAN TOTAL 8 HARI"]) assert.ok(g.svg.includes(isi), isi);
+  for (const d of [24, 25, 26, 27, 28, 29, 30, 31]) assert.equal(g.svg.split(`>${d}</text>`).length - 1 >= 2, true, `tanggal ${d} tertulis di atas dan di bawah`);
+  assert.deepEqual(angkaBaris(g.svg, "Arifin"), ["-", "-", "-", "-", "-", "10", "2", "33"]);
+  assert.deepEqual(angkaBaris(g.svg, "Tunas Jaya"), ["-", "-", "-", "-", "-", "-", "-", "30"]);
+  assert.deepEqual(angkaBaris(g.svg, "Semua toko"), ["-", "-", "-", "-", "-", "10", "2", "32"]);
+  assert.equal((g.svg.match(/fill="#c9f0d6"/g) || []).length, 2, "kotak hijau hanya untuk angka yang sesuai target: 30 Des di Arifin dan di semua toko");
+  assert.ok(g.svg.includes("Kotak hijau = sesuai target"));
   assert.equal(/Customer|6281|<script|href=/.test(g.svg), false);
-  assert.equal((g.svg.match(/stroke-dasharray/g) || []).length, 3, "garis target di setiap baris");
   // Nama toko yang memuat tanda khusus tidak merusak gambarnya.
   const aneh = svgTren({ ...t, toko: t.toko.map((x, i) => (i ? x : { ...x, nama: 'Toko <A> & "B"' })) }, { target: 5 });
   assert.ok(aneh.svg.includes("Toko &lt;A&gt; &amp; &quot;B&quot;"));
 });
 
-test("skala gambar tren: satu hari yang sangat lambat tidak membuat toko lain jadi garis datar", () => {
-  assert.deepEqual(skalaTren([], 5), { maks: 10, potong: false });
+test("gambar tren rentang panjang: garisnya memuat semua hari, angkanya 7 hari terakhir", () => {
+  const penuh = Array.from({ length: 39 }, (_, i) => chat("ARIFIN", tambahHari("2026-12-24", i), "09:00", i + 1));
+  const gambar = (hari) => svgTren(angkaTren({ toko, sesi: penuh, setelan: SETELAN_AWAL, hari, now: T(tambahHari(hari, 1), "08:00") }), { target: 5 }).svg;
+  const duaMinggu = gambar("2027-01-06");
+  assert.deepEqual(angkaBaris(duaMinggu, "Arifin"), Array.from({ length: 14 }, (_, i) => String(i + 1)), "sampai 14 hari semua angkanya tertulis");
+  assert.equal(duaMinggu.includes("Garis memuat"), false);
+  const sebulan = gambar("2027-01-31");
+  assert.deepEqual(angkaBaris(sebulan, "Arifin"), ["33", "34", "35", "36", "37", "38", "39"]);
+  assert.ok(sebulan.includes("Garis memuat 39 hari, angkanya ditulis untuk 7 hari terakhir."));
+  const garis = sebulan.slice(sebulan.indexOf(">Arifin</text>")).match(/<path d="(M[^"]*)" fill="none" stroke="#0071bf"/)[1];
+  assert.equal(garis.split(/[ML]/).length - 1, 39, "39 titik, satu untuk setiap hari");
+});
+
+test("skala gambar tren: beberapa hari yang sangat lambat tidak membuat toko lain jadi garis datar", () => {
+  assert.deepEqual(skalaTren([], 5), { maks: 20, potong: false });
+  assert.deepEqual(skalaTren([3, 4, 6], 5), { maks: 20, potong: false }, "beda satu dua menit tidak dibesar-besarkan");
   assert.deepEqual(skalaTren([3, 8, 12, 26], 5), { maks: 30, potong: false });
   assert.deepEqual(skalaTren([...Array(60).fill(8), 14, 400], 5), { maks: 20, potong: true }, "400 menit digambar terpotong");
   assert.deepEqual(skalaTren([...Array(60).fill(8), 14, 30], 5), { maks: 30, potong: false }, "yang tidak terlalu jauh tetap digambar utuh");

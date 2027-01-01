@@ -563,8 +563,8 @@ try {
   await a.selectOption("#p-ke", "pagi");
   await a.locator("#p-gambar svg").waitFor();
   await a.locator("#p-teks", { hasText: "Rekap Harian WA Inti Warna" }).waitFor();
-  assert.match(await a.textContent("#p-gambar"), /Tren rata-rata respon per toko/);
-  assert.match(await a.textContent("#p-teks"), /sehari penuh[\s\S]*Per toko[\s\S]*Rata-rata respon \d/);
+  assert.match(await a.textContent("#p-gambar"), /Tren respon harian per toko.*Semua toko/);
+  assert.match(await a.textContent("#p-teks"), /\d+ hari (sejak aplikasi dipasang|di bulan berjalan|terakhir)[\s\S]*Rata-rata respon: \d[\s\S]*Kemarin, [\s\S]*Per toko kemarin/);
   await foto(a, "10b2-rekap-pagi");
   await a.selectOption("#p-ke", "manajemen");
   assert.equal(await a.locator("#p-gambar").isVisible(), false, "gambar hanya tampil di pratinjau rekap pagi");

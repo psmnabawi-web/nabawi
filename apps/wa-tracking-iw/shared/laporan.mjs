@@ -20,7 +20,7 @@ export function durasi(detik) {
   return j % 24 ? `${Math.floor(j / 24)} hari ${j % 24} jam` : `${Math.floor(j / 24)} hari`;
 }
 const pct = (x) => (x === null || x === undefined ? "-" : `${Math.round(x * 100)}%`);
-const ribuan = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+export const ribuan = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 const rp = (n) => `Rp ${ribuan(n)}`;
 const jamTitik = (hhmm) => String(hhmm).replace(":", ".");
 /** Chat yang sengaja tidak masuk Leads, supaya angkanya bisa ditelusuri. */
@@ -254,10 +254,20 @@ export function rentangPendek(dari, sampai) {
   if (y1 === y2 && m1 === m2) return `${d1}-${d2} ${BULAN_PENDEK[m2 - 1]} ${y2}`;
   return `${d1} ${BULAN_PENDEK[m1 - 1]}${y1 === y2 ? "" : ` ${y1}`} - ${d2} ${BULAN_PENDEK[m2 - 1]} ${y2}`;
 }
+/** Rentang tren dengan sebutannya: "24-31 Des 2026, 8 hari sejak aplikasi dipasang". `tren` = hasil angkaTren. */
+export function sebutRentang(tren) {
+  const n = tren.tanggal.length;
+  const sebutan = { pakai: `, ${n} hari sejak aplikasi dipasang`, bulan: `, ${n} hari di bulan berjalan`, minggu: `, ${n} hari terakhir` }[tren.jenis] || "";
+  return `${rentangPendek(tren.dari, tren.sampai)}${sebutan}`;
+}
+/** Lama respon di rekap pagi selalu dalam menit, sama dengan angka di gambarnya: "82 mnt", "<1 mnt". */
+export const menitRespon = (detik) => (detik > 0 && detik < 30 ? "<1" : ribuan(detik / 60));
 /**
- * Rekap pagi: sehari penuh `hari` (kemarin) untuk semua toko, dikirim bersama gambar tren respon harian (shared/grafik-tren.mjs).
- * Chat yang belum dibalas dihitung sampai toko tutup hari itu. `sesi` memuat chat sejak sehari sebelum rentang grafik sampai sekarang.
+ * Rekap pagi: angka seluruh rentang tren, lalu sehari penuh `hari` (kemarin), lalu kemarin per toko. Dikirim bersama gambar tren respon
+ * harian (shared/grafik-tren.mjs). Chat yang belum dibalas dihitung sampai toko tutup hari itu.
+ * `sesi` memuat chat sejak sehari sebelum rentang tren sampai sekarang.
  * `tren` = hasil angkaTren untuk hari yang sama, supaya angka di teks dan di gambar selalu sama.
+ * Dijaga pendek supaya sepuluh toko yang ramai tetap muat sebagai keterangan satu foto (batas WhatsApp 1024 huruf).
  */
 export function teksLaporanPagi({ toko, sesi, perangkat = {}, hari, setelan, now = Date.now(), nilai = false, tren }) {
   const aktif = toko.filter((t) => t.aktif !== false);
@@ -271,16 +281,21 @@ export function teksLaporanPagi({ toko, sesi, perangkat = {}, hari, setelan, now
   const per = kelompokkan(isi, (s) => s.toko);
   const tunggu = kelompokkan(semua.filter((s) => menungguBalasan(s, now)), (s) => s.toko);
   const nTunggu = [...tunggu.values()].reduce((a, b) => a + b.length, 0);
-  const baris = ["*Rekap Harian WA Inti Warna*", `${tanggalPanjang(hari)}, sehari penuh`, ""];
+  const { jumlah, periode } = t.semua;
+  const baris = ["*Rekap Harian WA Inti Warna*", sebutRentang(t)];
+  // Rentang sehari (hari pertama dipasang) angkanya sama dengan kemarin, jadi tidak ditulis dua kali.
+  if (jumlah.semua && t.tanggal.length > 1) {
+    baris.push(`Leads: ${ribuan(jumlah.leads)} customer bertanya`);
+    if (periode.n) baris.push(`Rata-rata respon: ${menitRespon(periode.rata)} mnt (target ${setelan.slaMenit} mnt)`);
+    baris.push(closing(jumlah, setelan, nilai));
+  }
+  baris.push("", `*Kemarin, ${tanggalPanjang(hari).replace(",", "")}*`);
   if (total.semua) {
-    baris.push(`Leads: ${total.leads} customer bertanya${total.kontakBaru ? ` (${total.kontakBaru} nomor baru)` : ""}`);
-    if (respon.n)
-      baris.push(
-        `Rata-rata respon: ${durasi(respon.rata)} (target ${setelan.slaMenit} mnt)`,
-        `Dari ${respon.n} chat customer: ${respon.dibalas} dibalas${respon.belum ? `, ${respon.belum} belum dibalas (ikut dihitung)` : ""}`,
-      );
-    baris.push(`Menunggu balasan sekarang: ${nTunggu} chat`, closing(total, setelan, nilai));
-  } else baris.push("Belum ada chat yang tercatat.", ...(nTunggu ? [`Menunggu balasan sekarang: ${nTunggu} chat`] : []));
+    baris.push(`Leads: ${total.leads}${total.kontakBaru ? ` (${total.kontakBaru} nomor baru)` : ""}`);
+    if (respon.n) baris.push(`Rata-rata respon: ${menitRespon(respon.rata)} mnt`, `Dari ${respon.n} chat: ${respon.dibalas} dibalas${respon.belum ? `, ${respon.belum} belum (ikut dihitung)` : ""}`);
+    baris.push(`Closing: ${total.closing} (${pct(total.konversi)})${nilai && total.nilai ? `, nilai ${rp(total.nilai)}` : ""}`);
+  } else baris.push("Belum ada chat yang tercatat.");
+  if (total.semua || nTunggu) baris.push(`Menunggu balasan sekarang: ${nTunggu} chat`);
 
   const daftar = { sepi: [], belum: [], putus: [] };
   const perToko = [];
@@ -292,16 +307,14 @@ export function teksLaporanPagi({ toko, sesi, perangkat = {}, hari, setelan, now
     else if (!r.semua && !n) daftar.sepi.push(sebut(x));
     if (!r.semua && !n) continue;
     const rt = t.toko.find((b) => b.kode === x.kode)?.akhir;
-    perToko.push(`${sebut(x)}: ${r.leads} leads${rt?.n ? `, respon ${durasi(rt.rata)}` : ""}${n ? `, menunggu ${n}` : ""}, closing ${r.closing}`);
+    perToko.push(`${sebut(x)}: ${r.leads} leads${rt?.n ? `, respon ${menitRespon(rt.rata)} mnt` : ""}${n ? `, menunggu ${n}` : ""}, closing ${r.closing}`);
   }
-  if (perToko.length) baris.push("", "*Per toko*", ...perToko);
+  if (perToko.length) baris.push("", "*Per toko kemarin*", ...perToko);
   const tanpaData = [
-    daftar.sepi.length && `Belum ada chat hari itu: ${daftar.sepi.join(", ")}`,
+    daftar.sepi.length && `Belum ada chat kemarin: ${daftar.sepi.join(", ")}`,
     daftar.putus.length && `WhatsApp toko terputus, angkanya bisa kurang: ${daftar.putus.join(", ")}`,
     daftar.belum.length && `WhatsApp toko belum ditautkan: ${daftar.belum.length === aktif.length ? "semua toko" : daftar.belum.join(", ")}`,
   ].filter(Boolean);
   if (tanpaData.length) baris.push("", ...tanpaData);
-  // Judul, rentang, dan arti garisnya sudah tertulis di gambar. Teks ini dijaga pendek supaya sepuluh toko muat sebagai keterangan satu foto.
-  if (t.semua.periode.n) baris.push("", `*Rata-rata respon ${rentangPendek(t.dari, t.sampai)}*: ${durasi(t.semua.periode.rata)}`);
   return baris.join("\n");
 }

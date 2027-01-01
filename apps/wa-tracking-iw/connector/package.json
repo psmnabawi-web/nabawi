@@ -1,6 +1,6 @@
 {
   "name": "wa-tracking-iw-penghubung",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "description": "Penghubung WhatsApp untuk WA Tracking Inti Warna: nomor toko hanya dibaca, laporan dikirim dari nomor lain",
   "type": "module",

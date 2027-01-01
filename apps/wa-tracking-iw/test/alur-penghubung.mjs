@@ -436,9 +436,8 @@ try {
   await a.locator("#p-gambar svg").waitFor();
   await a.locator("#p-teks", { hasText: "Rekap Harian WA Inti Warna" }).waitFor();
   const pagi = await a.textContent("#p-teks");
-  assert.match(pagi, /sehari penuh/);
-  assert.match(pagi, /Rata-rata respon \d/);
-  assert.match(await a.textContent("#p-gambar"), /Tren rata-rata respon per toko/);
+  assert.match(pagi, /\d+ hari (sejak aplikasi dipasang|di bulan berjalan|terakhir)[\s\S]*Rata-rata respon: [\d<][\s\S]*Kemarin, /);
+  assert.match(await a.textContent("#p-gambar"), /Tren respon harian per toko.*Semua toko/);
   assert.doesNotMatch(pagi + (await a.textContent("#p-gambar")), /Rp|Doni|628\d{6}/, "tanpa rupiah, nama, dan nomor customer");
   await foto(a, "h12b-rekap-pagi");
   await a.click("[data-tes]");
